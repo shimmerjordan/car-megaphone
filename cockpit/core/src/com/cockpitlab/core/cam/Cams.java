@@ -48,13 +48,23 @@ public final class Cams implements Eyes.Back, Around.Host {
     /** 选项只收这几种 */
     private static final Map<String, String> ONLY = only("turnAt", "center|cluster|both", "turnPos", "side|mid", "turnView", "raw|flat|back", "floatWhat", "gauge|front|rear|left|right");
     private static final long TRY_MS = 8000, CALM_MS = 10000, STUCK_MS = 8000, PEEK_MS = 3000, LOST_MS = 4000;
+    /** 刚启动时事情多，过这么久才开始热；挂着 P 挡这么久就不热着了；挡位、车速都断了，最多照断之前的算这么久 */
+    private static final long BOOT_MS = 20000, PARK_MS = 600000, BLIND_MS = 300000;
+    /** 小窗没开出来，隔多久自己再试，一次比一次久 */
+    private static final long BAD_MS = 8000, BAD_MOST = 120000;
+    /** “原厂的全景开着”这句话最多信多久；车速过了 AVM_FAST 并且持续 AVM_OUT，它早就自己关了：漏听了“关”那一句，不能从此再也不弹 */
+    private static final long AVM_MS = 300000, AVM_OUT = 10000;
+    private static final double AVM_FAST = 30;
+    /** 车速低于这个，一打转向原厂多半要弹全景，开新的一路之前先等等看 */
+    private static final double SLOW = 20;
+    private static final long POP_MS = 700;
     /** 顺利打开过这么多次，就不再每次先记一笔 */
     private static final int PROVEN = 3, MOST_SEATS = 8;
     /** 熄火这么久还没再启动，屏上的画面就停下 */
     private static final long OFF_MS = 30000;
     private static final String ABOUT = "打开后，有人看时会启动仪表系统里车自带的录像程序，只取画面，没人看就停";
-    /** 环视四路各是哪边。照车上别的程序的配置推出来的，不敢肯定，所以要人看过一眼才能用来打转向 */
-    private static final Map<String, Object> GUESS = Json.map("front", "q7", "rear", "q5", "left", "q4", "right", "q6");
+    /** 环视四路各是哪边。照一台坦克 400 上车主认过的来，别的车不敢肯定，所以还是要人看过一眼才能用来打转向 */
+    private static final Map<String, Object> GUESS = Json.map("front", "q6", "rear", "q4", "left", "q7", "right", "q5");
 
     private final Cockpit c;
     private final Eyes eyes;
@@ -63,8 +73,10 @@ public final class Cams implements Eyes.Back, Around.Host {
     private volatile String ringWhy;
     private final TurnCam turn = new TurnCam();
     private final Map<String, Eyes.Pane> open = new LinkedHashMap<String, Eyes.Pane>();
-    /** 哪一种小窗开不出来，为什么。改了设置再试 */
+    /** 哪一种小窗开不出来，为什么，连着几次了。改了设置马上再试，不改也隔一阵自己再试：badAt 是下次什么时候，0 是没有要试的 */
     private final Map<String, String> bad = new LinkedHashMap<String, String>();
+    private final Map<String, Integer> flops = new LinkedHashMap<String, Integer>();
+    private volatile long badAt;
     private final List<Seat> seats = new ArrayList<Seat>();
     private final Map<String, String> fault = new LinkedHashMap<String, String>();
     private final Map<String, Peek> peeks = new LinkedHashMap<String, Peek>();
@@ -86,9 +98,14 @@ public final class Cams implements Eyes.Back, Around.Host {
     /** 上次看到有几路。刚开机时列不全 */
     private int known = -1;
     private volatile String lock;
-    /** 从什么时候起熄着火，0 是没有熄，或者不知道 */
-    private long offAt;
+    /** 从什么时候起熄着火，0 是没有熄，或者不知道；从什么时候起停着；最近一次知道车停没停；从什么时候起开得快 */
+    private long offAt, parkAt, knewAt, fastAt;
+    private final long born;
     private volatile boolean asleep;
+    /** 已经为哪一次打转向去催过了 */
+    private volatile long lit;
+    /** 这以前报的“全景开着”不算数了 */
+    private volatile long avmOff;
 
     /** 正在看的一部手机 */
     private static final class Seat {
@@ -125,6 +142,7 @@ public final class Cams implements Eyes.Back, Around.Host {
     public Cams(Cockpit c, Eyes eyes) {
         this.c = c;
         this.eyes = eyes;
+        born = c.pf.up();
         lock = c.prefs.str("camLock", "");
         Map<String, Object> m = Json.obj(c.prefs.raw("camMark"));
         if (!m.isEmpty()) {
@@ -235,7 +253,13 @@ public final class Cams implements Eyes.Back, Around.Host {
             c.prefs.set("camLooks", s);
         } else if (act.equals("camTry")) {
             String s = Json.str(m, "side", "");
-            if (!s.isEmpty()) { sides(); allow(); }
+            if (!s.isEmpty()) {
+                sides();
+                allow();
+                // 在车机上点得到这里，中控上显示的就不是原厂的全景
+                if (inCar) avmOff = c.pf.up();
+                around.nudge(Around.index(at(s)), 0);
+            }
             trying = s.equals("left") ? TurnCam.LEFT : s.equals("right") ? TurnCam.RIGHT : TurnCam.NONE;
             tryEnd = c.pf.up() + TRY_MS;
         } else if (act.equals("camAsk")) {
@@ -252,10 +276,13 @@ public final class Cams implements Eyes.Back, Around.Host {
             synchronized (fault) { fault.clear(); }
             c.box.step("摄像头", "重新启用");
         } else return null;
-        bad.clear();
+        forgive();
         refresh();
         return Json.map("ok", true, "cams", state());
     }
+
+    /** 开不出来的小窗都再试一次 */
+    private void forgive() { bad.clear(); flops.clear(); badAt = 0; }
 
     /** 会在车机上打开系统页面的，车在开着时不让手机来点 */
     private void still(boolean inCar) throws Halt {
@@ -291,10 +318,12 @@ public final class Cams implements Eyes.Back, Around.Host {
         if (Json.bool(s, "turn", false) && (want.containsKey("turn") || want.containsKey("turnAt"))) window(Json.str(s, "turnAt", Eyes.CENTER));
         if (Boolean.TRUE.equals(want.get("float"))) window(Eyes.CENTER);
         boolean off = Boolean.FALSE.equals(want.get("ring")) && ring();
+        // 转向小窗关了，左右两路就不用再留着
+        if (Boolean.FALSE.equals(want.get("turn"))) for (String k : new String[]{"left", "right"}) around.drop(Around.index(at(k)));
         c.prefs.set("cams", s);
-        bad.clear();
+        forgive();
         if (Boolean.FALSE.equals(want.get("remote"))) kick("车机上关掉了远程看");
-        if (off) swap("车机上关掉了环视摄像头");
+        if (off) { swap("车机上关掉了环视摄像头"); around.stay(false); }
         refresh();
         return Json.map("ok", true, "cams", state());
     }
@@ -397,7 +426,7 @@ public final class Cams implements Eyes.Back, Around.Host {
         synchronized (fault) {
             if (why == null) { fault.remove(id); if (marked < 0) marked = c.pf.up(); }
             else {
-                fault.put(id, why);
+                if (why.equals(fault.put(id, why))) return;
                 // 打不开也算有了结果，车机好好的
                 if (marked < 0) { marked = 0; c.prefs.set("camMark", null); }
             }
@@ -416,15 +445,22 @@ public final class Cams implements Eyes.Back, Around.Host {
     /** 转向灯变了。任何线程 */
     public void turned(int v, long at) {
         turn.feed(v, at);
-        // 要等一下看是不是双闪，趁这时候先把那一路的解码开起来
-        if (v != TurnCam.LEFT && v != TurnCam.RIGHT || stopped || !ring() || !on("turn")) return;
+        long s = turn.since();
+        // 灯亮着的时候一直有人报，只在刚亮那一下办
+        if (v != TurnCam.LEFT && v != TurnCam.RIGHT || s == 0 || s == lit || stopped || !ring() || !on("turn")) return;
+        lit = s;
         String id = at(v == TurnCam.LEFT ? "left" : "right");
         int i = Around.index(id);
+        // 要等一下看是不是双闪，趁这时候先把那一路的解码开起来；还没有画面的，马上再去开
         if (i >= 0 && around.alive(i)) eyes.soon(id);
+        else around.nudge(i, c.truth.num(Sig.SPEED, c.pf.up()) < SLOW ? POP_MS : 0);
     }
 
     /** 是不是环视的那几路 */
     public static boolean ring(String id) { return Around.index(id) >= 0; }
+
+    /** 退出以后，仪表系统里的录像程序还没停完。结束进程之前先等它，最多等几秒 */
+    public boolean closing() { return around.closing(); }
 
     /** 有小窗要开，或者手机正在看，后台服务就不能退 */
     public boolean busy() {
@@ -456,6 +492,7 @@ public final class Cams implements Eyes.Back, Around.Host {
         if (t != null && up - t.at > LOST_MS) turn.feed(TurnCam.NONE, up);
         int want = up < tryEnd && trying != TurnCam.NONE ? trying : on("turn") ? turn.at(up, (long) Json.num(set(), "turnKeep", 0) * 1000) : TurnCam.NONE;
         boolean hide = factory(up);
+        around.factory(hide && ring());
         if (want == side && hide == cover && !dirty) return;
         // 上一次开不出来的，新打一次转向再试
         final boolean anew = want != side && want != TurnCam.NONE;
@@ -464,7 +501,7 @@ public final class Cams implements Eyes.Back, Around.Host {
         dirty = false;
         c.pf.runUi(new Runnable() {
             @Override public void run() {
-                if (anew) { bad.remove(Eyes.CENTER); bad.remove(Eyes.CLUSTER); }
+                if (anew) for (String k : new String[]{Eyes.CENTER, Eyes.CLUSTER}) { bad.remove(k); flops.remove(k); }
                 refresh();
             }
         });
@@ -477,6 +514,11 @@ public final class Cams implements Eyes.Back, Around.Host {
         around.tick(up);
         rest(up);
         warm(up);
+        // 开不出来的小窗，隔一阵自己再试
+        if (badAt != 0 && up >= badAt) {
+            badAt = 0;
+            c.pf.runUi(new Runnable() { @Override public void run() { bad.clear(); refresh(); } });
+        }
         if (on("turn") || on("float")) {
             int n = list().size();
             if (n != known) { known = n; dirty = true; }
@@ -502,20 +544,34 @@ public final class Cams implements Eyes.Back, Around.Host {
         if (on("turn") || on("float") || ready.length > 0) c.box.info("摄像头", z ? "熄火了，屏上的画面先停" : "启动了，屏上的画面接着放");
     }
 
-    /** 开着车、转向小窗也开着的时候，左右两路先热着，打了转向马上有画面 */
+    /**
+     * 转向小窗开着，左右两路就一直热着，打了转向马上有画面：开一次很容易崩，也会拖慢车机，所以在用车的时候不停。
+     * 停车挂 P 久了、熄火了、功能关了才放掉。
+     */
     private void warm(long up) {
-        boolean go = ring() && c.prefs.num(tally(), 0) >= 1 && Boolean.FALSE.equals(c.truth.parked(up)) && trouble() == null;
+        Boolean p = c.truth.parked(up);
+        if (p != null) { knewAt = up; if (!p) parkAt = 0; else if (parkAt == 0) parkAt = up; }
+        boolean ok = ring() && trouble() == null && !asleep,
+                go = ok && c.prefs.num(tally(), 0) >= 1 && up - born > BOOT_MS && knewAt != 0 && up - knewAt < BLIND_MS && (parkAt == 0 || up - parkAt < PARK_MS);
         List<String> l = new ArrayList<String>();
         if (go && on("turn")) { l.add(at("left")); l.add(at("right")); }
         if (go) for (Spot s : ready) l.add(at(s.seat));
         for (Eyes.Cam x : Around.LIST) around.warm(Around.index(x.id), l.contains(x.id));
+        around.stay(ok);
     }
 
-    /** 中控上正显示着原厂的倒车影像或者环视，不去盖它 */
+    /** 原厂正在用摄像头，中控上显示着倒车影像或者全景：不去盖它，也不去抢 */
     private boolean factory(long up) {
-        if (Integer.valueOf(1).equals(number(c.live.get("avmOn"))) && up - c.live.link() < 6000) return true;
-        SignalStore.Val g = c.truth.last(Sig.GEAR);
-        return g != null && "R".equals(g.text) && up - g.at <= Sig.GEAR.maxAge;
+        if (!(c.truth.num(Sig.SPEED, up) > AVM_FAST)) fastAt = 0; else if (fastAt == 0) fastAt = up;
+        long at = c.live.at("avmOn");
+        boolean on = Integer.valueOf(1).equals(number(c.live.get("avmOn"))) && at > avmOff;
+        // 只在开关那一下报一次。“关”那一句漏听了就会一直当它开着，所以日志断过、开太久、车早就跑起来了，都不再信
+        if (on && (up - c.live.link() > 6000 || up - at > AVM_MS || fastAt != 0 && up - Math.max(at, fastAt) > AVM_OUT)) {
+            avmOff = up;
+            on = false;
+            c.box.info("摄像头", "原厂的全景没有说关，当它关了");
+        }
+        return on || "R".equals(c.truth.text(Sig.GEAR, up));
     }
 
     private static Integer number(Object o) { return o instanceof Number ? ((Number) o).intValue() : null; }
@@ -546,7 +602,8 @@ public final class Cams implements Eyes.Back, Around.Host {
     }
 
     /** 等了多久记下来，在车上就知道快不快 */
-    @Override public void shown(String where) {
+    @Override public void shown(final String where) {
+        c.pf.runUi(new Runnable() { @Override public void run() { flops.remove(where); } });
         Long t = since.remove(where);
         String s = where.equals(Eyes.CENTER) ? "中控的转向小窗" : where.equals(Eyes.CLUSTER) ? "仪表的转向小窗" : where.equals(Eyes.FLOAT) ? "悬浮窗" : "画面里的 " + where.substring(where.indexOf(':') + 1);
         if (t != null) c.box.info("小窗", s + "等了 " + (c.pf.up() - t) + " 毫秒有画面");
@@ -568,6 +625,9 @@ public final class Cams implements Eyes.Back, Around.Host {
         spots.put(where, new Spot(display, seat, view == null ? "" : view, w, h));
         ready = spots.values().toArray(new Spot[0]);
         bad.remove(where);
+        // 那一块可能是新的，为什么没有画面要重新说一遍
+        said.remove(where);
+        if (ring()) around.nudge(Around.index(at(seat)), 0);
         refresh();
     }
 
@@ -597,6 +657,10 @@ public final class Cams implements Eyes.Back, Around.Host {
     private void drop(String where, String why) {
         open.remove(where);
         bad.put(where, why);
+        Integer n = flops.get(where);
+        flops.put(where, n == null ? 1 : n + 1);
+        long at = c.pf.up() + Math.min(BAD_MOST, BAD_MS << Math.min(8, n == null ? 0 : n));
+        if (badAt == 0 || at < badAt) badAt = at;
         // 小窗自己没开出来，不关摄像头的事，别记成车机重启
         synchronized (fault) { if (marked < 0) { marked = 0; c.prefs.set("camMark", null); } }
         c.box.warn("小窗", why);
@@ -750,7 +814,8 @@ public final class Cams implements Eyes.Back, Around.Host {
             peeks.put(id, p = new Peek(k));
             if (old != null && old.ended == 0) p.last = old.last;
         }
-        if (old != null) old.close();
+        // 刚打开这一页才算点了一下，断了重来的不算
+        if (old != null) old.close(); else around.nudge(Around.index(id), 0);
         try {
             mark(id);
             p.from(eyes.watch(id, k, Math.max(160, Math.min(1280, w)), true, p));

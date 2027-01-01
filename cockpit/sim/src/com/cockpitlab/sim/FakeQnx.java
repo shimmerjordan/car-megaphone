@@ -102,6 +102,10 @@ public final class FakeQnx implements Closeable {
     private final AtomicInteger pids = new AtomicInteger(5300000);
     /** 一共启动过几次录像程序 */
     final AtomicInteger recorded = new AtomicInteger();
+    /** 应用叫它开、请它停的每一次，和按哪只钟算的什么时候。测试拿来看是不是一次只动一路、中间隔开了 */
+    record Move(long at, boolean start, int cam) { }
+    final List<Move> moves = new CopyOnWriteArrayList<>();
+    volatile java.util.function.LongSupplier clock = () -> System.nanoTime() / 1000000;
 
     /** 只听本机。安卓模拟器里的 10.0.2.2 就是电脑的本机地址，也连得上 */
     public FakeQnx(int port, boolean spam) throws IOException {
@@ -154,7 +158,7 @@ public final class FakeQnx implements Closeable {
             synchronized (files) { files.computeIfPresent(log, (k, v) -> v + t); }
             log("camcorder." + pid, "camcorder", "SIM_ONLY " + t.trim());
         });
-        synchronized (files) { files.put(x.out, ""); files.put("/dev/shmem/slogger2/camcorder." + pid, ""); }
+        synchronized (files) { if (cam.file || cam.grow > 0) files.put(x.out, ""); files.put("/dev/shmem/slogger2/camcorder." + pid, ""); }
         recorders.put(x.pid, x);
         recorded.incrementAndGet();
         x.start();
@@ -504,6 +508,7 @@ public final class FakeQnx implements Closeable {
             file(log, "");
             try {
                 mine.add(record(what, log));
+                moves.add(new Move(clock.getAsLong(), true, mine.get(mine.size() - 1).cam));
                 say("[" + mine.size() + "] " + mine.get(mine.size() - 1).pid + "\n");
             } catch (IOException e) { file(log, "SIM_ONLY " + e.getMessage() + "\n"); }
         }
@@ -562,7 +567,9 @@ public final class FakeQnx implements Closeable {
             else if (c.startsWith("kill ")) {
                 FakeCamcorder x = recorders.get(Integer.parseInt(c.substring(c.lastIndexOf(' ') + 1)));
                 if (x == null || x.dead) { o.add("sh: kill: No such process"); rc = 1; }
-                else if (c.startsWith("kill -9 ") || !cam.deaf) x.kill();
+                // 强行停会卡住整台车机，应用里不该有
+                else if (c.startsWith("kill -")) throw new IllegalStateException("强行停了：" + c);
+                else { moves.add(new Move(clock.getAsLong(), false, x.cam)); x.ask(); }
             } else if (c.startsWith("rm -f ")) { synchronized (files) { for (String f : c.substring(6).split(" ")) files.remove(f); } }
             else if (c.equals("netstat -an")) {
                 o.add("Active Internet connections (including servers)");
@@ -616,6 +623,12 @@ public final class FakeQnx implements Closeable {
             case "camGrow" -> cam.grow = (int) v;
             case "camWall" -> cam.wall = (int) v;
             case "camQuit" -> cam.quits = v > 0 ? "SIM_ONLY Error: qcarcam_open failed, input is busy" : null;
+            // 实车上的几种毛病：第几路下一次一开就崩、一开就退，哪几路停不掉，原厂在用，有没有画面文件
+            case "camCrash" -> cam.next((int) v, "c");
+            case "camGone" -> cam.next((int) v, "q");
+            case "camDeaf" -> cam.deaf = (int) v;
+            case "camTaken" -> cam.taken = (int) v;
+            case "camFile" -> cam.file = v > 0;
             // 别的应用也来录第几路
             case "camOther" -> {
                 try { stranger("/tmp/other.cfg", com.cockpitlab.core.cap.CamCmd.expect((int) v, "127.0.0.1", 47000, 9000).replace("/tmp/ck_cam", "/tmp/other")); }

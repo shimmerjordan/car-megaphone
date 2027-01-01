@@ -19,9 +19,11 @@ import java.util.function.Consumer;
 /**
  * 假的录像程序：照设置文件，把 sim/cam 里的一段录像一圈一圈地用 RTP 发出去，一秒 30 张。
  *
- * 和车上的一样：先发解码要用的参数，PPS 后面跟着一截没用的字节；一张画面拆成几个包，最后一个打结束记号；15 张里有一张完整的；发够张数自己退出。
+ * 和车上的一样：先发解码要用的参数，PPS 后面跟着一截没用的字节；一张画面拆成几个包，最后一个打结束记号；15 张里有一张完整的；发够张数自己退出；
+ * 只往网上发，不写画面文件。
  * 包的编号和时刻都从快要绕回 0 的地方开始，每次跑都会碰到绕回。
- * 车上那个说了什么、退出登录以后还在不在、画面文件长不长，都还没见过，所以做成开关，平常按最坏的来：跟着登录一起停，画面文件不叫 .h264 就不录。
+ * 实车上见过的毛病都学得会，见 Trouble：一半的时候开不成（发两个包就崩，或者 150 毫秒就退），停不掉，画面停住程序还在，原厂一用就断。
+ * 退出登录以后还在不在没见过，平常按最坏的来：跟着登录一起停。画面文件不叫 .h264 就不录。
  */
 final class FakeCamcorder extends Thread {
     /** 出的毛病，几路共用，随时能改 */
@@ -29,12 +31,19 @@ final class FakeCamcorder extends Thread {
         /** 开始以后多久才有第一张（毫秒）；每一百个包丢几个；每隔几个包就把相邻两个调个儿，0 是不调 */
         volatile int warm = 700, swap;
         volatile double loss;
-        /** 哪几路不出声（第 4 路是 1<<4）；退出登录以后它还在；不理好好说的“停” */
-        volatile int mute;
-        volatile boolean hardy, deaf;
+        /** 哪几路没有画面，程序照样在跑（第 4 路是 1<<4）；哪几路请它停不理 */
+        volatile int mute, deaf;
+        /** 请它停以后过多久才退；退出登录以后它还在 */
+        volatile int slow = 120;
+        volatile boolean hardy;
+        /** 接下来几次开始各是什么下场，见 next */
+        private final Map<Integer, StringBuilder> fate = new HashMap<>();
         /** 开了半秒，说完这一句就自己退出，null 是好好录 */
         volatile String quits;
-        /** 画面文件一秒长多少字节，0 是写个开头就不长了 */
+        /** 原厂正在用摄像头，新的都开不起来，开着的：1 画面停住，程序还在；2 自己退出；0 是没在用 */
+        volatile int taken;
+        /** 有没有画面文件，车上没有；一秒长多少字节，不是 0 就一定有 */
+        volatile boolean file;
         volatile int grow;
         /** 中间的防火墙：0 没有；1 应用先从收画面的端口往这边发过包才放行；2 一直不放行。拦下的也到了车机的网口，只是没交给应用 */
         volatile int wall;
@@ -44,10 +53,23 @@ final class FakeCamcorder extends Thread {
         volatile boolean noMark, once;
         /** 各路的镜头对着哪边，见 Scene.NAME */
         volatile int[] seat = SEAT;
+
+        /** 第 cam 路接下来几次开始，一次一个字，用完就好好录：c 发两个包就崩，q 150 毫秒就退、什么也不说 */
+        void next(int cam, String how) { synchronized (fate) { fate.computeIfAbsent(cam, k -> new StringBuilder()).append(how); } }
+
+        private char fate(int cam) {
+            synchronized (fate) {
+                StringBuilder b = fate.get(cam);
+                if (b == null || b.length() == 0) return 0;
+                char k = b.charAt(0);
+                b.deleteCharAt(0);
+                return k;
+            }
+        }
     }
 
-    /** 平常：左、后、右、前 */
-    static final int[] SEAT = {2, 1, 3, 0};
+    /** 和实车一样：后、右、前、左 */
+    static final int[] SEAT = {1, 3, 0, 2};
 
     private static final Map<Integer, List<byte[]>> CLIPS = new HashMap<>();
     private static final int PART = 1400;
@@ -62,6 +84,7 @@ final class FakeCamcorder extends Thread {
     private final Gate gate;
     private final Random dice = new Random(7);
     volatile boolean dead;
+    private volatile boolean asked;
     /** 画面文件多大了；应用敲过门了 */
     volatile long written = 24;
     private volatile boolean open;
@@ -120,6 +143,8 @@ final class FakeCamcorder extends Thread {
             s = x;
             says.accept("SIM_ONLY test VCAP_ENCODE, session 1\nSIM_ONLY input " + cam + " 1280x960, rtp to " + to.getHostAddress() + ":" + port + "\n");
             if (bad.quits != null) { sleep(500); says.accept(bad.quits + "\n"); return; }
+            char fate = bad.taken > 0 ? 'q' : bad.fate(cam);
+            if (fate == 'q') { sleep(150); return; }
             Thread door = new Thread(() -> door(x), "fake-camcorder-door");
             door.setDaemon(true);
             door.start();
@@ -132,19 +157,26 @@ final class FakeCamcorder extends Thread {
             sleep(bad.warm);
             long from = System.nanoTime();
             int ts = -90000;
+            if (fate == 'c') { send(sps, 0, sps.length, null, ts, false); send(tail, 0, tail.length, null, ts, false); return; }
             for (int n = 0; n < most && !dead; n++, ts += 3000) {
                 long wait = from + n * 33333333L - System.nanoTime();
                 if (wait > 0) sleep(wait / 1000000, (int) (wait % 1000000));
                 written += bad.grow / 30;
-                if ((bad.mute >> cam & 1) != 0) continue;
-                byte[] p = pics.get(n % pics.size());
-                if (n == 0 || (p[0] & 31) == 5 && !bad.once) { send(sps, 0, sps.length, null, ts, false); send(tail, 0, tail.length, null, ts, false); }
+                if (bad.taken > 1) return;
+                if ((bad.mute >> cam & 1) != 0 || bad.taken > 0) continue;
+                // 停住以后接着来的，还是上一张的下一张
+                byte[] p = pics.get(frames % pics.size());
+                if (frames == 0 || (p[0] & 31) == 5 && !bad.once) { send(sps, 0, sps.length, null, ts, false); send(tail, 0, tail.length, null, ts, false); }
                 picture(p, ts);
                 frames++;
             }
         } catch (IOException e) { if (!dead) System.out.println("假的录像程序停了：" + e); }
         catch (InterruptedException e) { /* 被停掉 */ }
-        finally { dead = true; }
+        finally {
+            // 好好请它停的，要过一会儿才放得开镜头
+            if (asked && !dead) try { Thread.sleep(bad.slow); } catch (InterruptedException e) { /* 被强行停掉 */ }
+            dead = true;
+        }
     }
 
     /** 等应用来敲门 */
@@ -189,5 +221,9 @@ final class FakeCamcorder extends Thread {
         else s.send(new DatagramPacket(o, o.length, to, port));
     }
 
+    /** 自己没了、跟着登录没了 */
     void kill() { dead = true; interrupt(); }
+
+    /** 请它停。不理的那几路当没听见 */
+    void ask() { if ((bad.deaf >> cam & 1) == 0 && !asked) { asked = true; interrupt(); } }
 }

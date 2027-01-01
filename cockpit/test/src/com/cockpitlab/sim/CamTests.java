@@ -170,6 +170,36 @@ final class CamTests {
                 s.quit();
             });
 
+            g.test("原厂的全景只说了开、没说关：车跑起来了、日志断了、过了五分钟，就不再信它，小窗照样弹", () -> {
+                Sim s = UiTests.sim();
+                Cockpit c = s.app();
+                PageApi p = ready(s);
+                c.prefs.set("camGood", 1);
+                page(p, "act", "camSet", "set", Json.map("turn", true));
+                s.set(Sig.GEAR, "D");
+                s.set(Sig.SPEED, 8.0);
+                turn(s, 2);
+                for (int how = 0; how < 3; how++) {
+                    await("弹出来", 2000, () -> panes(s).containsKey("center"));
+                    c.live.alive(c.pf.up());
+                    c.live.put("avmOn", 1, c.pf.up());
+                    await("让开", 2000, () -> panes(s).isEmpty());
+                    if (how == 0) s.set(Sig.SPEED, 60.0);
+                    for (int i = 0; i < (how == 2 ? 302 : 12); i++) {
+                        // 五分钟以内一直信
+                        if (how == 2 && i == 280) { Thread.sleep(300); eq(0, panes(s).size()); }
+                        s.machine.advance(1000);
+                        s.feedOnce();
+                        if (how != 1) c.live.alive(c.pf.up());
+                        Thread.sleep(how == 2 ? 5 : 30);
+                    }
+                    await("又弹出来", 2000, () -> panes(s).containsKey("center"));
+                    s.set(Sig.SPEED, 8.0);
+                    s.feedOnce();
+                }
+                s.quit();
+            });
+
             g.test("日志断了：转向灯没人报了，小窗自己收；退出以后不再开", () -> {
                 Sim s = UiTests.sim();
                 Cockpit c = s.app();
@@ -275,6 +305,28 @@ final class CamTests {
                 s.machine.failPane = false;
                 page(p, "act", "camSet", "set", Json.map("floatSize", 2));
                 await("改了设置再试就好了", 2000, () -> panes(s).containsKey("float"));
+                s.quit();
+            });
+
+            g.test("小窗没开出来：不改设置，隔一阵也自己再试，网页画面里的一块也一样", () -> {
+                Sim s = UiTests.sim();
+                Cockpit c = s.app();
+                PageApi p = ready(s);
+                s.machine.failPane = true;
+                page(p, "act", "camSet", "set", Json.map("float", true));
+                c.onUi(() -> { c.cams.spot("slot:cluster/a", 2, "front", "", 400, 300); return null; });
+                await("记下原因", 2000, () -> Json.obj(cams(p).get("bad")).size() == 2);
+                s.machine.advance(9000);
+                Thread.sleep(1500);
+                eq(2, Json.obj(cams(p).get("bad")).size());
+                s.machine.failPane = false;
+                // 第二次隔得久一倍
+                s.machine.advance(9000);
+                Thread.sleep(1500);
+                eq(0, panes(s).size());
+                s.machine.advance(9000);
+                await("自己开出来", 3000, () -> panes(s).containsKey("float") && panes(s).containsKey("slot:cluster/a"));
+                eq("{}", String.valueOf(cams(p).get("bad")));
                 s.quit();
             });
 

@@ -16,8 +16,11 @@ import java.util.regex.Pattern;
 public final class CamCmd {
     /** 环视四个镜头在 QNX 里的编号 */
     public static final int FIRST = 4, LAST = 7;
-    /** 一次录多少张，30 张是一秒：五分钟；半小时。同款车上跑通过的是一直录，可应用万一突然没了，就没人去停它，所以都有个头 */
-    public static final int SHORT = 9000, LONG = 54000;
+    /**
+     * 一次录多少张，30 张是一秒：五分钟；三小时。开一次、停一次都可能拖慢整台车机，所以能录久就录久。
+     * 同款车上跑通过的是一直录，可应用万一突然没了，就没人去停它，所以有个头。画面文件会变大的只能录短的，它写在那边的内存里
+     */
+    public static final int SHORT = 9000, LONG = 324000;
     /** 列出我们留在那边的文件 */
     public static final String LIST = "ls -l /tmp/ck_cam*";
     private static final String AT = "/tmp/ck_cam";
@@ -94,10 +97,13 @@ public final class CamCmd {
     /** pidin ar 里的这一行是不是别人开的录像程序。只告诉用户，不去停 */
     public static boolean other(String line) { return ANY.matcher(line).matches() && mine(line) == 0; }
 
-    /** 停掉 pidin ar 里这一行说的程序。不是我们开的返回 null，外面没有别的办法指定要停谁 */
-    public static CamCmd kill(String line, boolean hard) {
+    /**
+     * 请 pidin ar 里这一行说的程序自己停。不是我们开的返回 null，外面没有别的办法指定要停谁。
+     * 没有强行停（-9）：编码用到一半被掐断，两边合用的显卡和编码器会跟着卡住，实车上碰到过
+     */
+    public static CamCmd kill(String line) {
         Matcher m = MINE.matcher(line);
-        return !m.matches() || m.group(1).equals("1") ? null : new CamCmd("kill " + (hard ? "-9 " : "") + m.group(1));
+        return !m.matches() || m.group(1).equals("1") ? null : new CamCmd("kill " + m.group(1));
     }
 
     /** 删掉这一路的临时文件。.out 是 0.6.0 留下的 */

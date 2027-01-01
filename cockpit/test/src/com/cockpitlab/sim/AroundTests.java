@@ -60,19 +60,18 @@ final class AroundTests {
             }
             for (String ip : new String[]{"", "1.2.3", "1.2.3.4;reboot", "1.2.3.256", "a.b.c.d", "1.2.3.4 ", "$(x)", "1.2.3.4\nx", "::1"}) fails(IllegalArgumentException.class, () -> CamCmd.write(4, ip, 46001, 100));
             for (int port : new int[]{0, 23, 1023, 65536, -5}) fails(IllegalArgumentException.class, () -> CamCmd.write(4, "1.2.3.4", port, 100));
-            for (int n : new int[]{0, 29, 54001, 100000000}) fails(IllegalArgumentException.class, () -> CamCmd.write(4, "1.2.3.4", 46001, n));
+            for (int n : new int[]{0, 29, CamCmd.LONG + 1, 100000000}) fails(IllegalArgumentException.class, () -> CamCmd.write(4, "1.2.3.4", 46001, n));
         });
 
         g.test("只停得了自己开的：原厂的、别的应用的、名字像的都不行", () -> {
             String ours = " 5304096 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg ";
             eq(5, CamCmd.mine(ours));
-            eq("kill 5304096", CamCmd.kill(ours, false).toString());
-            eq("kill -9 5304096", CamCmd.kill(ours, true).toString());
+            eq("kill 5304096", CamCmd.kill(ours).toString());
             eq(5, CamCmd.mine(" 5304096 /bin/camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg"));
             for (String s : new String[]{"  380992 vt_avm ", "  380992 camcorder ", " 5304096 camcorder -n VCAP_ENCODE -s 1 -c /tmp/fe_1.cfg ", " 5304096 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam8.cfg ",
                     " 5304096 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg.bak ", " 5304096 grep camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg", " 1 5304096 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg",
                     " 0 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg", " 1 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg", "-1 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg", ours + "; reboot", ""})
-                eq(null, CamCmd.kill(s, true));
+                eq(null, CamCmd.kill(s));
             // 别人也在录的认得出来，只用来告诉用户
             eq(false, CamCmd.other(ours));
             for (String s : new String[]{" 5304096 camcorder -n VCAP_ENCODE -s 1 -c /tmp/fe_1.cfg ", "  380992 camcorder ", " 5304096 /bin/camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam8.cfg"}) eq(true, CamCmd.other(s));
@@ -91,6 +90,7 @@ final class AroundTests {
         g.test("登录、写设置、开始：登录着就一直录；看日志的另占一个名额，互不耽误", () -> {
             try (FakeQnx f = new FakeQnx(0, false); java.net.DatagramSocket in = new java.net.DatagramSocket(0, java.net.InetAddress.getLoopbackAddress())) {
                 f.cam.warm = 50;
+                f.cam.file = true;
                 in.setSoTimeout(3000);
                 Qnx log = Qnx.open("127.0.0.1", f.port(), ON), q = Qnx.open("127.0.0.1", f.port(), "cam", ON);
                 eq(2, f.logins());

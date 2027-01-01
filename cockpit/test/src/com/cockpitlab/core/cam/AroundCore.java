@@ -322,55 +322,93 @@ public final class AroundCore {
     private static final class Hand {
         final AroundPlan p = new AroundPlan();
         final StringBuilder did = new StringBuilder();
-        long t = 1000000, life = 1800000, delay = 800;
-        /** 这几路开了没有画面 */
-        int dumb;
+        /** 一次录多久；开了多久才有画面 */
+        long t = 1000000, life = 10800000, delay = 800;
+        /** 这几路：程序在跑就是没有画面；一开就崩（半秒后看出来）；请它停不理 */
+        int dumb, crash, deaf;
+        /** 登录不进去 */
         boolean shut;
+        /** 哪几路的程序在那边跑着，同时最多几路在开 */
+        int there;
         final long[] at = new long[4];
 
         /** 过 ms 毫秒，每 50 毫秒看一次。画面 33 毫秒一张 */
         Hand run(long ms) {
             for (long end = t + ms; t < end; t += 50) {
-                for (int i = 0; i < 4; i++) if (p.on(i) && (dumb >> i & 1) == 0 && t - at[i] >= delay) p.heard(i, t);
+                for (int i = 0; i < 4; i++) {
+                    if ((there >> i & 1) != 0 && (dumb >> i & 1) == 0 && t - at[i] >= delay) p.heard(i, t);
+                    if (p.on(i) && (crash >> i & 1) != 0 && t - at[i] >= 500) { there &= ~(1 << i); p.gone(i, "自己退出了", t); }
+                }
                 AroundPlan.Job j = p.next(t);
                 if (j == null) continue;
-                did.append(did.length() == 0 ? "" : " ").append(j.start ? "开" + j.one() : "停" + Integer.toBinaryString(j.which)).append('@').append((t - 1000000) / 100 / 10.0);
-                if (shut) { if (j.start) p.failed(j.one(), "登录不进去", t); else p.stuck(t); continue; }
-                if (j.start) { p.begun(j.one(), t, life); at[j.one()] = t; } else p.stopped(j.which);
+                if (shut) { did("敲门"); p.away(t); continue; }
+                did(j.toString());
+                if (!j.start) {
+                    boolean was = (there >> j.i & 1) != 0;
+                    if (was && (deaf >> j.i & 1) != 0) { p.stuck(j.i, t); continue; }
+                    there &= ~(1 << j.i);
+                    p.stopped(j.i, t, was);
+                } else {
+                    yes((there >> j.i & 1) == 0, "旧的还在跑，就又开了第 " + j.i + " 路");
+                    p.begun(j.i, t, life);
+                    at[j.i] = t;
+                    there |= 1 << j.i;
+                }
             }
             return this;
         }
+        private void did(String s) { did.append(did.length() == 0 ? "" : " ").append(s).append('@').append((t - 1000000) / 100 / 10.0); }
         String did() { String s = did.toString(); did.setLength(0); return s; }
+        /** 到现在开了几次、停了几次 */
+        int count(String what) { return did.toString().split(what, -1).length - 1; }
     }
 
     public static void plan(To g) {
-        g.test("没人看就什么也不做；有人看马上开，走了以后再留二十秒", () -> {
+        g.test("没人看就什么也不做；有人看马上开，走了以后再留十分钟，这期间回来看不用重开", () -> {
             Hand h = new Hand();
             eq("", h.run(60000).did());
             h.p.join(2, h.t);
             h.run(50);
             eq("开2@60.0", h.did());
             h.run(60000);
-            yes(h.p.alive(2), "没在播");
+            yes(h.p.alive(2, h.t), "没在播");
             h.p.leave(2, h.t);
-            h.run(10000);
+            h.run(300000);
             h.p.join(2, h.t);
             h.run(5000);
             h.p.leave(2, h.t);
+            h.run(599000);
             eq("", h.did());
-            h.run(30000);
-            eq("停100@155.1", h.did());
+            h.run(3000);
+            eq("停2@1025.1", h.did());
             yes(!h.p.busy() && !h.p.dirty(), "停了还没放手");
         });
 
-        g.test("四路一起要：最近要的先开，一路接一路，不管上一路出没出画面都隔两秒多", () -> {
-            for (int dumb : new int[]{0, 8, 15}) {
+        g.test("四路一起要：最近要的先开，同一时刻只开一路，隔两秒多；上一路不出画面也只等它四秒", () -> {
+            for (int dumb : new int[]{0, 15}) {
                 Hand h = new Hand();
                 h.dumb = dumb;
                 for (int i = 0; i < 4; i++) h.p.join(i, h.t + i);
-                h.run(7000);
-                eq("开3@0.0 开2@2.2 开1@4.4 开0@6.6", h.did());
+                h.run(dumb == 0 ? 7000 : 7900);
+                eq(dumb == 0 ? "开3@0.0 开2@2.2 开1@4.4 开0@6.6" : "开3@0.0 开2@4.0", h.did());
             }
+        });
+
+        g.test("几路都开不成：轮着来，不会老是那两路占着", () -> {
+            Hand h = new Hand();
+            h.dumb = 15;
+            for (int i = 0; i < 4; i++) h.p.join(i, h.t + i);
+            h.run(90000);
+            String s = h.did();
+            yes(s.matches("开3@\\S+ 开2@\\S+ .*"), s);
+            // 每一路的第二次，都排在别的路第三次之前
+            int[] n = new int[4];
+            for (String x : s.split(" ")) if (x.startsWith("开")) {
+                int i = x.charAt(1) - '0', least = Math.min(Math.min(n[0], n[1]), Math.min(n[2], n[3]));
+                yes(n[i] <= least + 1, "第 " + i + " 路抢在前面：" + s);
+                n[i]++;
+            }
+            yes(Math.min(Math.min(n[0], n[1]), Math.min(n[2], n[3])) >= 2, "有一路一直轮不上：" + s);
         });
 
         g.test("打转向要的那一路排到最前面，只是热着的让一让", () -> {
@@ -384,88 +422,328 @@ public final class AroundCore {
             eq("开3@0.0 开1@2.2 开0@4.4", h.did());
         });
 
-        g.test("没有画面：隔 4、8、16、32、60 秒再试，越试越慢，有人刚来看就快一点", () -> {
+        g.test("一开就崩：歇两秒半就再来，头几次快，后面越来越稀，一直不放弃", () -> {
             Hand h = new Hand();
-            h.dumb = 15;
+            // 旁边有一路好好的，只有这一路开不成：不连累别的
+            h.p.join(3, h.t);
+            h.run(15000);
+            h.did();
+            h.crash = 1;
             h.p.join(0, h.t);
-            h.run(260000);
-            // 每次等 8 秒才算没成；隔得久的，先去停一次
-            eq("开0@0.0 停1@8.0 开0@12.0 停1@20.1 开0@28.1 停1@36.1 开0@52.1 停1@60.2 开0@92.2 停1@100.2 开0@160.2 停1@168.3 开0@228.3 停1@236.3", h.did());
-            yes(h.p.why(0) != null && h.p.tries(0) == 7, "没说原因：" + h.p.why(0) + " " + h.p.tries(0));
-            h.p.leave(0, h.t);
-            eq("", h.run(100000).did());
-            h.p.join(0, h.t);
-            h.dumb = 0;
-            h.run(3000);
-            eq("开0@360.0", h.did());
+            h.run(100000);
+            eq("开0@15.0 开0@18.0 开0@21.0 开0@24.5 开0@30.0 开0@38.5 开0@51.0 开0@71.5 开0@102.0", h.did());
+            yes(h.p.held(h.t) == null, "别的路好好的，不该全停手：" + h.p.held(h.t));
+            h.run(1800000);
+            yes(h.count("开0") >= 55, "放弃了，半小时只试了 " + h.count("开0") + " 次");
+            h.did();
+            h.crash = 0;
+            h.run(31000);
+            yes(h.p.alive(0, h.t), "好了也没有画面");
             eq(null, h.p.why(0));
-            // 播稳了，前面的就不算了
-            h.run(20000);
+            h.run(11000);
             eq(0, h.p.tries(0));
         });
 
-        g.test("等着再试的时候关掉又打开：前一个还没走也一样，最多等四秒", () -> {
+        g.test("只是热着的，没成的也一直会再试，只是更稀；有人要看就快起来", () -> {
             Hand h = new Hand();
-            h.dumb = 1;
-            h.p.join(0, h.t);
-            h.run(61000);
-            // 这一次没成，本来要等 32 秒
-            eq("停1@60.2", h.did().replaceAll(".* ", ""));
-            h.p.join(0, h.t);
-            h.p.leave(0, h.t);
-            h.run(2000);
-            // 再来一个也不会更快
-            h.p.join(0, h.t);
-            h.run(5000);
-            eq("开0@64.2", h.did());
+            h.p.join(3, h.t);
+            h.run(15000);
+            h.did();
+            h.crash = 4;
+            h.p.warm(2, true, h.t);
+            h.run(3600000);
+            int n = h.count("开2");
+            yes(n >= 30 && n <= 40, "一小时试了 " + n + " 次");
+            h.did();
+            // 刚没成过，本来要等两分钟
+            h.p.join(2, h.t);
+            h.run(5100);
+            eq(1, h.count("开2"));
+            // 不再崩了
+            h.crash = 0;
+            h.run(31000);
+            yes(h.p.alive(2, h.t), "好了也没有画面");
         });
 
-        g.test("播着播着断了：五秒没画面就重开", () -> {
+        g.test("人点了、转向灯亮了：次数清零，马上再来", () -> {
             Hand h = new Hand();
-            h.p.join(0, h.t);
-            h.run(30000);
+            h.p.join(3, h.t);
+            h.run(15000);
+            h.crash = 1;
+            h.p.warm(0, true, h.t);
+            h.run(300000);
+            yes(h.p.tries(0) >= 6, "没试够");
+            h.did();
+            h.run(1000);
+            eq("", h.did());
+            h.crash = 0;
+            h.p.nudge(0, h.t);
+            eq(0, h.p.tries(0));
+            h.run(1500);
+            yes(h.did().startsWith("开0") && h.p.alive(0, h.t), "没有马上开");
+        });
+
+        g.test("程序在跑就是没有画面：等八秒，轻轻停掉，歇一下再开", () -> {
+            Hand h = new Hand();
             h.dumb = 1;
-            h.run(5500);
-            eq("开0@0.0 开0@35.0", h.did());
-            eq("画面断了", h.p.why(0));
-            yes(!h.p.alive(0) && !h.p.came(0), "新开的这一次还没有画面");
+            h.p.join(0, h.t);
+            h.run(12000);
+            eq("开0@0.0 停0@8.0 开0@10.5", h.did());
+            eq("请它录了，但没有画面过来", h.p.why(0));
             h.dumb = 0;
-            h.run(3000);
+            h.run(1000);
             eq(null, h.p.why(0));
         });
 
-        g.test("去看过了，程序已经没了：不等够时间。没出过画面的隔四秒再试，播得好好的马上重开", () -> {
+        g.test("播着播着停住了：一秒就不算有画面，三秒没好就停掉重开；没等到三秒自己又好了的，不动它", () -> {
             Hand h = new Hand();
-            h.dumb = 1;
             h.p.join(0, h.t);
+            h.run(30000);
+            h.did();
+            h.dumb = 1;
+            h.run(900);
+            yes(h.p.alive(0, h.t), "才不到一秒");
+            h.run(200);
+            yes(!h.p.alive(0, h.t) && h.p.came(0), "一秒没有新的一张了，还当它有画面");
             h.run(1500);
-            h.p.gone(0, "自己退出了", h.t);
-            eq("自己退出了", h.p.why(0));
             h.dumb = 0;
-            h.run(4200);
-            eq("开0@0.0 停1@1.5 开0@5.5", h.did());
+            yes(h.p.heard(0, h.t), "停住以后又来了，要说一声");
+            h.run(5000);
+            eq("", h.did());
+            h.dumb = 1;
+            h.run(3100);
+            eq("停0@40.6", h.did());
+            eq("画面断了", h.p.why(0));
+            h.dumb = 0;
+            h.run(4000);
+            eq("开0@43.1", h.did());
+            yes(h.p.alive(0, h.t), "没恢复");
+        });
+
+        g.test("播得好好的忽然崩了：歇两秒半马上重开，不用等下一次", () -> {
+            Hand h = new Hand();
+            h.p.join(0, h.t);
             h.run(20000);
+            h.there = 0;
             h.p.gone(0, "又退出了", h.t);
-            yes(h.p.came(0) && !h.p.alive(0), "来过画面，现在没有");
-            h.run(100);
-            eq("开0@25.7", h.did());
+            yes(h.p.came(0) && !h.p.alive(0, h.t), "来过画面，现在没有");
+            h.run(2600);
+            eq("开0@0.0 开0@22.5", h.did());
             // 没开着的说它没了，不算数
             h.p.gone(1, "乱说", h.t);
             eq(null, h.p.why(1));
         });
 
-        g.test("换新的接着录：马上重开，不算没成", () -> {
+        g.test("停要一路一路来，中间隔开；有一路正在开的时候不停别的", () -> {
+            Hand h = new Hand();
+            for (int i = 0; i < 4; i++) h.p.join(i, h.t + i);
+            h.run(20000);
+            h.did();
+            for (int i = 0; i < 4; i++) h.p.leave(i, h.t);
+            h.run(599000);
+            h.p.warm(3, true, h.t);
+            h.run(12000);
+            eq("停0@620.0 停1@622.5 停2@625.0", h.did());
+            yes(h.p.alive(3, h.t), "热着的也停了");
+            h = new Hand();
+            h.dumb = 2;
+            h.p.join(0, h.t);
+            h.run(5000);
+            h.p.stay(false);
+            h.p.leave(0, h.t);
+            h.p.join(1, h.t);
+            h.run(8000);
+            // 第二路开着还没有画面，等它四秒
+            eq("开0@0.0 开1@5.0 停0@9.0", h.did());
+        });
+
+        g.test("接连开不成、一路画面都没有：像是硬件被拖住了，停手 25 秒，再不行停得更久；说得出为什么", () -> {
+            Hand h = new Hand();
+            h.crash = 15;
+            h.p.join(0, h.t);
+            h.run(15600);
+            eq(5, h.count("开"));
+            yes(h.p.held(h.t) != null && h.p.held(h.t).contains("接连 5 次没开成"), "没停手：" + h.p.held(h.t));
+            h.did();
+            h.run(24000);
+            eq("", h.did());
+            h.run(60000);
+            yes(h.p.held(h.t) != null && h.p.held(h.t).contains("先停手 50 秒"), "第二次没有停更久：" + h.p.held(h.t));
+            // 有人来看，也不马上往上撞，但不超过 25 秒
+            h.did();
+            h.crash = 0;
+            h.p.join(1, h.t);
+            h.p.nudge(1, h.t);
+            h.run(25000);
+            yes(h.p.alive(1, h.t) && h.p.alive(0, h.t), "停手完没有接着来：" + h.did);
+        });
+
+        g.test("几路画面一起断了：也停手；一路一路断的不算", () -> {
+            Hand h = new Hand();
+            h.p.join(0, h.t);
+            h.p.join(1, h.t);
+            h.run(20000);
+            h.did();
+            h.there = 0;
+            h.p.gone(0, "退出了", h.t);
+            h.run(500);
+            h.p.gone(1, "退出了", h.t);
+            yes(h.p.held(h.t) != null && h.p.held(h.t).contains("几路画面一起断了"), "没停手");
+            h.run(24000);
+            eq("", h.did());
+            h.run(6000);
+            eq("开0@45.5 开1@47.7", h.did());
+            h.run(20000);
+            h.there &= ~1;
+            h.p.gone(0, "退出了", h.t);
+            h.run(10000);
+            h.there &= ~2;
+            h.p.gone(1, "退出了", h.t);
+            eq(null, h.p.held(h.t));
+        });
+
+        g.test("停不掉的：停手 25 秒，之后放着，隔 30、60、120 秒、5 分钟再请一次，别的路照常开", () -> {
+            Hand h = new Hand();
+            h.p.join(0, h.t);
+            h.run(20000);
+            h.did();
+            h.deaf = 1;
+            h.p.stay(false);
+            h.p.leave(0, h.t);
+            h.run(4000);
+            eq("停0@23.0", h.did());
+            yes(h.p.held(h.t).contains("停不掉"), "没停手");
+            h.p.join(1, h.t);
+            h.run(23000);
+            eq("", h.did());
+            h.run(200000);
+            eq("开1@48.0 停0@53.0 停0@113.0 停0@233.0", h.did());
+            yes(h.p.alive(1, h.t), "别的路也没有画面");
+            // 它自己走了
+            h.deaf = 0;
+            h.run(300000);
+            eq("停0@533.0", h.did());
+            eq(2, h.there);
+        });
+
+        g.test("停不掉，可画面还在来：有人要看就接着用，不重开", () -> {
+            Hand h = new Hand();
+            h.p.join(0, h.t);
+            h.run(20000);
+            h.did();
+            h.deaf = 1;
+            h.p.renew(0, h.t);
+            h.run(500);
+            eq("停0@20.0", h.did());
+            yes(h.p.alive(0, h.t), "画面还在来，却说没有");
+            h.run(31000);
+            eq("停0@50.0", h.did());
+            yes(h.p.alive(0, h.t) && h.p.held(h.t) == null, "又请了一次，不该让大家都跟着停手");
+            h.deaf = 0;
+            h.run(65000);
+            eq("停0@110.0 开0@112.5", h.did());
+        });
+
+        g.test("原厂在用：不开、不停、不重试；用完一秒半重新来过，没成的次数不算", () -> {
+            Hand h = new Hand();
+            h.p.join(0, h.t);
+            h.run(20000);
+            h.did();
+            yes(h.p.factory(true, h.t) && !h.p.factory(true, h.t), "变没变说得不对");
+            // 它一用，画面就断了，程序也退了
+            h.there = 0;
+            h.run(1000);
+            h.p.gone(0, "退出了", h.t);
+            h.p.join(1, h.t);
+            h.run(120000);
+            eq("", h.did());
+            yes(h.p.held(h.t) == null && h.p.tries(0) == 0, "算到它头上了");
+            h.p.factory(false, h.t);
+            h.run(1400);
+            eq("", h.did());
+            h.run(5000);
+            eq("开1@142.5 开0@144.7", h.did());
+            yes(h.p.alive(0, h.t) && h.p.alive(1, h.t), "没恢复");
+        });
+
+        g.test("原厂用完，几路程序还在、画面都停着：等一秒半，没接上就一路一路换，不当成硬件坏了", () -> {
+            Hand h = new Hand();
+            h.p.warm(0, true, h.t);
+            h.p.warm(1, true, h.t);
+            h.run(20000);
+            h.did();
+            h.p.factory(true, h.t);
+            h.dumb = 3;
+            h.run(30000);
+            h.p.factory(false, h.t);
+            h.run(1000);
+            eq("", h.did());
+            h.dumb = 0;
+            // 自己接上了，不动它
+            h.run(10000);
+            eq("", h.did());
+            h.p.factory(true, h.t);
+            h.dumb = 3;
+            h.run(60000);
+            h.p.factory(false, h.t);
+            h.run(1700);
+            eq("停0@122.5", h.did());
+            h.dumb = 0;
+            h.run(10000);
+            eq(null, h.p.held(h.t));
+            yes(h.p.alive(0, h.t) && h.p.alive(1, h.t), "没恢复");
+        });
+
+        g.test("原厂用了又用（低速打转向）：只是热着的等它消停十秒，有人等着看的一秒半就来", () -> {
+            Hand h = new Hand();
+            h.p.warm(0, true, h.t);
+            h.run(20000);
+            h.did();
+            for (int i = 0; i < 2; i++) {
+                h.p.factory(true, h.t);
+                h.there = 0;
+                h.p.gone(0, "退出了", h.t);
+                h.run(5000);
+                h.p.factory(false, h.t);
+                if (i == 0) { h.run(1000); eq("", h.did()); }
+            }
+            h.p.join(2, h.t);
+            h.run(1600);
+            eq("开2@32.5", h.did());
+            h.run(7000);
+            eq("", h.did());
+            h.run(2000);
+            eq("开0@41.0", h.did());
+        });
+
+        g.test("换新的接着录：停掉、歇一下再开，不算没成", () -> {
             Hand h = new Hand();
             h.p.join(0, h.t);
             h.run(20000);
             h.p.renew(0, h.t);
-            h.run(1000);
-            eq("开0@0.0 开0@20.0", h.did());
+            h.run(4000);
+            eq("开0@0.0 停0@20.0 开0@22.5", h.did());
             eq(null, h.p.why(0));
             eq(0, h.p.tries(0));
         });
 
-        g.test("不着急的事：有哪一路快要开了就不做", () -> {
+        g.test("录满之前换新的：一次三小时，正看着的最后半分钟才换，只是热着的早二十分钟，一次换一路", () -> {
+            Hand h = new Hand();
+            h.p.join(0, h.t);
+            h.p.warm(1, true, h.t);
+            h.p.warm(2, true, h.t);
+            h.run(10800000);
+            eq("开0@0.0 开1@2.2 开2@4.4 停1@9602.2 开1@9604.7 停2@9606.9 开2@9609.4 停0@10770.0 开0@10772.5", h.did());
+            eq(null, h.p.why(0));
+            // 画面文件会变大的，一次五分钟
+            h = new Hand();
+            h.life = 300000;
+            h.p.join(0, h.t);
+            h.run(300000);
+            eq("开0@0.0 停0@270.0 开0@272.5", h.did());
+        });
+
+        g.test("不着急的事：有哪一路快要动了就不做", () -> {
             Hand h = new Hand();
             yes(h.p.free(h.t + 3000), "什么也没有，怎么不能做");
             h.dumb = 1;
@@ -476,69 +754,57 @@ public final class AroundCore {
             // 第二路要等上一路开了两秒多才开
             h.p.join(1, h.t);
             yes(!h.p.free(h.t + 3000) && h.p.free(h.t + 1000), "第二路在等");
-            h.run(7100);
-            // 第一路刚没成，四秒以后再开
-            yes(!h.p.on(0) && h.p.free(h.t + 3000) && !h.p.free(h.t + 4100), "没算准");
+            h.p.factory(true, h.t);
+            yes(!h.p.free(h.t + 1000), "原厂用着，别去打扰");
         });
 
-        g.test("录满之前换新的：正看着的到 29 分钟才换，只是热着的一半就换", () -> {
-            Hand h = new Hand();
-            h.p.join(0, h.t);
-            h.p.warm(1, true, h.t);
-            h.run(3600000);
-            eq("开0@0.0 开1@2.2 开1@902.2 开0@1740.0 开1@1802.2 开1@2702.2 开0@3480.0", h.did());
-            eq(null, h.p.why(0));
-            h.p.leave(0, h.t);
-            h.p.warm(1, false, h.t);
-            h.run(21000);
-            eq("停11@3620.0", h.did().replace("停1@3620.0 停10@3620.0", "停11@3620.0"));
-        });
-
-        g.test("只是热着的，试几次不成就算了；再开车时重新来", () -> {
-            Hand h = new Hand();
-            h.dumb = 15;
-            h.p.warm(2, true, h.t);
-            h.run(1800000);
-            eq(5, h.did().split("开").length - 1);
-            h.p.warm(2, false, h.t);
-            h.p.warm(2, true, h.t);
-            h.run(1000);
-            yes(h.did().startsWith("开2"), "没有重新来");
-        });
-
-        g.test("登录不进去：也是越试越慢，停的时候也一样", () -> {
+        g.test("登录不进去：哪一路都办不了，越试越慢；有人点就马上再试，登录上了接着办", () -> {
             Hand h = new Hand();
             h.shut = true;
             h.p.join(0, h.t);
-            h.run(30000);
-            eq("开0@0.0 开0@4.0 开0@12.0 开0@28.0", h.did());
-            eq("登录不进去", h.p.why(0));
-            h.p.leave(0, h.t);
-            h.shut = false;
             h.p.join(1, h.t);
-            h.run(2000);
-            h.p.leave(1, h.t);
-            h.run(1000);
-            h.did();
-            h.shut = true;
-            h.run(60000);
-            eq("停10@52.0 停10@56.0 停10@64.0 停10@80.0", h.did());
+            h.run(30000);
+            eq("敲门@0.0 敲门@2.5 敲门@5.0 敲门@8.0 敲门@13.0 敲门@21.0", h.did());
+            h.p.nudge(0, h.t);
+            h.run(100);
+            eq("敲门@30.0", h.did());
             h.shut = false;
-            h.run(60000);
-            eq("停10@112.0", h.did());
-            yes(!h.p.dirty(), "停了还没放手");
+            h.p.home();
+            h.p.nudge(0, h.t);
+            h.run(3000);
+            eq("开0@30.1 开1@32.3", h.did());
         });
 
-        g.test("上次没来得及停的：过一会儿去停；有人先来看，那一路先开，别的接着停", () -> {
+        g.test("登录断了，程序跟着没了：不算没成，歇一下再一路一路重开", () -> {
             Hand h = new Hand();
-            h.p.leftover(h.t + 20000, h.t + 1860000);
-            h.run(25000);
-            eq("停1111@20.0", h.did());
+            h.p.join(0, h.t);
+            h.p.join(2, h.t + 1);
+            h.run(20000);
+            h.did();
+            h.there = 0;
+            for (int i = 0; i < 4; i++) h.p.cut(i, "断开过", h.t);
+            eq(0, h.p.tries(0));
+            eq("断开过", h.p.why(0));
+            h.run(6000);
+            eq("开2@22.5 开0@24.7", h.did());
+            yes(h.p.alive(0, h.t) && h.p.alive(2, h.t) && h.p.held(h.t) == null, "没都回来");
+        });
+
+        g.test("上次没来得及停的：过一会儿一路一路去停；有人先来看，那一路先停掉旧的再开", () -> {
+            Hand h = new Hand();
+            h.there = 15;
+            h.dumb = 15;
+            h.p.leftover(h.t + 20000, h.t + 10860000);
+            h.run(30000);
+            eq("停0@20.0 停1@22.5 停2@25.0 停3@27.5", h.did());
+            yes(!h.p.dirty(), "停了还没放手");
             h = new Hand();
-            h.p.leftover(h.t + 20000, h.t + 1860000);
-            h.p.join(1, h.t + 3000);
+            h.there = 10;
+            h.p.leftover(h.t + 20000, h.t + 10860000);
+            h.p.join(1, h.t);
             h.run(25000);
-            eq("开1@0.0 停1101@20.0", h.did());
+            // 本来就没在跑的，只删文件，不用歇
+            eq("停1@0.0 开1@2.5 停0@20.0 停2@20.0 停3@20.1", h.did());
             // 一直登录不进去，录满的时候它们自己也停了，不用再管
             h = new Hand();
             h.shut = true;
@@ -547,15 +813,46 @@ public final class AroundCore {
             yes(!h.p.dirty(), "早就自己停了，还惦记着");
         });
 
-        g.test("退出：不管谁在看，马上都停", () -> {
+        g.test("车机睡了一觉：钟往前跳了，不当成画面断了", () -> {
+            Hand h = new Hand();
+            h.p.join(0, h.t);
+            h.run(20000);
+            h.did();
+            h.t += 3600000;
+            h.at[0] += 3600000;
+            h.p.slept(3600000, h.t);
+            h.dumb = 1;
+            h.run(900);
+            h.dumb = 0;
+            h.run(5000);
+            eq("", h.did());
+        });
+
+        g.test("功能关了：没人看的不再留着；正看着的等他走", () -> {
+            Hand h = new Hand();
+            h.p.join(0, h.t);
+            h.p.warm(1, true, h.t);
+            h.run(10000);
+            h.did();
+            h.p.warm(1, false, h.t);
+            h.p.stay(false);
+            h.run(10000);
+            eq("停1@13.0", h.did());
+            h.p.leave(0, h.t);
+            h.run(4000);
+            eq("停0@23.0", h.did());
+        });
+
+        g.test("退出：不管谁在看，都停，一路一路来；停手的时候也停", () -> {
             Hand h = new Hand();
             h.p.join(0, h.t);
             h.p.warm(3, true, h.t);
             h.run(5000);
             h.did();
+            h.p.factory(true, h.t);
             h.p.quit();
-            h.run(100);
-            eq("停1001@5.0", h.did());
+            h.run(1200);
+            eq("停0@5.0 停3@6.0", h.did());
             yes(!h.p.busy(), "还有事");
         });
     }
