@@ -414,3 +414,5 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
     check(!seen.length, say + '按钮够大、字够大、没有切掉的', '\n          ' + seen.join('\n          '));
   }
 };
+/* 拍说明里的截图也用这辆假车（tools/make-shots.js） */
+Object.assign(module.exports, {car, SAMPLE});

@@ -40,6 +40,15 @@ async function open(port, q, w, h, scale) {
 /* 发布的版本能上报，设置里有「上报问题」；测试用的假数据默认没有 */
 const car = async q => { await open(CAR, q, 2736, 980, 0.5); await js('__mock.d.tell=true'); }, phone = q => open(PHONE, q, 390, 780, 2);
 
+/** 座舱的一页。set 是画面设置里要改的，live 是车上的数要改成多少 */
+async function deck(page, set, live) {
+  const fake = require('../car/test/deck.js'), s = JSON.parse(fake.SAMPLE);
+  for (const k in live) s.live.v[k] = [live[k], 1];
+  await car('?bg=0&deck=1');
+  await js(`(${fake.car})(${JSON.stringify(s)});Object.assign(__mock.deck.S.set,${JSON.stringify(set || {})});deckGo('${page}');1`);
+  await till(`DK.at==='${page}'&&DK.frame&&DK.frame.className==='on'`);
+}
+
 /* ---------- 套上外框 ---------- */
 
 const CSS = `*{margin:0;box-sizing:border-box}html,body{background:transparent}body{display:inline-block;padding:14px 18px 26px}
@@ -191,6 +200,13 @@ const S = {
     await car('?eng=f458&look=yellow&rpm=7400&kmh=172&gear=4'); await tab('rev'); await till(`document.querySelector('.rm svg')`); await sleep(1200);
     const [x, y] = await at('[data-pad=gas]'); await touch('touchStart', x, y - 90); await sleep(500); const a = await grab(); await touch('touchEnd'); await frame('rev', img('car', a));
   },
+  /** 座舱的面板。车是页面检查用的那辆假车（car/test/deck.js） */
+  async deck() {
+    await deck('panel', null, {gear: 'D', speed: 61.4, shown: 64, w0: 61.4, w1: 61.4, w2: 61.4, w3: 61.4, epb: 0, brake: 0, pedal: 18, output: 22, power: 31, amp: 85, flow: 'ev', title: '一路向西', artist: '演示歌曲', mPlay: 1, navDist: 420, navIcon: 3, navRoad: '知春路', limit: 60});
+    await sleep(2500); await frame('deck', img('car', await grab()));
+  },
+  /** 座舱的仪表页：左边是大图，右边挑样子 */
+  async gauge() { await deck('cluster', {theme: 'coast', cluster: ''}); await sleep(2500); await frame('gauge', img('car', await grab())); },
   /** 别的仪表拼成一张，用的是「选仪表」里的小样，先拍 see */
   async looks() {
     const ui = path.join(ROOT, 'car/assets/ui'), b64 = f => fs.readFileSync(path.join(ui, f)).toString('base64');
