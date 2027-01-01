@@ -15,9 +15,12 @@ function pen() {
   return new Proxy(me, {get: (o, k) => k in o ? o[k] : () => {}, set: (o, k, v) => { o[k] = v; return true; }});
 }
 function element() { const g = pen(), e = {style: {}, dataset: {}, width: 300, height: 150, appendChild() {}, removeChild() {}, addEventListener() {}, getContext: k => k === '2d' ? g : null}; return e; }
-const c = vm.createContext({performance: {now: () => clock}, console, document: {createElement: element, addEventListener() {}, fonts: {load() {}, check: () => true, addEventListener() {}}}, Image: function () {}, Path2D: function () { return new Proxy({}, {get: () => () => {}}); }, setTimeout() {}, location: {search: ''}});
-c.window = c;
-for (const f of ['soft', 'live', 'draw', 'media', 'skin', 'factory', 'parts', 'hudparts', 'templates', 'board', 'charge', 'stage'].map(f => 'js/' + f).concat(readdirSync(WEB + '/themes').map(f => 'themes/' + f.replace('.js', '')))) vm.runInContext(readFileSync(path.join(WEB, f + '.js'), 'utf8'), c, {filename: f + '.js'});
+function fresh() {
+  const c = vm.createContext({performance: {now: () => clock}, console, document: {createElement: element, addEventListener() {}, fonts: {load() {}, check: () => true, addEventListener() {}}}, Image: function () {}, Path2D: function () { return new Proxy({}, {get: () => () => {}}); }, setTimeout() {}, location: {search: ''}}); c.window = c;
+  for (const f of ['soft', 'live', 'draw', 'media', 'skin', 'factory', 'parts', 'hudparts', 'templates', 'board', 'charge', 'stage'].map(f => 'js/' + f).concat(readdirSync(WEB + '/themes').map(f => 'themes/' + f.replace('.js', '')))) vm.runInContext(readFileSync(path.join(WEB, f + '.js'), 'utf8'), c, {filename: f + '.js'});
+  return c;
+}
+const c = fresh();
 const {THEMES, Stage, Live, P2, K2, SKINS, Templates} = vm.runInContext('({THEMES, Stage, Live, P2, K2, SKINS: typeof SKINS === "undefined" ? {} : SKINS, Templates})', c);
 /* 每个主题一份；照片那个主题有几种表，各算一份 */
 const ALL = Object.keys(THEMES).filter(k => k !== 'photo').map(k => [k, {theme: k}]).concat(['dial', 'titan', 'rouge', 'rider'].map(s => ['photo ' + s, {theme: 'photo', photoSkin: s}]));
@@ -99,8 +102,8 @@ test('充电画面：电在走才动，不走就一笔都不画；画不出来�
 
 /* ---- 会动的背景。假的车机播放器：记下叫它放什么；图片一要就有 */
 function player(f) {
-  const asked = [], was = c.Image; c.Bridge = {video(t) { asked.push(t ? JSON.parse(t) : null); }, log() {}}; c.Image = class { set src(v) { this.url = v; this.width = 1920; this.height = 720; if (this.onload) this.onload(); } get src() { return this.url; } };
-  try { f({asked, now: () => asked[asked.length - 1] || null, on() { c.mediaOn(asked[asked.length - 1].seq); }}); } finally { delete c.Bridge; c.Image = was; }
+  const asked = [], pics = [], was = c.Image; c.Bridge = {video(t) { asked.push(t ? JSON.parse(t) : null); }, log() {}}; c.Image = class { set src(v) { pics.push(v); this.url = v; this.width = 1920; this.height = 720; if (this.onload) this.onload(); } get src() { return this.url; } };
+  try { f({asked, pics, now: () => asked[asked.length - 1] || null, on() { c.mediaOn(asked[asked.length - 1].seq); }}); } finally { delete c.Bridge; c.Image = was; }
 }
 /* 一秒 55 帧地走 ms 毫秒 */
 const go = (s, ms) => { Live.step = .02; for (const end = clock + ms; clock < end;) { clock += 1000 / 55; Live.frame(); s.frame(); } }, pic = s => { drew = []; s.config(setting(Object.assign({}, s.set, {wallDim: s.set.wallDim ? 0 : .01}))); go(s, 300); return drew.some(u => /wall\.webp|scene\.webp/.test(u)); };
@@ -143,4 +146,32 @@ test('背景动起来：自己的照片没有片子，只挪位置；关着就�
 test('背景动起来：说能动的主题都有片子，头尾齐全、能边下边放，加起来不超过 8 MB', () => {
   let all = 0; for (const id in THEMES) { const th = THEMES[id], s = view({theme: id}), f = path.join(WEB, 'loop', id + '.mp4'); assert.equal(s.moving(), 2, id + ' 不会动'); const b = readFileSync(f); all += statSync(f).size; assert.equal(b.toString('latin1', 4, 8), 'ftyp', id); assert.ok(b.indexOf('moov') < b.indexOf('mdat'), id + ' 的目录不在前头'); assert.ok(b.includes('avc1'), id + ' 不是 H.264'); assert.ok(th.loop); }
   assert.ok(all <= 8 << 20, (all / 1048576).toFixed(2) + ' MB'); assert.equal(readdirSync(path.join(WEB, 'loop')).length, Object.keys(THEMES).length, '有没人用的片子');
+});
+
+/* ---- 没人看的、用不着的，都要让出来 */
+test('屏灭了什么都不做：不取数、不画，视频和摄像头收掉；亮了接着来', () => {
+  const p = fresh(), asked = [], cams = [], layout = {bg: 'scene', skin: 'clean', items: [{k: 'cam', x: 200, y: 200, w: 400, h: 300, p: {seat: 'left'}}, {k: 'speed', x: 900, y: 200, w: 300, h: 200}]}; let todo = [], no = 0, pulls = 0;
+  const later = (f, ms) => { todo.push([clock + ms, f, ++no]); return no; }, live = ms => { for (const end = clock + ms; clock < end;) { clock++; const l = todo.filter(q => q[0] <= clock); todo = todo.filter(q => q[0] > clock); l.forEach(q => q[1]()); } }, last = l => l[l.length - 1];
+  Object.assign(p, {URLSearchParams, setTimeout: later, clearTimeout(n) { todo = todo.filter(q => q[2] !== n); }, setInterval() {}, requestAnimationFrame: f => later(f, 18), location: {search: '?s=cluster'}}); p.document.getElementById = element;
+  p.Bridge = {pull() { pulls++; return JSON.stringify({run: 'a', now: clock, seq: pulls, link: clock, set: setting({theme: 'suit', motion: true, cluster: 'own', clusterLayout: layout}), v: {speed: [40 + pulls % 9, clock], gear: ['D3', clock]}}); }, video(t) { asked.push(t ? JSON.parse(t) : null); }, cam(t) { cams.push(t ? JSON.parse(t) : null); }, log() {}};
+  vm.runInContext(readFileSync(path.join(WEB, 'js/out.js'), 'utf8'), p); live(3000); assert.ok(pulls > 20, '一共才取 ' + pulls); assert.equal(last(asked).name, '@suit'); assert.equal(last(cams).length, 1);
+  p.rest(true); const n = pulls; said = []; assert.equal(last(asked), null); assert.equal(last(cams), null); live(5000); assert.equal(pulls, n, '灭着还在取数'); assert.equal(said.length, 0, '灭着还在画'); assert.equal(last(cams), null);
+  p.rest(true); p.rest(false); live(1000); assert.ok(pulls > n + 8); assert.ok(said.length > 0); assert.equal(last(asked).name, '@suit'); assert.equal(last(cams).length, 1);
+});
+
+test('换了主题，上一个的图不留；充电画面只是临时的，换回来不用重读', () => player(v => {
+  run({}); const s = view({theme: 'rouge'}), n = k => v.pics.filter(u => u.includes('/' + k + '/')).length; go(s, 200); const a = n('rouge'); assert.ok(a > 0);
+  s.config(setting({theme: 'rouge', wallDim: .2})); go(s, 200); assert.equal(n('rouge'), a, '改个深浅就重读了'); s.config(setting({theme: 'titan'})); go(s, 200); s.config(setting({theme: 'rouge'})); go(s, 200); assert.equal(n('rouge'), a * 2, '上一个主题的图还留着');
+  const t = charger({theme: 'rouge'}), b = n('rouge'); assert.equal(more(t, {}, 20), true); assert.equal(more(t, PARK), false); assert.equal(n('rouge'), b, '充完电又重读了');
+}));
+
+test('三维车半分钟没露面就还给显卡，再用到重新读；充电画面不算', () => {
+  const asked = [], car = {ready: false, freed: 0, drawn: 0, open: {}, lamp: {}, lock: {}, drive: {}, look: {}, cam: {}, tpl: {}, wheelTint: {}, holes: [], free() { car.freed++; car.ready = false; }, draw: () => false, pose() {}, dirty() {}, project: () => null}, none = 'rouge', one = 'offroad'; assert.ok(!THEMES[none].car && THEMES[one].car);
+  Object.assign(c, {Car3D: () => car, Wrap: () => () => {}, CarFile: () => id => { if (id === asked[asked.length - 1]) return; asked.push(id); if (id) car.ready = true; }});
+  try {
+    run({}); const s = view({theme: one, car: 'tank400'}); go(s, 300); assert.deepEqual(asked, ['tank400']); s.config(setting({theme: none, car: 'tank400'})); go(s, 20000); assert.equal(car.freed, 0);
+    s.config(setting({theme: one, car: 'tank400'})); go(s, 300); s.config(setting({theme: none, car: 'tank400'})); go(s, 20000); assert.equal(car.freed, 0, '中间露过面，要重新数'); go(s, 12000); assert.equal(car.freed, 1); go(s, 40000); assert.equal(car.freed, 1);
+    s.config(setting({theme: one, car: 'tank400'})); go(s, 300); assert.deepEqual(asked, ['tank400', '', 'tank400']);
+    const t = charger({theme: one, car: 'tank400'}); assert.equal(more(t, {}, 400), true); assert.equal(car.freed, 1, '充着电就把车扔了');
+  } finally { delete c.Car3D; delete c.Wrap; delete c.CarFile; }
 });

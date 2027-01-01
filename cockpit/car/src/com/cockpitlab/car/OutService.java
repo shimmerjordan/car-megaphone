@@ -46,7 +46,7 @@ public abstract class OutService extends Service {
     private WebView web;
     private VideoSlot video;
     private CamSlots cams;
-    private boolean leaving;
+    private boolean leaving, dark;
 
     // ------------------------------------------------------------ 主进程说的话
 
@@ -99,6 +99,7 @@ public abstract class OutService extends Service {
             page(soft);
             pres.setOnDismissListener(x -> { if (!leaving) Wire.tell(hub, Wire.GONE, p -> p.writeString("系统关掉了窗口")); });
             Glass.show(pres);
+            ((DisplayManager) getSystemService(Context.DISPLAY_SERVICE)).registerDisplayListener(lamp, ui);
         } catch (RuntimeException e) {
             // 主进程收到后锁住这一路，它自己会再把我们收掉
             Wire.tell(hub, Wire.GONE, p -> p.writeString("窗口打不开：" + e.getMessage()));
@@ -139,6 +140,26 @@ public abstract class OutService extends Service {
         web.loadUrl(Pages.AT + "web/out.html?s=" + out + (soft ? "&soft=23" : ""));
     }
 
+    // ------------------------------------------------------------ 屏灭了
+
+    private final DisplayManager.DisplayListener lamp = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) { }
+        @Override public void onDisplayRemoved(int id) { }
+        @Override public void onDisplayChanged(int id) { dim(false); }
+    };
+    private final Runnable look = () -> dim(false);
+
+    /** 这块屏灭着，就让网页歇着：不取数、不画，视频和摄像头也收掉。灭着时每秒再看一眼，通知漏了也能醒过来 */
+    private void dim(boolean fresh) {
+        ui.removeCallbacks(look);
+        if (leaving || pres == null || web == null) return;
+        boolean off = pres.getDisplay().getState() == Display.STATE_OFF;
+        if (off) ui.postDelayed(look, 1000);
+        if (off == dark && !fresh) return;
+        dark = off;
+        web.evaluateJavascript("window.rest && window.rest(" + off + ")", null);
+    }
+
     private static String cut(String s) { return cut(s, 400); }
     private static String cut(String s, int n) { return s == null ? "" : s.length() > n ? s.substring(0, n) : s; }
 
@@ -148,7 +169,10 @@ public abstract class OutService extends Service {
             String s = Wire.call(hub, Wire.PULL, p -> p.writeLong((long) after), Parcel::readString);
             return s == null ? "" : s;
         }
-        @JavascriptInterface public void ready() { Wire.tell(hub, Wire.READY, null); }
+        @JavascriptInterface public void ready() {
+            Wire.tell(hub, Wire.READY, null);
+            ui.post(() -> dim(true));
+        }
         // 这一条要整个解析，不能断在半截
         @JavascriptInterface public void stat(String s) { Wire.tell(hub, Wire.STAT, p -> p.writeString(cut(s, 2000))); }
         @JavascriptInterface public void log(String s) { Wire.tell(hub, Wire.LOG, p -> p.writeString(cut(s))); }

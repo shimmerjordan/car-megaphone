@@ -2,7 +2,7 @@
    地图、视频、摄像头在车机上是网页底下的原生画面：排在它们下面的组件，会被挖掉相应的一块。 */
 'use strict';
 const Fade = (function () {
-  const wide = z => Math.min(z.w, z.h) * Math.max(0, Math.min(50, z.f || 0)) / 100, masks = {};
+  const wide = z => Math.min(z.w, z.h) * Math.max(0, Math.min(50, z.f || 0)) / 100; let masks = {};
   /* 画布的边慢慢变透明 */
   function edge(c, z, w, h) {
     const f = wide(z); if (f <= 0) return; c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'destination-in';
@@ -13,12 +13,12 @@ const Fade = (function () {
     const f = z ? wide(z) : 0, g = (d, n) => 'linear-gradient(to ' + d + ',transparent,#000 ' + n + '%,#000 ' + (100 - n) + '%,transparent)', m = []; el.style.opacity = z && z.a != null ? '' + z.a / 100 : '';
     if (f > 0) { if (z.fs !== 'tb') m.push(g('right', Math.min(50, 100 * f / z.w))); if (z.fs !== 'lr') m.push(g('bottom', Math.min(50, 100 * f / z.h))); } el.style.webkitMaskImage = m.length ? m.join() : 'none'; el.style.webkitMaskComposite = m.length > 1 ? 'source-in' : '';
   }
-  /* 在 g 上挖掉原生画面 z 的那一块，淡到哪、挖到哪。x、y 是 g 的左上角在屏上的位置 */
+  /* 在 g 上挖掉原生画面 z 的那一块，淡到哪、挖到哪。x、y 是 g 的左上角在屏上的位置。边要淡的先做一张遮罩，整屏的一张五兆多，换了排法就不留 */
   function cut(g, z, x, y) {
-    let c = null; if (z.f) { const k = [z.w, z.h, z.f, z.fs].join(); c = masks[k]; if (!c) { const n = Object.keys(masks); if (n.length > 11) delete masks[n[0]]; c = masks[k] = document.createElement('canvas'); c.width = z.w; c.height = z.h; const q = c.getContext('2d'); q.fillRect(0, 0, z.w, z.h); edge(q, z, z.w, z.h); } }
+    let c = null; if (z.f) { const k = [z.w, z.h, z.f, z.fs].join(); c = masks[k]; if (!c) { c = masks[k] = document.createElement('canvas'); c.width = z.w; c.height = z.h; const q = c.getContext('2d'); q.fillRect(0, 0, z.w, z.h); edge(q, z, z.w, z.h); } }
     g.save(); g.globalCompositeOperation = 'destination-out'; g.globalAlpha = (z.a == null ? 100 : z.a) / 100; if (c) g.drawImage(c, z.x - x, z.y - y); else g.fillRect(z.x - x, z.y - y, z.w, z.h); g.restore();
   }
-  return {edge, css, cut, wide};
+  return {edge, css, cut, wide, flush() { masks = {}; }};
 })();
 const LIVE = {map: 1, media: 1, cam: 1, car3d: 1};
 /* S 是 Stage。S.fine 是一格画几个点，HUD 的预览放得大，画细一点。返回 {set(排法), frame(D), find(组件), slots, cams} */
@@ -26,7 +26,7 @@ function Board(host, S) {
   const Z = S.fine || 1, me = {items: [], layout: null}, layer = document.createElement('div'); let was = '', all = [], cutKey = '', slow = 0; layer.className = 'board'; host.appendChild(layer);
   const css = (el, q, i) => { el.style.cssText = 'position:absolute;left:' + q.x + 'px;top:' + q.y + 'px;width:' + q.w + 'px;height:' + q.h + 'px;z-index:' + (10 + i) + ';pointer-events:none'; };
   me.set = function (L) {
-    const was0 = me.under(), now = L ? JSON.stringify([L.skin, L.c, L.items]) : ''; me.layout = L; if (now === was) return false; was = now; const old = {}; const same = o => o.kind === 'live' ? o.q.k : 'draw'; all.forEach(o => { const k = same(o); (old[k] = old[k] || []).push(o); }); all = []; me.items = [];
+    const was0 = me.under(), now = L ? JSON.stringify([L.skin, L.c, L.items]) : ''; me.layout = L; if (now === was) return false; was = now; Fade.flush(); const old = {}; const same = o => o.kind === 'live' ? o.q.k : 'draw'; all.forEach(o => { const k = same(o); (old[k] = old[k] || []).push(o); }); all = []; me.items = [];
     const nat = was0.length > 0, sig = q => JSON.stringify([q.k, q.w, q.h, q.f, q.fs, q.p, L.skin, L.c, nat ? [q.x, q.y] : 0]), make = []; (L ? L.items : []).forEach((q, i) => { const d = Parts.all[q.k]; q.i = i; if (!d || q.hide) return; const o = {q, i, d, kind: LIVE[q.k] ? 'live' : 'draw', key: null, sig: sig(q)}, l = old[same(o)] || [], n = l.findIndex(r => r.sig === o.sig); if (n >= 0) o.old = l.splice(n, 1)[0]; make.push(o); });
     make.forEach(o => {
       const q = o.q, i = o.i, k = same(o), kept = o.old, r = kept || old[k] && old[k].shift(); o.old = null;

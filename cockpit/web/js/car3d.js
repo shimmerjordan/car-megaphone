@@ -89,13 +89,16 @@ function Car3D(canvas, opt) {
     }
     if (then) then();
   }
-  me.load = function (ab, tpl, at) {
-    data = ab; const r = unpack(ab); meta = me.meta = r.h; me.tpl = Object.assign({}, meta.template, tpl); home = {at}; kit = null; worn = ''; drop(meshes); drop(extra); extra = []; meshes = r.list.map(([m, v, i]) => solid(r.h, m, G.buf(gl.ARRAY_BUFFER, v), G.buf(gl.ELEMENT_ARRAY_BUFFER, i), m.i, 0)); sort();
+  /* turn：贴图是后到的，到的时候已经换了车或者不用车了，就不要了 */
+  let turn = 0; me.load = function (ab, tpl, at) {
+    if (me.dead) return glAgain(); const n = ++turn; data = ab; const r = unpack(ab); meta = me.meta = r.h; me.tpl = Object.assign({}, meta.template, tpl); home = {at}; kit = null; worn = ''; drop(meshes); drop(extra); extra = []; meshes = r.list.map(([m, v, i]) => solid(r.h, m, G.buf(gl.ARRAY_BUFFER, v), G.buf(gl.ELEMENT_ARRAY_BUFFER, i), m.i, 0)); sort();
     const done = () => fit(() => { me.ready = true; me.dirty(); if (me.onready) me.onready(); }); if (skin) gl.deleteTexture(skin); skin = null; if (!(meta.tex || []).length) return done();
     const im = new Image(), u = URL.createObjectURL(new Blob([new Uint8Array(ab, r.end, meta.tex[0].size)], {type: 'image/webp'}));
-    im.onload = () => { skin = gl.createTexture(); texture(0, skin); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im); smooth(2); URL.revokeObjectURL(u); done(); };
+    im.onload = () => { if (n !== turn) return URL.revokeObjectURL(u); skin = gl.createTexture(); texture(0, skin); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im); smooth(2); URL.revokeObjectURL(u); done(); };
     im.src = u;
   };
+  /* 这辆车先不用了：网格、贴图都还给显卡。再用时重新 load */
+  me.free = function () { turn++; home = {}; drop(meshes); drop(extra); meshes = []; extra = []; sets = {body: [], glass: [], chassis: [], edge: []}; for (const t of [skin, env, pad, dress && dress.tex]) if (t) gl.deleteTexture(t); skin = env = pad = dress = data = kit = meta = me.meta = bound = null; envKey = worn = was = ''; me.ready = false; };
   /* 车漆占的范围，单位米：左右各多宽、上下、前后。车衣照它铺 */
   me.extent = function () {
     if (meta.extent) return meta.extent; const e = {x: 0, y0: 0, y1: 0, z0: 9, z1: -9}, k = 3.2767 / 32767; let v = 8 + new DataView(data).getUint32(4, true);
@@ -108,7 +111,7 @@ function Car3D(canvas, opt) {
     const tex = gl.createTexture(); texture(1, tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); smooth(2, true); gl.activeTexture(gl.TEXTURE0);
     dress = {tex, a: [e.x, .5 / e.x, 1 / (e.y1 - e.y0), e.y1], b: [e.z0, 1 / (e.z1 - e.z0), 0, 0]};
   };
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); me.ready = false; me.lost = true; setTimeout(() => { if (me.lost && data) glAgain(); }, 4000); });
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); me.ready = false; me.lost = true; if (!data) me.dead = true; setTimeout(() => { if (me.lost && data) glAgain(); }, 4000); });
   canvas.addEventListener('webglcontextrestored', () => { me.lost = false; if (data) glAgain(); });
 
   /* ---- 姿态。车身在轮子上面歪，坡连轮子一起歪；go 是跑着，坡度减半再滤掉颠簸。歪得多时抬一点，低的那头不出画面 */
@@ -203,5 +206,6 @@ function CarFile(base, car, done, bad) {
     if (want !== id) return; if (!mine(id)) return bad(id, e); t = setTimeout(() => { if (want === id) go(id); }, 8000);
     if (have !== 'tank400') return read('tank400').then(r => { if (want === id && have !== id) put('tank400', r); });
   }).catch(e => bad(id, e));
-  return id => { if (want === id) return; want = id; clearTimeout(t); go(id); };
+  /* 空的是先不用了 */
+  return id => { if (want === id) return; want = id; clearTimeout(t); if (id) go(id); else have = ''; };
 }

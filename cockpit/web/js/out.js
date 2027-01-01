@@ -13,6 +13,8 @@ Soft.probe(function () {
   if (edit) window.moving = () => st.moving();
   /* 停着没事时一秒看十次，不看的预览一秒四次。数据要一直取，断了三秒外面会当这一页死了 */
   const next = () => { const ms = window.held ? 250 : edit ? window.calm || 0 : st.idle && !still ? 100 : 0; if (ms > 20) setTimeout(tick, ms); else requestAnimationFrame(tick); };
+  /* 这块屏灭了、又亮了，车机那边来说一声。灭着的时候什么都不做：不取数、不画，视频和摄像头也收掉 */
+  window.rest = on => { on = !!on; if (on === !!window.held) return; window.held = on; st.rest(); };
   /* 测画面快慢的时候，仪表放正在测的那个主题，也不自己降帧 */
   let was = null, test = null; const mine = () => { const a = Live.set, b = s === 'cluster' && a.bench; st.test = !!b; if (b && was !== a) { test = Object.assign({}, a, {theme: b, cluster: ''}); st.slow = false; } was = a; return b ? test : a; };
   /* 画到一半出错，这一张就不算，good 一直是假的，外面会当这一页停了 */
