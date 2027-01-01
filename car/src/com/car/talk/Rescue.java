@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Process;
+import android.os.SystemClock;
 
 import com.car.talk.link.Log;
 
@@ -57,19 +58,26 @@ final class Rescue {
         }
         final Context app = c.getApplicationContext();
         /* 下面万一也卡住了，到点照样结束 */
-        spawn("rescue-end", new Runnable() { @Override public void run() { sleep((factory ? BACK_MS : CAR_MS) + 6000); end(); } });
+        spawn("rescue-end", new Runnable() { @Override public void run() {
+            sleep((factory ? BACK_MS : CAR_MS) + 6000);
+            spawn("rescue-cut", new Runnable() { @Override public void run() { CockpitLink.cut(app); } });
+            sleep(700);
+            end();
+        } });
         spawn("rescue", new Runnable() {
             @Override public void run() {
                 try {
-                    String what = factory ? "紧急恢复原厂" : never ? "完全退出，开机也不自己运行" : "完全退出";
+                    final String what = factory ? "紧急恢复原厂" : never ? "完全退出，开机也不自己运行" : "完全退出";
                     Log.w(TAG, what);
                     Log.did("软件", what);
                     mark(app, factory, never);
                     sleep(300);                 // 手机上点的，先让那句「好」发出去
-                    final Thread deck = spawn("rescue-deck", new Runnable() { @Override public void run() { CockpitLink.get(app).leave("完全退出", false); } });
+                    long from = SystemClock.elapsedRealtime();
+                    Thread deck = spawn("rescue-deck", new Runnable() { @Override public void run() { CockpitLink.get(app).off(what); } });
                     final Thread soft = spawn("rescue-soft", new Runnable() { @Override public void run() { soft(app); } });
                     await(spawn("rescue-car", new Runnable() { @Override public void run() { car(app, factory, soft); } }), factory ? BACK_MS : CAR_MS);
-                    await(deck, SOFT_MS);
+                    /* 座舱卡住了，要等到最后才动手结束它。这边先走了，就没有人收它的画面 */
+                    await(deck, Math.max(SOFT_MS, CockpitLink.GONE_MS - (SystemClock.elapsedRealtime() - from)));
                     mark(app, factory, never);  // 收拾的时候别处可能又写了设置
                     leave(app);
                 } catch (Throwable t) { Log.w(TAG, "没收拾完: " + t); }
@@ -135,6 +143,7 @@ final class Rescue {
     /** 服务要先停掉再结束进程，不然系统当它是闪退，过一会儿又拉起来；界面从最近任务里拿掉 */
     private static void leave(Context c) {
         c.stopService(new Intent(c, FloatBallService.class));
+        CockpitLink.cut(c);
         ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
         for (ActivityManager.AppTask t : am.getAppTasks()) t.finishAndRemoveTask();
         sleep(700);

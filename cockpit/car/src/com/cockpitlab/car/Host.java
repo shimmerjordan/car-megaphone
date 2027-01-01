@@ -9,6 +9,8 @@ import java.io.InputStream;
 
 /** 座舱嵌在鸣野里跑，这几样由鸣野给。进程一起来就交进来，见 {@link App#enter} */
 public interface Host {
+    /** 鸣野还要不要它跑着。被系统收走以后，系统会自己再拉起来，那时候先问一声 */
+    boolean wanted();
     /** 正在跑的这一版安装包里的文件，path 从 assets/cockpit 里面算起。没有就抛 FileNotFoundException */
     InputStream open(String path) throws IOException;
     /** 通知栏的小图标 */

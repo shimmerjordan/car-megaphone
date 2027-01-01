@@ -24,6 +24,14 @@ final class CockpitHost implements Host {
     /** 座舱自己结束以前留的一句话，主进程看见它没了就来读，见 CockpitLink */
     static File last(Context c) { return new File(c.getNoBackupFilesDir(), "cockpit-last"); }
 
+    /** 仪表盘关掉了、完全退出了，就放着这个文件，见 wanted。不去读主进程的设置：那边正写着的时候来读，会把它刚写的弄丢 */
+    private static File off(Context c) { return new File(c.getNoBackupFilesDir(), "cockpit-off"); }
+    static void rest(Context c, boolean yes) {
+        if (yes) try { off(c).createNewFile(); } catch (IOException ignore) { }
+        else off(c).delete();
+    }
+    @Override public boolean wanted() { return !off(c).exists(); }
+
     @Override public InputStream open(String path) throws IOException { return Own.open("cockpit/" + path); }
     @Override public int icon(Context x) { return Own.icon(x); }
     @Override public String version() { return AppVersion.TEXT; }

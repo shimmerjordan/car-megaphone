@@ -15,6 +15,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.Process;
+import android.os.RemoteException;
 import android.os.SystemClock;
 import android.view.Surface;
 
@@ -53,6 +54,10 @@ final class CockpitLink implements ServiceConnection {
     static final String SONG = "com.cockpitlab.car.MediaListener", HEAT = "com.cockpitlab.car.SteerHeatService";
     /** 叫它起来最多等多久；让它走时，仪表和 HUD 上的画面、整个座舱各最多等多久，还不走就直接结束。停摄像头要一路一路来，所以后一个长 */
     private static final long UP_MS = 9000, SCREEN_MS = 3000, LEAVE_MS = 11000;
+    /** 让它走，连同卡住了再结束它，一共最多这么久 */
+    static final long GONE_MS = LEAVE_MS + 1500;
+    /** 读歌名、方向盘加热那两个服务关了以后，系统过这么久才知道 */
+    private static final long LATE_MS = 13000;
     /** 换版本以后这么久以内重新起来，才接着投原来那几块屏 */
     private static final long SWAP_MS = 3 * 60000;
     /** 这么久以内没了的几次算连着的 */
@@ -83,6 +88,8 @@ final class CockpitLink implements ServiceConnection {
     /** 连着几次没起来、版本不对 */
     private int falls;
     private long fellAt;
+    /** 有几个人正等它起来 */
+    private int waiting;
 
     private CockpitLink(Context c) {
         app = c;
@@ -116,18 +123,43 @@ final class CockpitLink implements ServiceConnection {
     /** 一句话说现在怎么样，给诊断和 AI 助手 */
     String about() { return !wanted() ? "关着" : can().equals("os") ? "系统太旧，用不了" : !can().isEmpty() ? "打开了，还要重新安装一次" : up() ? "开着，正在运行" : "开着，没有运行"; }
 
+    /** knob：拨开关、关掉以后的收拾，不能穿插着来。quits：关、开、关连着点的，一次一次收拾 */
+    private final Object knob = new Object(), quits = new Object();
+
     void turn(boolean yes) {
-        if (yes == wanted()) return;
-        sp.edit().putBoolean(ON, yes).commit();
+        synchronized (knob) {
+            if (yes == wanted()) return;
+            if (!yes) CockpitHost.rest(app, true);
+            sp.edit().putBoolean(ON, yes).commit();
+        }
         Log.did("软件", yes ? "打开了仪表盘" : "关掉了仪表盘");
-        if (yes) { falls = 0; wake(""); return; }
+        if (yes) { again(); return; }
         front = false;
-        new Thread(new Runnable() { @Override public void run() {
-            leave("关掉了仪表盘", false);
-            allow(SONG, false);
-            allow(HEAT, false);
-            unbind();
-        } }, "cockpit-off").start();
+        new Thread(new Runnable() { @Override public void run() { quit(); } }, "cockpit-off").start();
+    }
+
+    /** 关掉以后的收拾 */
+    private void quit() {
+        synchronized (quits) {
+            if (!wanted()) off("关掉了仪表盘");
+            synchronized (knob) {
+                /* 等它退出的时候又打开了：那时叫不起来，现在叫 */
+                if (wanted()) { Perms.show(app); wake(""); return; }
+                unbind();
+            }
+        }
+        /* 系统知道那两个服务关了以前，还会为它们把进程拉起来 */
+        SystemClock.sleep(LATE_MS);
+        synchronized (knob) { if (!wanted()) cut(app); }
+    }
+
+    /** 让它走，不再回来：系统也不许自己把它拉起来，读歌名、方向盘加热那两个服务一起关。会等，不能在主线程上 */
+    void off(String why) {
+        if (!sp.contains(ON)) return;           // 从来没打开过
+        CockpitHost.rest(app, true);
+        allow(SONG, false);
+        allow(HEAT, false);
+        leave(why, false);
     }
 
     /** 读歌名、方向盘加热要系统一直连着一个服务，不用的时候在系统里也看不见它 */
@@ -143,7 +175,12 @@ final class CockpitLink implements ServiceConnection {
 
     /** 主进程起来了，TalkHost 一建好就叫一次，开机和换包的广播来了再叫一次。刚开机、刚换好新版的，照原来的样子接着投；别的时候只看它是不是还在跑 */
     void boot(boolean boot, boolean replaced) {
-        if (!on()) return;
+        if (!on()) {
+            /* 关到一半这个进程正好没了，它可能还在跑。连上就会请它走，见 meet */
+            if (!wanted() && sp.contains(ON) && pids(app, "cockpit").size() > 0) bind();
+            return;
+        }
+        Perms.show(app);            // 完全退出时关掉的那两个服务，打开了就还给它
         boolean swap = replaced || Math.abs(System.currentTimeMillis() - sp.getLong(SWAP_AT, 0)) < SWAP_MS;
         if (sp.contains(SWAP_AT)) sp.edit().remove(SWAP_AT).apply();
         if (boot) wake(CockpitService.AUTO); else if (swap) wake(CockpitService.SWAP); else bind();
@@ -153,7 +190,8 @@ final class CockpitLink implements ServiceConnection {
     void wake(final String action) {
         if (!on()) return;
         main.post(new Runnable() { @Override public void run() {
-            if (!on() || leaving) return;
+            if (!on() || leaving || Rescue.away(app)) return;
+            CockpitHost.rest(app, false);
             bind();
             try { CockpitService.wake(app, action.isEmpty() ? null : action); }
             catch (RuntimeException e) { Log.w(TAG, "叫不起来: " + e); }
@@ -183,6 +221,7 @@ final class CockpitLink implements ServiceConnection {
     private void meet(IBinder b) {
         int v = Gate.hello(b, voice, AppVersion.CODE);
         if (v == 0) return;
+        if (!wanted()) { quit(); return; }
         if (v != AppVersion.CODE) {
             Log.w(TAG, "它跑着 " + v + "，这边是 " + AppVersion.CODE);
             if (fell()) return;
@@ -202,10 +241,11 @@ final class CockpitLink implements ServiceConnection {
 
     /** 它没了：自己退出的、崩了、被系统收走的都到这里 */
     @Override public void onServiceDisconnected(ComponentName n) {
-        raw = gate = null;
+        final boolean need;
+        synchronized (this) { raw = gate = null; need = waiting > 0; }
         String why = last();
         Log.w(TAG, "座舱的进程没了" + (why.isEmpty() ? "" : "：" + why));
-        if (front && !leaving && !fell()) main.postDelayed(new Runnable() { @Override public void run() { if (front) wake(""); } }, 1500);
+        if ((front || need) && !leaving && !fell()) main.postDelayed(new Runnable() { @Override public void run() { if (front || need) wake(""); } }, 1500);
         say();
     }
 
@@ -251,31 +291,58 @@ final class CockpitLink implements ServiceConnection {
      */
     void leave(String why, boolean again) {
         IBinder b = raw;
-        if (b != null && b.isBinderAlive()) {
+        if (b != null) {
             leaving = true;
             try {
+                /* 它一停下服务，系统就不再替我们盯着那个进程。不自己盯，它早走了这里还当它在，每次都等满 */
+                b.linkToDeath(new IBinder.DeathRecipient() { @Override public void binderDied() { } }, 0);
                 Gate.leave(b, why, again);
                 long from = SystemClock.elapsedRealtime(), t;
                 boolean cut = false;
                 while (b.isBinderAlive() && (t = SystemClock.elapsedRealtime() - from) < LEAVE_MS) {
-                    if (!cut && t > SCREEN_MS) { cut = true; end("cluster|hud"); }
+                    if (!cut && t > SCREEN_MS) { cut = true; end(app, "cluster|hud"); }
                     SystemClock.sleep(40);
                 }
+            } catch (RemoteException e) {
+                /* 已经走了 */
             } finally { leaving = false; }
         }
-        end("cockpit|cluster|hud");
+        cut(app);
+    }
+
+    /**
+     * 座舱的几个进程还在的，全结束掉，系统也不许再拉起来。自己好好退出了的，这时什么都没有，叫了也没事。
+     * 服务要停掉：光结束进程，或者它刚崩掉，系统过一秒就会再起一个，画面又回到仪表上。
+     */
+    static void cut(Context c) {
+        end(c, "cockpit|cluster|hud");
+        try { if (c.stopService(new Intent(c, CockpitService.class))) end(c, "cockpit|cluster|hud"); }
+        catch (RuntimeException e) { Log.w(TAG, "停不掉: " + e); }
     }
 
     /** 座舱的这几个进程，还在的都结束掉。系统会收走它们的画面，原车的就回来了 */
-    private void end(String which) {
-        if (Build.VERSION.SDK_INT < 28) return;
-        List<ActivityManager.RunningAppProcessInfo> l = ((ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE)).getRunningAppProcesses();
-        if (l == null) return;
-        for (ActivityManager.RunningAppProcessInfo p : l)
-            if (p.pid != Process.myPid() && p.processName.matches(java.util.regex.Pattern.quote(app.getPackageName()) + ":(" + which + ")")) {
-                Log.w(TAG, p.processName + " 没有自己退出，结束它");
-                Process.killProcess(p.pid);
-            }
+    private static void end(Context c, String which) {
+        for (int p : pids(c, which)) { Log.w(TAG, "进程 " + p + " 没有自己退出，结束它"); Process.killProcess(p); }
+    }
+
+    /** 在跑的有哪几个。除了问系统，自己也数一遍：卡死了、被系统标成「没有响应」的，系统给的名单里没有 */
+    private static Set<Integer> pids(Context c, String which) {
+        Set<Integer> r = new HashSet<Integer>();
+        if (Build.VERSION.SDK_INT < 28) return r;
+        String name = java.util.regex.Pattern.quote(c.getPackageName()) + ":(" + which + ")";
+        List<ActivityManager.RunningAppProcessInfo> l = ((ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE)).getRunningAppProcesses();
+        if (l != null) for (ActivityManager.RunningAppProcessInfo p : l) if (p.processName.matches(name)) r.add(p.pid);
+        String[] all = new File("/proc").list();        // 安卓只让看见自己的
+        if (all != null) for (String s : all) if (s.matches("\\d+")) {
+            byte[] b = new byte[200];
+            try (InputStream in = new FileInputStream("/proc/" + s + "/cmdline")) {
+                int n = in.read(b), k = 0;
+                while (k < n && b[k] != 0) k++;
+                if (new String(b, 0, k, "UTF-8").matches(name)) r.add(Integer.parseInt(s));
+            } catch (IOException ignore) { }        // 正好没了
+        }
+        r.remove(Process.myPid());
+        return r;
     }
 
     /** 主进程要重新启动，换上新版：座舱先记下正在投什么，收拾好退出。不能在主线程上 */
@@ -356,8 +423,10 @@ final class CockpitLink implements ServiceConnection {
         wake("");
         long end = SystemClock.elapsedRealtime() + UP_MS;
         synchronized (this) {
-            for (long left; gate == null && (left = end - SystemClock.elapsedRealtime()) > 0; )
-                try { wait(left); } catch (InterruptedException e) { return null; }
+            waiting++;
+            try { for (long left; gate == null && (left = end - SystemClock.elapsedRealtime()) > 0; ) wait(left); }
+            catch (InterruptedException e) { return null; }
+            finally { waiting--; }
             if (gate == null && !leaving) { fell(); say(); }
             return gate;
         }
@@ -408,7 +477,9 @@ final class CockpitLink implements ServiceConnection {
         if (pump != null && pump.isAlive()) return;
         pump = new Thread(new Runnable() {
             @Override public void run() {
-                for (IBinder b; front && (b = gate) != null; SystemClock.sleep(50)) {
+                for (IBinder b; ; SystemClock.sleep(50)) {
+                    /* 停下和再叫它起来都拿着这把锁，不会正好错过 */
+                    synchronized (CockpitLink.this) { if (!front || (b = gate) == null) { pump = null; return; } }
                     long from;
                     synchronized (box) {
                         if (got != null || SystemClock.elapsedRealtime() - askedAt > 2000) continue;

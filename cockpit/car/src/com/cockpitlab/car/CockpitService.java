@@ -47,9 +47,11 @@ public final class CockpitService extends Service {
     private Cockpit c;
     private Front front;
     private PhoneSide phone;
+    /** 最近一次被叫起来是第几次。-1：鸣野让走的，不管后面还有没有人来叫 */
+    private int last = -1;
     private int idle;
-    private boolean autoPending, over;
-    private volatile boolean seen;
+    private boolean autoPending;
+    private volatile boolean seen, over;
     private volatile IBinder ear;
     /** 手机最近一次来问的时刻 */
     private volatile long phoneAt = -PHONE_MS;
@@ -72,10 +74,13 @@ public final class CockpitService extends Service {
     }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
-        if (over) return c == null ? START_REDELIVER_INTENT : START_NOT_STICKY;
         String a = i == null ? null : i.getAction();
+        // 正在退出时又有人来叫：话留着，这个进程走了以后，系统在新的进程里再送一次
+        if (over) return QUIT.equals(a) ? START_NOT_STICKY : START_REDELIVER_INTENT;
+        last = id;
         if (QUIT.equals(a)) { finish("用户点了停止", false); return START_NOT_STICKY; }
-        // 没有带话的，是系统把被收走的服务重新拉了起来，画面也要跟着回来
+        // 没有带话的，是系统把被收走的服务重新拉了起来，画面也要跟着回来。鸣野那边已经关掉了，就不回来
+        if (i == null && !App.host().wanted()) { finish("仪表盘已经关掉", false); return START_NOT_STICKY; }
         boolean back = i == null && c.autoEnabled(), swap = SWAP.equals(a);
         if ((AUTO.equals(a) || swap || back) && !autoPending) {
             autoPending = true;
@@ -124,10 +129,16 @@ public final class CockpitService extends Service {
             @Override public void run() {
                 if ((!p.quiet() || c.cams.closing()) && SystemClock.uptimeMillis() < until) { h.postDelayed(this, 50); return; }
                 stopForeground(true);
-                stopSelf();
+                stopSelf(last);         // 自己要走的这一会儿又有人来叫，这一句就停不掉它，进程没了以后系统会再起一个
                 h.postDelayed(() -> Process.killProcess(Process.myPid()), 300);
             }
         });
+    }
+
+    /** 别处让它停的，比如系统设置里的「正在运行的服务」：一样收拾干净，不然服务没了，核心还接着跑 */
+    @Override public void onDestroy() {
+        super.onDestroy();
+        finish("服务被停掉", false);
     }
 
     // ------------------------------------------------------------ 鸣野说的话
@@ -143,7 +154,7 @@ public final class CockpitService extends Service {
 
         @Override protected boolean onTransact(int code, Parcel d, Parcel r, int flags) throws RemoteException {
             if (code < Gate.HELLO || code > Gate.HIDE) return super.onTransact(code, d, r, flags);
-            if (c == null) return false;
+            if (c == null || over && code != Gate.LEAVE) return false;          // 正在退出，不接新的事
             d.enforceInterface(Gate.TAG);
             if (getCallingUid() != Process.myUid()) throw new SecurityException("只认自己");
             switch (code) {
@@ -221,7 +232,7 @@ public final class CockpitService extends Service {
                     if (s != null) s.close();
                     return true;
                 }
-                default: { final String why = d.readString(); final boolean again = d.readInt() != 0; h.post(() -> finish(why, again)); return true; }
+                default: { final String why = d.readString(); final boolean again = d.readInt() != 0; h.post(() -> { last = -1; finish(why, again); }); return true; }
             }
         }
     };
