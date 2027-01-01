@@ -51,7 +51,8 @@ final class Front {
 
     private Object own(String act, Map<String, Object> m) throws Exception {
         switch (act) {
-            case "facts": return Json.map("importing", done, "slim", app.slim().state());
+            // 正在退出时还会有人来问，那时已经收掉了
+            case "facts": { Slim s = app.slim(); return Json.map("importing", done, "slim", s == null ? null : s.state()); }
             case "takePhoto": take(garage.pick(m, false), Json.bool(m, "wrap", false)); return Json.map("ok", true);
             case "takeMedia":
                 done = 0;
