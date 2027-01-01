@@ -1,0 +1,134 @@
+/* 中控面板：一页一个场景，左右滑着换。这里管翻页、取数的节拍、自己换场景、摄像头的洞、存取；拼的部分在 edit.js。
+   省着来：只有看着的那一页在更新，别的页不显示；数没变不碰网页；看不见就整个停下。
+   调试用的参数：demo=drive|trail|park|charge 演示数据，at=固定在第几秒，fix={信号}，style、scene、dark、rem=一个 rem 多少像素。 */
+'use strict';
+const Panel = (function () {
+  const me = {}, $ = s => document.querySelector(s), Q = new URLSearchParams(location.search), q = (k, d) => Q.get(k) == null ? d : Q.get(k), root = document.documentElement, ed = () => document.body.classList.contains('ed');
+  const PAD = .3, GAP = .2, FOOT = .78, INNER = {stone: .28, draft: .24, sand: .18, paper: .1}, KEY = 'panel.set';
+  /* 这几种自己铺到边，不留里边距 */
+  const BLEED = {nav: 1, curve: 1, charge: 1, photo: 1, cam: 1, say: 1, talk: 1, rev: 1, apps: 1, heat: 1};
+  let cfg, W = 25, H = 9.8, U = 1, V = 1, rem = 100, dark = q('dark', '1') !== '0', cur = null, pages = {}, held = false, timer = 0, slowAt = -1e9, D = Live.D, busy = 0;
+  me.get = () => cfg; me.page = () => cur; me.pages = () => pages; me.data = () => D; me.rem = () => rem; me.log = t => { if (window.Bridge && Bridge.log) Bridge.log(t); else console.log(t); };
+
+  /* ---- 大小。嵌在鸣野里时跟它用同一个 rem */
+  function measure() { let px = +q('rem', 0); try { if (!px && parent !== window) px = parseFloat(parent.document.documentElement.style.fontSize); } catch (e) { px = 0; } if (!(px > 0)) px = Math.min(innerWidth / 27.36, innerHeight / 9.8); root.style.fontSize = px + 'px'; rem = px; W = innerWidth / px; H = innerHeight / px; U = (W - 2 * PAD - (Grid.COLS - 1) * GAP) / Grid.COLS; V = (H - PAD - FOOT - (Grid.ROWS - 1) * GAP) / Grid.ROWS; }
+  me.cell = () => ({U, V, PAD, GAP}); me.rect = o => ({x: PAD + o.x * (U + GAP), y: PAD + o.y * (V + GAP), w: o.w * U + (o.w - 1) * GAP, h: o.h * V + (o.h - 1) * GAP});
+  const put = me.put = (e, o) => { const s = me.rect(o); e.style.left = s.x.toFixed(3) + 'rem'; e.style.top = s.y.toFixed(3) + 'rem'; e.style.width = s.w.toFixed(3) + 'rem'; e.style.height = s.h.toFixed(3) + 'rem'; e.classList.toggle('tr', o.x + o.w === Grid.COLS && !o.y); return s; };
+  const night = me.night = () => cfg.tone === 'auto' ? dark : cfg.tone === 'dark', carSet = () => cfg.style === 'stone' ? 'g' : cfg.style === 'sand' ? 's' : night() ? 'w' : 'k';
+  function dress() { document.body.className = 'st-' + cfg.style + (night() ? ' dark' : ' light') + (ed() ? ' ed' : ''); }
+
+  /* ---- 一页 */
+  me.make = function (o, up) {
+    const e = document.createElement('div'); e.className = 'mod m-' + o.k; const s = put(e, o), bare = BLEED[o.k] || o.h < 2 || o.k === 'energy' && s.h > 3.6 && s.h > s.w * .8 || o.k === 'song' && s.h > 4.4 && s.h > s.w * .85, p = bare ? 0 : INNER[cfg.style]; if (!bare) e.style.padding = p + 'rem'; up.appendChild(e);
+    const m = {k: o.k, e, q: new K.Ref(e), w: s.w - p * 2, h: s.h - p * 2, c: o.w, r: o.h, p: o.p || {}, style: cfg.style, set: carSet()};
+    try { m.i = Mods[o.k](m) || {}; } catch (x) { m.i = {}; e.textContent = '这一块画不出来'; me.log('面板 ' + o.k + '：' + (x.stack || x)); } return m;
+  };
+  function build(id) {
+    const s = cfg.scenes.filter(x => x.id === id)[0], e = document.createElement('div'); e.className = 'page a-' + s.art; e.style.display = 'none'; e.innerHTML = '<div class=bg><div class=hole></div></div><div class=mods></div>'; e.querySelector('.hole').innerHTML = Skins.art(cfg.style, s.art, W * 100, H * 100); $('#stage').appendChild(e);
+    const p = {id, s, e, bg: e.querySelector('.bg'), hole: new K.Ref(e.querySelector('.hole')), up: e.querySelector('.mods')}; p.l = s.items.map(o => me.make(o, p.up)); p.fast = s.items.some(o => /speed|power|tilt|head/.test(o.k)); if (!s.items.length) p.up.innerHTML = '<div class=empty>这一页还是空的<br>长按这里，再点“加一块”</div>'; return pages[id] = p;
+  }
+  const drop = id => { const p = pages[id]; if (!p) return; delete pages[id]; p.l.forEach(m => { if (m.i.off) m.i.off(); }); p.e.remove(); };
+  const at = d => { const i = cfg.scenes.findIndex(s => s.id === cur.id) + d; return cfg.scenes[i] ? cfg.scenes[i].id : ''; }, need = id => pages[id] || build(id);
+  /* 只留左右两页，别的拿掉。等手上没事了再把旁边的先画好，滑的时候不卡 */
+  let warm = 0; function near() { clearTimeout(warm); warm = setTimeout(() => { if (held || document.hidden) return; if (busy) return near(); const l = [cur.id, at(1), at(-1)]; for (const id in pages) if (l.indexOf(id) < 0) drop(id); const next = l.filter(id => id && !pages[id])[0]; if (next) { build(next); warm = setTimeout(near, 300); } }, 900); }
+  const draw = (p, slow) => { for (const m of p.l) try { if (m.i.f) m.i.f(D); if (slow && m.i.s) m.i.s(D); } catch (x) { m.i = {off: m.i.off}; me.log('面板 ' + m.k + '：' + (x.stack || x)); } };
+  me.draw = () => draw(cur, true);
+
+  /* 换到哪一页。slide 是从哪边滑进来，空的是淡入 */
+  me.show = function (id, slide, mine) {
+    if (!cfg.scenes.some(s => s.id === id)) return; if (mine) { cfg.at = id; if (state.now === 'road' || !state.now) cfg.last = id; me.save(); } if (cur && cur.id === id && !slide) return;
+    const old = cur, p = need(id); Eyes.off(); cur = p; cfg.at = id; draw(p, true); p.e.style.display = ''; foot();
+    if (!old || old === p) { settle(); return; } busy = 1; const way = slide || 0; move(p, way * W, 0); if (!way) p.e.style.opacity = 0; p.e.offsetWidth;
+    go(old, -way * W, way ? 1 : 0); go(p, 0, 1); clearTimeout(me.land); me.land = setTimeout(settle, 300);
+  };
+  const move = (p, x, ms) => { p.e.style.transition = 'none'; p.e.style.transform = 'translate3d(' + x + 'rem,0,0)'; }, go = (p, x, o) => { p.e.style.transition = 'transform .26s cubic-bezier(.2,.7,.3,1),opacity .22s linear'; p.e.style.transform = 'translate3d(' + x + 'rem,0,0)'; p.e.style.opacity = o; };
+  function settle() { busy = 0; for (const id in pages) { const p = pages[id]; p.e.style.transition = p.e.style.transform = p.e.style.opacity = ''; p.e.style.display = p === cur ? '' : 'none'; } near(); Eyes.on(); }
+  /* 风格、大小、内容变了，全部重画 */
+  me.again = function () { Eyes.off(); const id = cfg.scenes.some(s => s.id === cfg.at) ? cfg.at : cfg.scenes[0].id; Object.keys(pages).forEach(drop); cur = null; dress(); me.show(id); };
+
+  /* ---- 摄像头。停稳了才要画面；有画面的那一格，把背景挖空 */
+  const Eyes = me.eyes = (function () {
+    let plan = [], sent = '[]'; const can = () => window.Bridge && Bridge.eyes, tell = s => { if (s !== sent && can()) { sent = s; Bridge.eyes(s); } };
+    function holes() { if (!cur) return; const l = plan.filter(x => x.ok); if (!l.length) { cur.hole.css('clip-path', 'none'); return; } cur.hole.css('clip-path', 'polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,' + l.map(x => { const a = x.x + 'px', b = x.y + 'px', c = x.x + x.w + 'px', d = x.y + x.h + 'px'; return [a + ' ' + b, c + ' ' + b, c + ' ' + d, a + ' ' + d, a + ' ' + b, '0 0'].join(); }).join() + ')'); }
+    return {
+      off() { if (!plan.length && sent === '[]') return; tell('[]'); plan.forEach(x => { if (x.ok) x.m.i.said(x.i, '正在打开'); }); plan = []; holes(); },
+      on() { if (!can() || held || busy || document.hidden || ed()) return; plan = []; for (const m of cur.l) if (m.i.eyes) m.i.eyes.forEach((y, i) => { if (plan.length > 3) { m.i.said(i, '最多同时看四路'); return; } const r = y.e.getBoundingClientRect(); plan.push({slot: 'abcd'[plan.length], m, i, seat: y.seat, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), ok: false}); }); tell(JSON.stringify(plan.map(x => ({slot: x.slot, seat: x.seat, view: '', x: x.x, y: x.y, w: x.w, h: x.h})))); },
+      said(slot, t) { const x = plan.filter(a => a.slot === slot)[0]; if (!x) return; x.ok = !t; x.m.i.said(x.i, t); holes(); }
+    };
+  })();
+  window.eyeSaid = (slot, t) => Eyes.said(slot, t || '');
+
+  /* ---- 节拍：有车速、姿态这些的一秒二十次，别的十次，停着没事时五次 */
+  const state = {now: '', want: '', at: 0};
+  function tick() {
+    timer = 0; if (held || document.hidden) return; const t = performance.now(), slow = t - slowAt >= 480; D = Live.frame();
+    if (slow) { slowAt = t; Hist.tick(D); foot(); auto(t / 1000); if (ed() && moving()) { Edit.end(); me.say('车动了，已经存好'); } }
+    if (cur && !busy && !ed()) draw(cur, slow); timer = setTimeout(tick, D.park && !D.turnL && !D.turnR ? 200 : cur && cur.fast ? 50 : 100);
+  }
+  const wake = () => { if (!timer && !held && !document.hidden) { slowAt = -1e9; tick(); } };
+  const back = () => { wake(); if (cur) { Eyes.on(); near(); } };
+  const moving = me.moving = () => D.live && (D.real > 3 || D.gear != null && !D.park);
+  function auto(t) {
+    if (busy || sheetOn() || G.id != null || ed()) return; const k = Auto.step(state, Auto.read(D), t); if (!k) return; cfg.state = k; const id = cfg.auto ? Auto.pick(cfg, k) : ''; if (id && id !== cur.id) me.show(id); me.save();
+  }
+  window.panelHold = on => { held = !!on; if (held) { Eyes.off(); clearTimeout(timer); timer = 0; Hist.save(); } else back(); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { Eyes.off(); Hist.save(); } else back(); });
+  addEventListener('pagehide', () => { Eyes.off(); Hist.save(); flush(); });
+
+  /* ---- 最下面一条：哪一页，车上有什么不对 */
+  const F = {name: new K.Ref($('#name')), dots: new K.Ref($('#dots')), warn: new K.Ref($('#warn')), demo: new K.Ref($('#demo'))};
+  function foot() {
+    if (!cfg || !cur) return; F.name.set(cur.s.name); F.dots.html(cfg.scenes.map(s => '<i' + (s === cur.s ? ' class=on' : '') + '></i>').join('')); const w = D.warn || [], hot = D.temps.some(x => x.lv === 'bad');
+    fullAt(); F.warn.set(w.slice(0, 3).join('　')).on('on', w.length).on('bad', hot || w.length && /靠边|安全带/.test(w[0])); F.demo.set(D.demo ? '演示数据' : D.live ? '' : '没有收到车上的数据'); document.body.classList.toggle('faded', !D.live);
+  }
+  let tt = 0; me.say = t => { const e = $('#toast'); e.textContent = t; e.className = 'on'; clearTimeout(tt); tt = setTimeout(() => { e.className = ''; }, 2600); };
+  /* 右上角是封面、照片、摄像头的时候，全屏按钮要垫一块底才看得清 */
+  const full = new K.Ref($('#full')), fullAt = () => full.on('on', cur.l.some(m => m.e.classList.contains('tr') && (m.k === 'photo' || m.k === 'cam' || m.k === 'song' && m.e.classList.contains('tall') && cfg.style !== 'sand')));
+  const fullNow = () => { const g = K.mega(); return g ? g.isFull() : !!document.fullscreenElement; }, fullIcon = () => { $('#full').innerHTML = K.icon(fullNow() ? 'less' : 'full'); };
+  $('#full').onclick = () => { const g = K.mega(); if (g) g.full(!g.isFull()); else if (document.fullscreenElement) document.exitFullscreen(); else if (root.requestFullscreen) root.requestFullscreen().catch(() => {}); setTimeout(fullIcon, 60); };
+  window.megaChanged = () => { fullIcon(); for (const id in pages) pages[id].l.forEach(m => { if (m.i.mega) m.i.mega(); }); };
+  const redo = () => { if (ed()) Edit.end(); me.again(); }; window.setDark = b => { dark = !!b; if (cfg && cfg.tone === 'auto') redo(); };
+
+  /* ---- 手指：滑动换页，长按进编辑，按钮照点 */
+  const G = me.G = {id: null, x: 0, y: 0, mode: '', ate: 0, press: null}, slack = () => Math.min(innerWidth, innerHeight) / 60, own = t => { const e = t.closest('.mod'); return e && cur ? cur.l.filter(m => m.e === e)[0] : null; };
+  const stage = $('#stage'); let long = 0, side = null;
+  stage.addEventListener('pointerdown', e => {
+    if (G.id != null || !e.isPrimary || busy) return; G.id = e.pointerId; G.x = G.nx = e.clientX; G.y = G.ny = e.clientY; G.t = performance.now(); G.mode = 'wait';
+    if (ed()) { Edit.down(e); return; } const h = e.target.closest('[data-hold]'); if (h) { G.mode = 'hold'; G.press = own(h); try { h.setPointerCapture(e.pointerId); } catch (x) { /* 手指已经抬了 */ } G.press.i.hold(true); return; }
+    long = setTimeout(() => { if (G.mode !== 'wait') return; G.mode = 'dead'; G.ate = performance.now() + 1e5; if (moving()) return me.say('停好车再编辑'); Edit.begin(e.target); }, 480);
+  });
+  addEventListener('pointermove', e => {
+    if (e.pointerId !== G.id) return; G.nx = e.clientX; G.ny = e.clientY; if (Edit.move(e)) return; const dx = e.clientX - G.x, dy = e.clientY - G.y;
+    if (G.mode === 'wait' && Math.abs(dx) + Math.abs(dy) > slack()) { clearTimeout(long); G.mode = Math.abs(dx) > Math.abs(dy) * 1.2 && !ed() ? 'swipe' : 'dead'; if (G.mode === 'swipe') { Eyes.off(); busy = 1; side = null; G.x = e.clientX; } }
+    if (G.mode !== 'swipe') return; const d = (e.clientX - G.x) / rem, id = at(d < 0 ? 1 : -1), p = id ? need(id) : null; if (p !== side) { if (side) side.e.style.display = 'none'; side = p; if (p) { draw(p, true); p.e.style.display = ''; } } move(cur, p ? d : d * .28); if (p) move(p, d + (d < 0 ? W : -W));
+  });
+  function up(e) {
+    if (e.pointerId !== G.id) return; clearTimeout(long); G.id = null; const mode = G.mode; G.mode = ''; if (G.ate > performance.now()) G.ate = performance.now() + 80;
+    if (mode === 'hold') { const p = G.press; G.press = null; p.i.hold(false); return; } if (Edit.up(e)) return; if (mode !== 'swipe') return; G.ate = performance.now() + 80;
+    const d = (e.clientX - G.x) / rem, v = d / Math.max(30, performance.now() - G.t) * 1000, yes = side && e.type === 'pointerup' && (Math.abs(d) > W * .22 || Math.abs(v) > 6 && Math.abs(d) > .5), s = d < 0 ? 1 : -1; if (yes) { const old = cur; cur = side; cfg.at = cur.id; if (state.now === 'road' || !state.now) cfg.last = cur.id; me.save(); foot(); go(old, -s * W, 1); go(cur, 0, 1); } else { go(cur, 0, 1); if (side) go(side, s * W, 1); } side = null; clearTimeout(me.land); me.land = setTimeout(settle, 290);
+  }
+  addEventListener('pointerup', up); addEventListener('pointercancel', up); document.addEventListener('contextmenu', e => e.preventDefault());
+  /* 松手时人不在这一页了，也要当作松手 */
+  addEventListener('blur', () => { if (G.press) { G.press.i.hold(false); G.press = null; G.id = null; G.mode = ''; } });
+  stage.addEventListener('click', e => { if (performance.now() < G.ate) { e.stopPropagation(); e.preventDefault(); return; } if (ed()) return Edit.tap(e); const b = e.target.closest('[data-do]'), m = own(e.target); if (!m || !m.i.do) return; if (b) { const v = b.dataset.do, i = v.indexOf(':'), k = i < 0 ? v : v.slice(0, i); if (m.i.do[k]) m.i.do[k](i < 0 ? '' : v.slice(i + 1)); } else if (m.i.tap) m.i.do[m.i.tap](); }, true);
+
+  /* ---- 弹层 */
+  const mask = $('#mask'), sheetOn = me.sheetOn = () => mask.classList.contains('on'); let acts = {};
+  me.sheet = function (title, html, on, cls) { acts = on || {}; $('#sheet').className = cls || ''; $('#sheet').innerHTML = '<header><h2>' + K.esc(title) + '</h2><button data-do=close class=x>' + K.icon('x') + '</button></header><div class=body>' + html + '</div>'; mask.classList.add('on'); };
+  me.close = () => { mask.classList.remove('on'); $('#sheet').innerHTML = ''; acts = {}; };
+  mask.addEventListener('click', e => { if (e.target === mask) return me.close(); const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; const v = b.dataset.do, i = v.indexOf(':'), k = i < 0 ? v : v.slice(0, i); if (k === 'close') return me.close(); if (acts[k]) acts[k](i < 0 ? '' : v.slice(i + 1), b); });
+  window.goBack = () => { if (sheetOn()) { me.close(); return true; } if (ed()) { Edit.end(); return true; } return false; };
+
+  /* ---- 存取。车机上一份，网页自己也留一份，开得快 */
+  let st = 0, last = ''; const flush = () => { clearTimeout(st); st = 0; const s = JSON.stringify(cfg); if (s === last || Q.has('scene') || Q.has('style')) return; last = s; try { localStorage.setItem(KEY, s); } catch (e) { /* 存不下就只存车机上 */ } K.call({act: 'panel', do: 'set', v: cfg}); };
+  me.save = () => { clearTimeout(st); st = setTimeout(flush, 800); };
+  function start() {
+    let v = null; try { v = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { v = null; } cfg = Grid.clean(v); if (Q.has('style')) cfg.style = q('style'); if (Q.has('scene')) { cfg.at = q('scene'); cfg.auto = false; } if (Q.has('style') || Q.has('scene')) cfg = Grid.clean(cfg); state.now = cfg.state; last = v ? JSON.stringify(cfg) : '';
+    if (q('demo') != null) { Live.demo(true, q('demo')); if (q('at')) Live.at = +q('at'); if (q('fix')) Live.fix = JSON.parse(q('fix')); } else Live.connect(q('live'), 50);
+    measure(); D = Live.frame(); Hist.tick(D); me.again(); fullIcon(); tick(); if (Q.has('style') || Q.has('scene')) return;
+    K.call({act: 'panel', do: 'get'}).then(r => { if (!r || !r.v) return; const c = Grid.clean(r.v), s = JSON.stringify(c); if (s === JSON.stringify(cfg) || ed()) return; cfg = c; last = s; state.now = c.state; me.again(); });
+  }
+  let rs = 0; addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() => { const a = W, b = H, c = rem; measure(); if (Math.abs(a - W) + Math.abs(b - H) > .01 || c !== rem) redo(); fullIcon(); }, 60); });
+  me.start = start; me.set = c => { cfg = c; };
+  return me;
+})();

@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""中控面板：在 Chromium 66（和车机一个内核）里打开，像手指一样去滑、去拼，再量它费不费。不用车机，不联网。
+
+  CHROME=…/chrome.exe python cockpit/test/panel_run.py play           操作对不对，约四十秒
+  CHROME=…/chrome.exe python cockpit/test/panel_run.py perf [秒数]    放着演示数据量 60 秒：脚本耗时、重画几次、节点和内存涨没涨
+  加 --shot 文件夹，play 每走一步留一张图
+
+外面套一层假的鸣野（HOST），和车上一样：左边 2.3 rem 的侧栏，面板在 iframe 里。
+"""
+import base64, http.server, json, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'tools'))
+from thumbs import Server, Tab  # noqa: E402
+
+W, H, SIDE = 2736, 980, 230
+NAMES = {'city': '通勤', 'far': '长途', 'trail': '越野', 'charge': '充电', 'park': '停车'}
+HOST = '''<!doctype html><html style="font-size:100px"><meta charset=utf-8><body style="margin:0;background:#101214;overflow:hidden"><script>
+const did = [], mark = (n, r) => (...a) => { did.push([n].concat(a)); return Promise.resolve(r); }, now = {busy: '', name: '', ref: '', outside: false}, rev = {on: false, name: '直列四缸', where: 'in'};
+const change = f => (...a) => { f(...a); frames[0].megaChanged(); return Promise.resolve({}); };
+window.Mega = {phrases: () => Promise.resolve(['谢谢礼让', '请先走', '借过一下', '倒车请注意', '远光灯请关一下', '车门要开了'].map((t, i) => ({ref: 'say:s' + i, name: t, text: t}))),
+  say: change(r => { did.push(['say', r]); Object.assign(now, {busy: 'play', name: '', ref: r, outside: true}); }), stop: change(() => { did.push(['stop']); Object.assign(now, {busy: '', ref: '', outside: false}); }),
+  hold: change(on => { did.push(['hold', on]); Object.assign(now, {busy: on ? 'talk' : '', outside: on}); }), now: () => now, rev: change(on => { did.push(['rev', on]); rev.on = on; }), revNow: () => rev,
+  apps: () => Promise.resolve(['地图', '音乐', '收音机', '设置', '相机', '日历'].map((n, i) => ({id: 'a.b' + i, name: n}))), open: mark('open', {}), perm: mark('perm', {}), full: mark('full'), isFull: () => false, go: mark('go')};
+/* 座舱那头：办事转给 /call，摄像头只记下要看哪几格 */
+window.bridge = () => ({eyes: s => did.push(['eyes', JSON.parse(s)]), log: t => did.push(['log', t]), ask: (id, s) => fetch('/call', {method: 'POST', body: s}).then(r => r.json()).then(r => frames[0].got(id, r))});
+</script><iframe src="/web/panel.html?in=1&QUERY" style="position:absolute;left:SIDEpx;top:0;border:0;width:WIDEpx;height:HIGHpx"></iframe></html>'''
+# 页面里的帮手。面板的脚本都在 iframe 里，用 const 写的名字要在它自己那边取
+HELP = '''window.T = (() => { const w = frames[0], d = w.document, x = w.eval('({Panel, Grid, Live, Edit, Auto, Mods})'); return Object.assign({w, d}, x, {
+  at(sel, n, fx, fy) { const e = typeof sel === 'string' ? d.querySelectorAll(sel)[n || 0] : sel; if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width * (fx == null ? .5 : fx) + SIDE, r.top + r.height * (fy == null ? .5 : fy), r.width, r.height]; },
+  one(k) { const m = x.Panel.page().l.filter(m => m.k === k)[0]; return m && m.e; }, item(k) { const q = x.Panel.page().s.items.filter(q => q.k === k)[0]; return q ? [q.x, q.y, q.w, q.h] : null; },
+  /* 这一页的毛病：叠着的、出界的、画的地方和记的格子对不上的、模块数不对的 */
+  bad() { const p = x.Panel.page(), l = p.s.items, out = []; l.forEach((a, i) => { l.forEach((b, j) => { if (j > i && x.Grid.hit(a, b)) out.push(a.k + ' 压着 ' + b.k); }); if (a.x < 0 || a.y < 0 || a.x + a.w > 16 || a.y + a.h > 8) out.push(a.k + ' 出界'); const r = x.Panel.rect(a), e = p.l[i] && p.l[i].e; if (!e || p.l[i].k !== a.k || Math.abs(parseFloat(e.style.left) - r.x) + Math.abs(parseFloat(e.style.top) - r.y) + Math.abs(parseFloat(e.style.width) - r.w) + Math.abs(parseFloat(e.style.height) - r.h) > .02) out.push(a.k + ' 画的和记的不一样'); });
+    if (p.l.length !== l.length || p.up.querySelectorAll('.mod').length !== l.length) out.push('模块数不对 ' + [l.length, p.l.length, p.up.querySelectorAll('.mod').length]); return out.join('，'); },
+  small: () => x.Panel.page().s.items.filter(q => q.w < x.Grid.KINDS[q.k][2][0] || q.h < x.Grid.KINDS[q.k][2][1]).map(q => q.k).join(),
+  seen: () => [].filter.call(d.querySelectorAll('.page'), e => e.style.display !== 'none').length, all: () => d.querySelectorAll('.page').length, text: s => (d.querySelector(s) || {textContent: ''}).textContent, ed: () => d.body.classList.contains('ed'), sheet: () => d.querySelector('#mask').classList.contains('on')
+}); })(); 1'''
+
+
+class Site(http.server.SimpleHTTPRequestHandler):
+    """/web/ 是座舱的网页，/assets/ui/ 是鸣野的（要它的字体），/host 是假的鸣野，/call 是假的座舱"""
+    kept, asked = None, []
+
+    def translate_path(self, p):
+        p = urllib.parse.unquote(p.split('?')[0]).lstrip('/')
+        if p.startswith('media/'): return str(ROOT / 'web/art/photo/scene.webp')
+        return str(ROOT.parent / 'car' / p if p.startswith('assets/ui/') else ROOT / p)
+
+    def say(self, kind, data):
+        self.send_response(200); self.send_header('Content-Type', kind); self.send_header('Content-Length', str(len(data))); self.end_headers(); self.wfile.write(data)
+
+    def do_GET(self):
+        if not self.path.startswith('/host'): return super().do_GET()
+        self.say('text/html; charset=utf-8', HOST.replace('QUERY', self.path.partition('?')[2]).replace('SIDE', str(SIDE)).replace('WIDE', str(W - SIDE)).replace('HIGH', str(H)).encode())
+
+    def do_POST(self):
+        o = json.loads(self.rfile.read(int(self.headers['Content-Length']))); Site.asked.append(o); act, do = o.get('act'), o.get('do'); r = {}
+        if act == 'panel' and do == 'get': r = {'v': Site.kept}
+        elif act == 'panel': Site.kept = o['v']; r = {'ok': True}
+        elif act == 'music': r = {'ok': True}
+        elif act == 'photos': r = {'list': [{'name': '山路.webp', 'kind': 'img'}, {'name': '路口.webp', 'kind': 'img'}], 'ver': 1}
+        self.say('application/json', json.dumps(r).encode())
+
+    def end_headers(self): self.send_header('Cache-Control', 'no-store'); super().end_headers()
+    def log_message(self, *a): pass
+
+
+Site.extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '.js': 'text/javascript', '.webp': 'image/webp', '.woff2': 'font/woff2'}
+
+
+class Page(Tab):
+    """Tab 只等回话；这里把中间来的通知也留着，量重画要用"""
+    def __init__(self, url): super().__init__(url); self.heard = []
+
+    def read(self):
+        m = b''; end = False
+        while not end:
+            a, n = self.f.read(2); n &= 127
+            if n > 125: n = int.from_bytes(self.f.read(2 if n == 126 else 8), 'big')
+            part = self.f.read(n); end = bool(a & 128); m += part if a & 15 < 8 else b''
+        return json.loads(m) if m else {}
+
+    def call(self, method, **params):
+        self.n += 1; d = json.dumps({'id': self.n, 'method': method, 'params': params}).encode(); k = os.urandom(4)
+        self.s.sendall(bytes([0x81, 254 if len(d) < 65536 else 255]) + (struct.pack('>H', len(d)) if len(d) < 65536 else struct.pack('>Q', len(d))) + k + bytes(b ^ k[i & 3] for i, b in enumerate(d)))
+        while True:
+            r = self.read()
+            if r.get('id') != self.n: self.heard.append(r); continue
+            if 'error' in r: raise RuntimeError(f"{method}: {r['error']}")
+            return r['result']
+
+    def wait(self, event):
+        while True:
+            for r in self.heard:
+                if r.get('method') == event: self.heard.remove(r); return r['params']
+            self.heard.append(self.read())
+
+    def js(self, code):
+        r = self.call('Runtime.evaluate', expression=code, returnByValue=True, awaitPromise=True)
+        if 'exceptionDetails' in r: raise RuntimeError(code[:120] + ' → ' + json.dumps(r['exceptionDetails'], ensure_ascii=False)[:500])
+        return r['result'].get('value')
+
+    def till(self, code, s=6):
+        """等它成立。按状态等，不按时间猜：电脑忙的时候会慢"""
+        t = time.time()
+        while time.time() - t < s:
+            if self.js(code): return True
+            time.sleep(.05)
+        return False
+
+    def open(self, url, query):
+        """打开一页，等图和字体都到了"""
+        self.js('window.old = 1'); self.call('Page.navigate', url=url + '/host?' + query)
+        if not self.till("!window.old && document.readyState === 'complete' && !!frames[0].document.querySelector('.page .mod') && frames[0].document.fonts.status === 'loaded' && [].every.call(frames[0].document.images, i => i.complete)", 20): raise RuntimeError('页面打不开 ' + query)
+        self.js(HELP.replace('SIDE', str(SIDE)))
+
+    # ---- 手指
+    def touch(self, kind, p=None): self.call('Input.dispatchTouchEvent', type=kind, touchPoints=[] if p is None else [{'x': round(p[0]), 'y': round(p[1])}])
+
+    def slide(self, a, b, ms=160, rest=0, hold=0):
+        """从 a 划到 b。hold 是先按住多久再动，rest 是到了以后停多久再松手"""
+        self.touch('touchStart', a); time.sleep(hold / 1000); n = max(4, ms // 16)
+        for i in range(1, n + 1): self.touch('touchMove', (a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)); time.sleep(ms / n / 1000)
+        time.sleep(rest / 1000); self.touch('touchEnd')
+
+    def press(self, p, ms=50): self.touch('touchStart', p); time.sleep(ms / 1000); self.touch('touchEnd'); time.sleep(.12)
+
+    def at(self, sel, n=0, fx=.5, fy=.5):
+        p = self.js(f'T.at({json.dumps(sel)}, {n}, {fx}, {fy})')
+        if not p: raise RuntimeError('页面上没有 ' + sel)
+        return p
+
+    def part(self, kind, fx=.5, fy=.5): return self.js(f"T.at(T.one('{kind}'), 0, {fx}, {fy})")
+    def tap(self, sel, n=0): self.press(self.at(sel, n))
+
+
+# ================================================================ 操作
+def play(t, url, shots):
+    bad = []
+
+    def check(ok, what, more=''):
+        print(('  通过  ' if ok else '  失败  ') + what + ('' if ok or more == '' else f'：{more}'), flush=True)
+        if not ok: bad.append(what)
+        if shots: (shots / f'{len(list(shots.iterdir())):02}-{"好" if ok else "坏"}.png').write_bytes(base64.b64decode(t.call('Page.captureScreenshot', format='png')['data'])); time.sleep(.15)
+
+    page, quiet = 'T.Panel.page().id', lambda: t.till("T.seen() === 1 && !T.Panel.page().e.style.transform")
+    L, R, Y = (SIDE + 500, 560), (SIDE + 1900, 560), None
+    did = lambda k: t.js(f"did.filter(x => x[0] === '{k}').map(x => x.slice(1))")
+
+    # 演示数据跟着钟点走，有几秒车是停着的：一直停在第 26 秒，车速、挡位就不看运气
+    print('翻页和自己换场景')
+    t.open(url, 'dark=1&demo=park&at=26')
+    check(t.js(page) == 'city', '先开在第一页', t.js(page))
+    check(t.till(page + " === 'park'", 5), '停着，自己换到“停车”', t.js(page)); quiet()
+    t.slide(L, R); check(t.till(page + " === 'charge'") and quiet(), '往右一划，到前一页', t.js(page))
+    t.slide(R, (R[0] - 300, 560), 400); quiet(); check(t.js(page) == 'charge', '只划一点又松手，弹回来', t.js(page))
+    t.slide(R, L, 500); check(t.till(page + " === 'park'") and quiet(), '慢慢划过去也行', t.js(page))
+    t.slide(R, L); time.sleep(.4); check(t.js(page) == 'park' and t.js('T.seen()') == 1, '最后一页再往后划，还在这一页', t.js(page))
+    for _ in range(4): t.slide(L, R, 110); quiet()
+    time.sleep(1.6); check(t.js(page) == 'city' and t.js('T.all()') <= 2, '一路划到头；离得远的页都拿掉了', t.js('[T.Panel.page().id, T.all()]'))
+    check(t.js(page) == 'city', '自己划走以后，它不再换回去')
+    t.js("T.Live.demo(true, 'charge')"); check(t.till(page + " === 'charge'", 7), '插上枪，自己换到“充电”', t.js(page)); quiet()
+    t.js("T.Live.demo(true, 'drive')"); check(t.till(page + " === 'city'", 7), '开走，回到上次开着时看的那一页', t.js(page)); quiet()
+
+    print('按模块上的东西')
+    t.js('did.length = 0; 1'); check(t.till("!!T.d.querySelector('.m-say [data-do]')"), '喊话键出来了')
+    t.tap('.m-say [data-do]'); check(did('say') == [['say:s0']], '点一句，播到车外', did('say'))
+    check(t.till("!!T.d.querySelector('.m-say .air')"), '正在响的那一句是橙色')
+    t.tap('.m-say [data-do]'); check(len(did('stop')) == 1 and len(did('say')) == 1, '再点一下停', [did('stop'), did('say')])
+    p = t.at('.m-say [data-do]', 1); t.js('did.length = 0; 1'); t.slide((p[0] + 300, p[1]), (p[0] - 800, p[1])); check(t.till(page + " === 'far'") and quiet() and not did('say'), '手指落在喊话键上划走，只翻页，不喊', [t.js(page), did('say')])
+    t.press((SIDE + 1100, 500), 700); check(not t.js('T.ed()') and '停好车' in t.js("T.text('#toast')"), '开着车，长按进不了编辑', t.js("T.text('#toast')"))
+    t.tap('#foot'); check(t.js('T.sheet()') and t.js("T.d.querySelector('[data-do=edit]').disabled"), '点最下面出来“面板”，开着车“编辑”是灰的')
+    t.tap('#sheet [data-do="to:city"]'); check(t.till(page + " === 'city'") and not t.js('T.sheet()'), '点小图换页', t.js(page)); quiet()
+
+    print('长按，拼')
+    t.js("T.Live.demo(true, 'park'); T.Live.fix = {gear: 'P', speed: 0}; 1"); t.till('!T.Panel.moving()', 4); time.sleep(.3); t.js("T.Panel.show('city', 0, true)"); quiet()
+    t.press(t.part('nav'), 620); time.sleep(.3); check(t.js('T.ed()') and not t.js('T.Panel.G.mode'), '停着长按，进了编辑，松手还在', t.js('[T.ed(), T.Panel.G.mode]'))
+    check(t.js("T.bad()") == '', '刚进来，位置都对', t.js('T.bad()'))
+    k = t.js('T.Panel.page().e.getBoundingClientRect().width / T.Panel.page().e.offsetWidth'); cell = t.js('(T.Panel.cell().U + T.Panel.cell().GAP) * T.Panel.rem()') * k; high = t.js('(T.Panel.cell().V + T.Panel.cell().GAP) * T.Panel.rem()') * k
+    was = t.js("T.item('clock')"); a = t.part('clock'); t.slide(a, (a[0] - 9 * cell, a[1] + 5 * high), 300, 260, 200); time.sleep(.5)
+    check(t.js("T.item('clock')") != was and t.js('T.bad()') == '', '按住时钟拖走，别的让开', t.js("[T.item('clock'), T.bad()]"))
+    was = t.js("T.item('nav')"); i = t.js("T.Panel.page().l.findIndex(m => m.k === 'nav')"); a = t.js(f"T.at(T.Panel.page().l[{i}].v.querySelector('.knob.r'))"); t.slide(a, (a[0] - 2 * cell, a[1]), 260, 120); time.sleep(.5); now = t.js("T.item('nav')")
+    check(now[2] == was[2] - 2 and t.js('T.bad()') == '', '拖导航右边的竖条，窄了两格', [was, now, t.js('T.bad()')])
+    a = t.js(f"T.at(T.Panel.page().l[{i}].v.querySelector('.knob.r'))"); t.slide(a, (a[0] - 12 * cell, a[1]), 260, 120); time.sleep(.5); check(t.js('T.small()') == '' and t.js("T.item('nav')")[2] < now[2] and t.js('T.bad()') == '', '再怎么拖，有一块到最小就停', t.js("[T.item('nav'), T.small(), T.bad()]"))
+    n = t.js('T.Panel.page().l.length'); a = t.js("T.at(T.one('song').querySelector('.del'))"); t.press(a); time.sleep(.5); check(t.js('T.Panel.page().l.length') == n - 1 and not t.js("T.one('song')") and t.js('T.bad()') == '', '点叉，歌曲没了，旁边的补上', t.js('T.bad()'))
+    t.tap('#edbar [data-do=add]'); check(t.js('T.sheet()') and t.js("T.d.querySelectorAll('.tray button').length") == 26, '“加一块”里有 26 种', t.js("T.d.querySelectorAll('.tray button').length"))
+    t.tap('[data-do="pick:tyre"]'); time.sleep(.3); check(t.js("!!T.one('tyre') && T.ed()") and t.js('T.bad()') == '', '加上胎压', t.js('T.bad()'))
+    t.tap('#edbar [data-do=scene]'); t.tap('[data-do="art:trail"]'); time.sleep(.2); t.js("T.d.querySelector('#sheet input').value = '上班'; 1"); t.tap('#sheet [data-do=ok]'); time.sleep(.2)
+    check(t.js('[T.Panel.page().s.name, T.Panel.page().s.art].join()') == '上班,trail' and t.js('T.ed()'), '改名字、换背景', t.js('[T.Panel.page().s.name, T.Panel.page().s.art, T.ed()]'))
+    t.tap('#edbar [data-do=done]'); check(not t.js('T.ed()') and t.js('T.bad()') == '', '点“完成”', t.js('T.bad()')); end = time.time() + 4
+    while time.time() < end and Site.kept != t.js('T.Panel.get()'): time.sleep(.1)  # 停手以后过一会儿才存
+    check(Site.kept == t.js('T.Panel.get()') and Site.kept == t.js(f'T.Grid.clean({json.dumps(Site.kept)})'), '存到了座舱那头，格式过得了检查')
+    was = Site.kept; t.js('T.w.localStorage.clear(); 1'); t.open(url, 'dark=0&demo=park&at=26&fix=' + urllib.parse.quote('{"gear":"P","speed":0}')); check(t.till("T.Panel.get().scenes[0].name === '上班'", 4) and t.js('T.Panel.get().scenes[0]') == was['scenes'][0], '重开一次，还是刚才拼的')
+    t.till(page + " === 'park'", 5); quiet()
+
+    print('新建、复制、删除、恢复')
+    t.tap('#foot'); t.tap('#sheet [data-do=new]'); time.sleep(.3); check(t.js('T.Panel.page().s.items.length') == 0 and t.js('T.ed() && T.sheet()'), '新建一页，直接让挑放什么')
+    t.tap('[data-do="pick:cam"]'); time.sleep(.3); t.js("T.at(T.one('cam').querySelector('.swp'))"); t.press(t.js("T.at(T.one('cam').querySelector('.swp'))")); t.tap('[data-do="set:see:rear"]'); time.sleep(.3); check(t.js("T.Panel.page().s.items[0].p.see") == 'rear', '摄像头换成看后面')
+    t.tap('#edbar [data-do=scene]'); t.tap('#sheet [data-do=copy]'); time.sleep(.3); check(t.js('T.Panel.get().scenes.length') == 7 and t.js('T.Panel.page().s.items.length') == 1 and t.js('T.ed()'), '复制一页')
+    t.tap('#edbar [data-do=scene]'); t.tap('#sheet [data-do=del]'); check(t.js('T.Panel.get().scenes.length') == 7, '删除要点两次'); t.tap('#sheet [data-do=del]'); time.sleep(.3); check(t.js('T.Panel.get().scenes.length') == 6 and not t.js('T.ed()'), '删掉了')
+    t.js("T.Panel.show('city', 0, true)"); quiet(); t.js('T.Edit.begin()'); t.tap('#edbar [data-do=scene]'); t.tap('#sheet [data-do=back]'); time.sleep(.3); check(t.js("JSON.stringify(T.Panel.page().s.items) === JSON.stringify(T.Grid.built()[0].items) && T.Panel.page().s.name === '通勤'"), '恢复原样')
+    t.js('T.Edit.end()'); t.tap('#foot'); t.tap('[data-do="style:sand"]'); check(t.js("T.d.body.classList.contains('st-sand') && T.sheet()"), '换风格，弹层留着接着挑'); t.js('T.w.goBack()'); check(not t.js('T.sheet()'), '返回键关弹层')
+
+    print('摄像头、按住喊话、停下来')
+    t.js("did.length = 0; T.Panel.show('trail', 0, true)"); quiet(); t.till("did.some(x => x[0] === 'eyes' && x[1].length)", 2); e = did('eyes')
+    hole = t.js("(() => { const r = T.one('cam').querySelector('.eye').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })()"); first = e[-1][0][0] if e and e[-1][0] else {}
+    check([first.get(k) for k in ('slot', 'x', 'y', 'w', 'h')] == ['a'] + hole and len(e[-1][0]) == 4, '停稳了才要画面，四路，位置对得上', [e, hole])
+    t.js("T.w.eyeSaid('a', ''); 1"); check('polygon' in t.js("getComputedStyle(T.Panel.page().e.querySelector('.hole')).clipPath"), '有画面的那一格，背景挖空了')
+    t.touch('touchStart', R); t.touch('touchMove', (R[0] - 120, 560)); time.sleep(.05); check(did('eyes')[-1] == [[]], '一划就先不要画面'); t.touch('touchEnd'); quiet(); check(t.till('did.filter(x => x[0] === "eyes").pop()[1].length === 4', 2), '弹回来再要')
+    t.js("T.Panel.page().s.items[1] = {k: 'talk', x: 0, y: 6, w: 8, h: 2, p: {}}; T.Panel.again()"); quiet(); p = t.part('talk'); t.js('did.length = 0; 1'); t.touch('touchStart', p); time.sleep(.3); check(did('hold') == [[True]], '按下就喊', did('hold')); t.touch('touchMove', (p[0] + 500, p[1])); time.sleep(.6); check(t.js(page) == 'trail' and not t.js('T.ed()') and did('hold') == [[True]], '按着挪开一点，还在喊，不翻页', did('hold')); t.touch('touchEnd'); time.sleep(.1); check(did('hold') == [[True], [False]], '松手就停', did('hold'))
+    t.js('T.frames = 0; T.was = T.Live.frame; T.Live.frame = function () { T.frames++; return T.was.apply(this, arguments); }; T.w.panelHold(true); 1'); time.sleep(.7); check(t.js('T.frames') == 0 and did('eyes')[-1] == [[]], '不看它的时候，一次都不取数，也不占摄像头', t.js('T.frames'))
+    t.js('T.w.panelHold(false); 1'); time.sleep(.5); check(t.js('T.frames') > 1 and t.till('did.filter(x => x[0] === "eyes").pop()[1].length === 4', 2), '回来接着动', t.js('T.frames'))
+    check(t.js("T.text('#e')") == '' and not did('log'), '从头到尾没有脚本出错', [t.js("T.text('#e')"), did('log')])
+    print('全部通过' if not bad else f'{len(bad)} 处不对：' + '；'.join(bad)); return not bad
+
+
+# ================================================================ 费不费
+def traced(t, s):
+    """看 s 秒：画了几帧，重新上色了几块（一块 256×256）"""
+    t.call('Tracing.start', categories='-*,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.frame,devtools.timeline', transferMode='ReturnAsStream'); time.sleep(s); t.call('Tracing.end'); h, raw = t.wait('Tracing.tracingComplete')['stream'], ''
+    while True:
+        r = t.call('IO.read', handle=h); raw += base64.b64decode(r['data']).decode() if r.get('base64Encoded') else r['data']
+        if r.get('eof'): break
+    t.call('IO.close', handle=h); l = json.loads(raw)['traceEvents']; return sum(e['name'] == 'DrawFrame' for e in l) / s, sum(e['name'] == 'RasterTask' and 'tileData' in e.get('args', {}) for e in l) / s
+
+
+def layers(t):
+    """合成出来的图层，按面积算一共多少 MB，最多就占这么多：纯色的其实不占"""
+    t.call('LayerTree.enable'); l = t.wait('LayerTree.layerTreeDidChange').get('layers', []); t.call('LayerTree.disable'); t.heard = []; return sum(x['width'] * x['height'] for x in l if x.get('drawsContent')) * 4 / 1048576, len(l)
+
+
+def perf(t, url, seconds):
+    def now(): return {x['name']: x['value'] for x in t.call('Performance.getMetrics')['metrics']}
+
+    def settle():
+        for _ in range(2): t.call('HeapProfiler.collectGarbage'); time.sleep(.15)
+        return now()
+    t.call('Performance.enable'); t.call('HeapProfiler.enable'); ids = list(NAMES); each = seconds / len(ids); show = lambda i: (t.js(f"T.Panel.show('{i}', 0, true)"), time.sleep(1.8))
+    t.open(url, 'dark=1&demo=drive'); t.js("T.Panel.get().auto = false; 1")
+    for i in ids: show(i)  # 每页先看一遍，图和字都进来了再开始记
+    show('city'); a = settle(); rows = []; t0 = time.time()
+    for i in ids:
+        show(i); m = now(); time.sleep(each - 1.8); n = now(); s = n['Timestamp'] - m['Timestamp']
+        rows.append([i, *((n[k] - m[k]) * 1000 / s for k in ('ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration', 'TaskDuration')), (n['LayoutCount'] - m['LayoutCount']) / s])
+    show('city'); took = time.time() - t0; b = settle()
+    print(f'放演示数据 {took:.0f} 秒，每页 {each:.0f} 秒。毫秒都是每秒里用掉的\n场景    脚本  排版  算样式  主线程一共  排版几次  画几帧  上色几块  图层')
+    for r in rows:
+        show(r[0]); f, k = traced(t, 3); mb, n = layers(t); print(f'{NAMES[r[0]]}  {r[1]:5.1f} {r[2]:5.1f} {r[3]:6.1f} {r[4]:10.1f} {r[5]:8.1f} {f:8.1f} {k:8.1f}   {n} 层 {mb:.0f} MB')
+    show('city'); t.js('T.Live.at = 26; 1'); time.sleep(3); m = now(); f, k = traced(t, 5); n = now(); s = n['Timestamp'] - m['Timestamp']
+    print(f"数都不变时：每秒画 {f:.1f} 帧、上色 {k:.1f} 块，脚本每秒 {(n['ScriptDuration'] - m['ScriptDuration']) * 1000 / s:.1f} 毫秒")
+    t.js('T.w.panelHold(true); 1'); time.sleep(.5); m = now(); f, k = traced(t, 3); n = now(); print(f"不看它时：每秒画 {f:.1f} 帧，脚本一共 {(n['ScriptDuration'] - m['ScriptDuration']) * 1000:.1f} 毫秒"); t.js('T.w.panelHold(false); T.Live.at = null; 1')
+    # 来回翻、来回换风格，东西不许越来越多
+    for _ in range(3):
+        for i in ids: t.js(f"T.Panel.show('{i}', 1, true)"); time.sleep(.45)
+    for s in ('draft', 'sand', 'paper', 'stone') * 2: t.js(f"T.Panel.get().style = '{s}'; T.Panel.again()"); time.sleep(.3)
+    for _ in range(6): t.js('T.Edit.begin(); T.Edit.end()')
+    show('city'); c = settle()
+    for what, x in (('开头', a), (f'{took:.0f} 秒后', b), ('再翻 15 次页、换 8 次风格、进出编辑 6 次', c)): print(f"{what}：节点 {x['Nodes']:.0f}，监听 {x['JSEventListeners']:.0f}，脚本内存 {x['JSHeapUsedSize'] / 1048576:.1f} MB")
+    e = t.js("T.text('#e')"); ok = not e and b['Nodes'] - a['Nodes'] < 200 and c['Nodes'] - a['Nodes'] < 200 and c['JSEventListeners'] - a['JSEventListeners'] < 20 and c['JSHeapUsedSize'] - a['JSHeapUsedSize'] < 3 * 1048576
+    print('没有越开越多' if ok else '有东西越开越多，或者脚本出错：' + e); return ok
+
+
+def main():
+    a = sys.argv[1:]; shots = None
+    if '--shot' in a: i = a.index('--shot'); shots = Path(a[i + 1]); del a[i:i + 2]; shutil.rmtree(shots, ignore_errors=True) if shots.is_dir() and not any(x.suffix != '.png' for x in shots.iterdir()) else None; shots.mkdir(parents=True, exist_ok=True)
+    chrome = os.environ.get('CHROME')
+    if not a or a[0] not in ('play', 'perf') or not chrome: sys.exit(__doc__)
+
+    def free():
+        for p in range(2820, 2890):
+            with socket.socket() as s:
+                try: s.bind(('127.0.0.1', p)); return p
+                except OSError: pass
+        sys.exit('2820～2889 的端口都占着')
+    srv = Server(('127.0.0.1', free()), Site); threading.Thread(target=srv.serve_forever, daemon=True).start(); port, home = free(), tempfile.mkdtemp(prefix='panel')
+    pr = subprocess.Popen([chrome, '--headless', f'--remote-debugging-port={port}', f'--user-data-dir={home}', '--no-first-run', '--mute-audio', '--disable-gpu', f'--window-size={W},{H}', '--hide-scrollbars', 'about:blank'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(150):
+            try: tab = [x for x in json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/json', timeout=5)) if x['type'] == 'page'][0]; break
+            except (OSError, IndexError): time.sleep(.1)
+        t = Page(tab['webSocketDebuggerUrl']); t.call('Page.enable'); t.call('Emulation.setDeviceMetricsOverride', width=W, height=H, deviceScaleFactor=1, mobile=False); t.call('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
+        url = f'http://127.0.0.1:{srv.server_address[1]}'; ok = play(t, url, shots) if a[0] == 'play' else perf(t, url, float(a[1]) if len(a) > 1 else 60)
+    finally:
+        pr.kill(); pr.wait(); srv.shutdown(); time.sleep(.3); shutil.rmtree(home, ignore_errors=True)
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == '__main__':
+    if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(encoding='utf-8')
+    main()
