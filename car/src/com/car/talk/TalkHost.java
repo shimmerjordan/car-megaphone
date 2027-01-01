@@ -1733,7 +1733,8 @@ public class TalkHost {
     // ---------------------------------------------------------------- 仪表盘
 
     private JSONObject deckJson() throws Exception {
-        return deck.json().put("read", sp.getInt("cockpit_read", 0) >= COCKPIT_TERMS).put("side", sp.getBoolean("cockpit_side", false)).put("ver", AppVersion.CODE);
+        /* phone：手机能用它的哪一版。手机看到它，才知道可以问座舱的事、看摄像头 */
+        return deck.json().put("phone", 1).put("read", sp.getInt("cockpit_read", 0) >= COCKPIT_TERMS).put("side", sp.getBoolean("cockpit_side", false)).put("ver", AppVersion.CODE);
     }
 
     /** op: turn 开、关 / side 在看哪一边，cover = 页面把背景整个盖住了 / full 整屏、退出整屏 / apps 车机里的软件，open 打开一个 / old 去卸载以前的「座舱工坊」 / again 没启动起来，再叫一次 */

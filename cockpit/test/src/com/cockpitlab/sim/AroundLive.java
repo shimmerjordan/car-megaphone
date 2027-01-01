@@ -26,7 +26,7 @@ import static com.cockpitlab.sim.T.*;
 /** 环视从头走到尾：假的 QNX，真的登录、真的收包，一直到手机和小窗。小窗该开哪些、开在哪，见 CamTests。 */
 final class AroundLive {
     /** 一台有环视的车。一直有人报挡位和车速，和真的一样 */
-    private static final class Car implements AutoCloseable {
+    static final class Car implements AutoCloseable {
         /** 几组同时在跑，收画面的端口一共只能往后挪五次，电脑也忙不过来。所以最多三台一起开着 */
         private static final Semaphore ROOM = new Semaphore(3);
         { ROOM.acquireUninterruptibly(); }
@@ -107,7 +107,23 @@ final class AroundLive {
             }
         }
 
-        Phone phone(int cam) throws IOException { return new Phone(this, r.cli.open("/api/cam?raw=1&w=640&id=q" + cam, 8000), cam); }
+        /** 正在看的手机，最多两部。看同一路的是两部手机，看别的一路还用原来那部 */
+        private final List<Watcher> hands = new ArrayList<>();
+        Phone phone(int cam) throws Exception {
+            for (Watcher w : hands) if (w.room("q" + cam)) return new Phone(this, w, cam);
+            Watcher w = new Watcher(s.app(), "测试手机" + (hands.size() + 1));
+            hands.add(w);
+            return new Phone(this, w, cam);
+        }
+
+        /** 手机要看这一路，车机不让，说了什么 */
+        String refused(int cam) throws Exception {
+            try (Phone x = phone(cam)) {
+                wait("说为什么不让看", 3000, () -> !x.said().isEmpty());
+                eq(0, x.seen());
+                return x.said();
+            }
+        }
 
         /** 应用自己记下的环视日志 */
         String log() { StringBuilder b = new StringBuilder(); for (var l : s.app().box.after(0, 500)) if (l.tag.equals("环视")) b.append(l.msg).append('\n'); return b.toString(); }
@@ -146,48 +162,31 @@ final class AroundLive {
     private static boolean taken(int port) { try (DatagramSocket x = new DatagramSocket(port)) { return false; } catch (IOException e) { return true; } }
 
     /** 手机那头看着一路，收到的都记下来 */
-    private static final class Phone implements AutoCloseable {
+    static final class Phone implements AutoCloseable {
         private final Car c;
-        private final CarClient.Stream in;
+        private final Watcher w;
+        final Watcher.Feed f;
         final int seat;
-        final StringBuffer kinds = new StringBuffer();
-        final List<CamWire.Frame> got = Collections.synchronizedList(new ArrayList<>());
-        /** 头一张等了多少毫秒 */
-        volatile long first = -1;
-        volatile String said = "", ended;
-        /** 车机说画面是原样的，要手机照这个摆 */
-        volatile Map<String, Object> lie;
 
-        Phone(Car c, CarClient.Stream in, int cam) {
+        Phone(Car c, Watcher w, int cam) {
             this.c = c;
-            this.in = in;
+            this.w = w;
+            f = w.add("q" + cam);
             seat = FakeCamcorder.SEAT[cam - 4];
-            long from = System.nanoTime();
-            Thread t = new Thread(() -> {
-                try {
-                    for (CamWire.Frame f; (f = CamWire.read(in.in)) != null; ) {
-                        if (f.kind == 'N') { said = f.text(); continue; }
-                        if (f.kind == 'L') { lie = Json.parseObj(f.text()); continue; }
-                        if (f.kind == 'E') { ended = f.text(); return; }
-                        if (f.kind != 'C' && first < 0) first = (System.nanoTime() - from) / 1000000;
-                        got.add(f);
-                        kinds.append(f.kind);
-                    }
-                } catch (IOException e) { /* 断了 */ }
-                if (ended == null) ended = "断了";
-            }, "phone");
-            t.setDaemon(true);
-            t.start();
         }
 
-        void more(int n) throws Exception { int want = kinds.length() + n; c.wait("再来 " + n + " 张", 12000, () -> kinds.length() >= want); }
+        long first() { return f.first; }
+        String said() { return f.said; }
+        int seen() { return f.pictures(); }
+
+        void more(int n) throws Exception { int want = seen() + n; c.wait("再来 " + n + " 张", 12000, () -> seen() >= want); }
 
         /** 收到的是不是都解得开：从完整的一张开始，一张接一张不缺。返回看到几张 */
         int whole() throws IOException {
             Map<Integer, Integer> at = new HashMap<>();
             int n = 0, was = -1, seen = 0;
             for (byte[] b : FakeCamcorder.clip(seat)) if ((b[0] & 31) == 1 || (b[0] & 31) == 5) at.put(sum(b), n++);
-            for (CamWire.Frame f : new ArrayList<>(got)) {
+            for (CamWire.Frame f : new ArrayList<>(f.got)) {
                 if (f.kind == 'C') continue;
                 // 前面多四个字节的起始码
                 Integer i = at.get(sum(Arrays.copyOfRange(f.data, 4, f.data.length)));
@@ -202,7 +201,8 @@ final class AroundLive {
 
         private static int sum(byte[] b) { return Arrays.hashCode(b); }
 
-        @Override public void close() { in.close(); }
+        /** 不看这一路了。一路都不看了，这部手机就走了 */
+        @Override public void close() { w.drop(f); if (w.idle()) { w.close(); c.hands.remove(w); } }
     }
 
     /** 别的应用开的录像程序，也录前面那一路 */
@@ -293,17 +293,17 @@ final class AroundLive {
                     c.s.set(Sig.SPEED, 30.0);
                     c.s.set(Sig.GEAR, "D");
                     c.s.feedOnce();
-                    eq(409, NetTests.code(() -> c.phone(4)));
+                    yes(c.refused(4).contains("挂 P 挡"), "没说要停好车");
                     yes(String.valueOf(c.cams().get("hold")).contains("挂 P 挡"), "没说要停好车");
                     c.feed.shutdownNow();
                     c.s.machine.advance(9000);
                     yes(String.valueOf(c.cams().get("hold")).contains("实车数据"), "不知道停没停也没拦：" + c.cams().get("hold"));
-                    eq(409, NetTests.code(() -> c.phone(4)));
+                    yes(c.refused(4).contains("实车数据"), "不知道停没停也没拦");
                     // 等红灯时挡位断了几秒：别处当它停着，这里不算
                     c.s.app().feed(Sig.SPEED, 0, "自检", 10);
                     eq(true, c.s.app().truth.parked(c.s.app().pf.up()));
                     yes(String.valueOf(c.cams().get("hold")).contains("挂 P 挡"), "挂着 D 挡等红灯也放行了：" + c.cams().get("hold"));
-                    eq(409, NetTests.code(() -> c.phone(4)));
+                    yes(c.refused(4).contains("挂 P 挡"), "挂着 D 挡等红灯也放行了");
                     eq(0, c.q.recorded.get());
                 }
             });
@@ -380,28 +380,37 @@ final class AroundLive {
                     c.s.app().prefs.set("ringGrow", false);
                     Phone a = c.phone(4);
                     a.more(40);
-                    yes(a.kinds.toString().startsWith("CK"), "开头是 " + a.kinds);
+                    yes(a.f.kinds.toString().startsWith("LCK"), "开头是 " + a.f.kinds);
                     yes(a.whole() >= 38, "少了");
-                    eq(1, a.lie.get("zoom"));
+                    eq("[0, 0, 10000, 10000, 0, 10000, 0, 10000, 10000, 10000, 10000, 10000]", String.valueOf(a.f.lay.get("at")));
                     eq(1, c.q.recording());
                     eq(1, c.q.logins());
                     Phone b = c.phone(4);
                     b.more(20);
-                    yes(b.first < 500 * SLOW, "后来的等了 " + b.first + " 毫秒");
+                    yes(b.first() < 500 * SLOW, "后来的等了 " + b.first() + " 毫秒");
                     b.whole();
                     eq(1, c.q.recorded.get());
-                    System.out.println("  环视 第一个看的 " + a.first + " 毫秒（录像程序自己要 " + c.q.cam.warm + "），后来的 " + b.first + " 毫秒");
+                    System.out.println("  环视 第一个看的 " + a.first() + " 毫秒（录像程序自己要 " + c.q.cam.warm + "），后来的 " + b.first() + " 毫秒");
                     await("算出快慢", 3000, () -> Json.num(c.run(4), "fps", 0) > 26);
                     Map<String, Object> m = c.run(4);
                     eq(true, m.get("live"));
                     eq(2, m.get("users"));
                     eq(0, m.get("lost"));
                     yes(Json.num(m, "first", 0) > 100 && Json.num(m, "kbps", 0) > 300, "状况不对：" + m);
-                    // 只是转个方向、放大，手机自己会；拉直的要在车机上重做
+                    // 换摆法不用重连，也不在车机上重做：只把新的表给手机，画面还是原来那些
                     eq(null, c.act("act", "camLook", "id", "q4", "look", Json.map("turn", 90, "zoom", 2)).get("error"));
-                    try (Phone x = c.phone(4)) { x.more(3); x.whole(); eq(90, x.lie.get("turn")); eq(2, x.lie.get("zoom")); }
-                    eq(null, c.act("act", "camLook", "id", "q4", "look", Json.map("view", "flat")).get("error"));
-                    try (Phone x = c.phone(4)) { x.more(2); eq("JJ", x.kinds.substring(0, 2)); eq(null, x.lie); }
+                    c.wait("给了新的摆法", 3000, () -> a.f.lays == 2 && b.f.lays == 2);
+                    near(0.75, Json.num(a.f.lay, "wide", 0), .001);
+                    eq("[2500, 7500, 10000, 2500, 2500, 10000, 7500, 7500, 10000, 7500, 2500, 10000]", String.valueOf(a.f.lay.get("at")));
+                    eq(null, c.act("act", "camLook", "id", "q4", "look", Json.map("view", "flat", "turn", 0, "zoom", 1)).get("error"));
+                    c.wait("给了拉直的表", 3000, () -> a.f.lays == 3);
+                    eq(33 * 25 * 3, Json.arr(a.f.lay.get("at")).size());
+                    float[] flat = c.s.app().cams.mesh("q4", new Eyes.Look("flat", 0, false, 1, 0, 0), 1, 32, 24);
+                    for (int i = 0; i < flat.length; i++) near(flat[i] * 10000, ((Number) Json.arr(a.f.lay.get("at")).get(i)).doubleValue(), .51);
+                    a.more(10);
+                    yes(!a.f.kinds.toString().contains("J"), "在车机上重新压了");
+                    a.whole();
+                    eq(1, c.q.recorded.get());
                     a.close();
                     b.close();
                     await("都走了", 5000, () -> Json.num(c.run(4), "users", 9) == 0);
@@ -423,15 +432,14 @@ final class AroundLive {
                     await("车上有提示", 2000, () -> panes(c).containsKey("note"));
                     yes(panes(c).get("note").title.contains("测试手机"), "没写是谁");
                     yes(c.s.app().cams.busy(), "正在看，后台服务会退掉");
-                    eq("[测试手机]", String.valueOf(Json.obj(c.r.cli.get("/api/state").get("cams")).get("who")));
+                    eq("[测试手机1]", String.valueOf(c.cams().get("who")));
                     yes(!c.r.cli.get("/api/report").toString().contains("who="), "报告里带着手机名");
                     eq("true", String.valueOf(c.set("remote", false).get("ok")));
-                    await("断了", 9000, () -> a.ended != null);
-                    yes(a.ended.contains("关掉"), "没有说为什么断：" + a.ended);
+                    await("停了，说为什么", 9000, () -> a.said().equals("车机上关掉了远程看"));
                     await("提示收了", 4000, () -> panes(c).isEmpty());
-                    eq(403, NetTests.code(() -> c.phone(5)));
+                    eq("车机上关掉了远程看", c.refused(5));
                     yes(asked(c, "remote", true).contains("只能在车机上改") && asked(c, "ring", false).contains("只能在车机上改"), "手机把车机上关掉的又打开了");
-                    eq(403, NetTests.code(() -> c.phone(5)));
+                    eq("车机上关掉了远程看", c.refused(5));
                     yes(!asked(c, "floatSize", 2).contains("error"), "别的设置手机也能改");
                     c.set("remote", true);
                     eq(404, NetTests.code(() -> c.r.cli.open("/api/cam?id=7", 3000)));
@@ -444,8 +452,8 @@ final class AroundLive {
                     Phone[] l = new Phone[4];
                     long t = System.nanoTime();
                     for (int i = 0; i < 4; i++) l[i] = c.phone(4 + i);
-                    for (Phone x : l) c.wait("出画面", 12000, () -> x.first >= 0);
-                    System.out.println("  环视 四路都有画面用了 " + (System.nanoTime() - t) / 1000000 + " 毫秒：" + l[0].first + "、" + l[1].first + "、" + l[2].first + "、" + l[3].first);
+                    for (Phone x : l) c.wait("出画面", 12000, () -> x.first() >= 0);
+                    System.out.println("  环视 四路都有画面用了 " + (System.nanoTime() - t) / 1000000 + " 毫秒：" + l[0].first() + "、" + l[1].first() + "、" + l[2].first() + "、" + l[3].first());
                     for (Phone x : l) x.more(45);
                     for (Phone x : l) x.whole();
                     eq(4, c.q.recording());
@@ -453,8 +461,7 @@ final class AroundLive {
                     eq(1, c.q.peak);
                     // 车机上按了关，手机马上知道，那边都停掉
                     c.set("ring", false);
-                    await("断开", 2000, () -> l[0].ended != null && l[3].ended != null);
-                    yes(l[0].ended.contains("关掉了环视"), l[0].ended);
+                    await("说为什么没有了", 2000, () -> l[0].f.all.contains("车机上关掉了环视摄像头") && l[3].f.all.contains("车机上关掉了环视摄像头"));
                     c.until("都停了", () -> c.q.recording() == 0 && c.q.logins() == 0);
                 }
             });
@@ -463,7 +470,7 @@ final class AroundLive {
                 try (Car c = new Car().open()) {
                     c.q.others = 8;
                     Phone a = c.phone(4);
-                    await("说原因", 20000, () -> a.said.contains("还在试"));
+                    await("说原因", 20000, () -> a.said().contains("还在试"));
                     yes(c.cam(4).get("bad") != null, "状况里没有原因：" + c.cam(4));
                     c.q.others = 0;
                     c.pass(6000);
@@ -491,7 +498,7 @@ final class AroundLive {
                     await("重开了一次", 9000, () -> c.q.recorded.get() == 2 && c.q.recording() == 1);
                     a.more(30);
                     System.out.println("  环视 丢百分之一点五：收到 " + n + " 张都不花，" + m.get("lost") + " 个包没到，扔了 " + m.get("dropped") + " 张；录像程序没了，" + (System.nanoTime() - t) / 1000000 + " 毫秒后又看了 30 张");
-                    eq(null, a.ended);
+                    yes(!a.w.over, "手机断了");
                     a.whole();
                 }
             });
@@ -500,10 +507,10 @@ final class AroundLive {
                 try (Car c = new Car().open()) {
                     c.q.cam.next(5, "cqc");
                     Phone a = c.phone(5);
-                    c.wait("有画面", 20000, () -> a.first >= 0);
+                    c.wait("有画面", 20000, () -> a.first() >= 0);
                     List<Long> l = new ArrayList<>();
                     for (int i = 1; i < c.q.moves.size(); i++) l.add(c.q.moves.get(i).at() - c.q.moves.get(i - 1).at());
-                    System.out.println("  环视 前三次一开就没了：每隔 " + l + " 毫秒再开，" + a.first + " 毫秒后有画面");
+                    System.out.println("  环视 前三次一开就没了：每隔 " + l + " 毫秒再开，" + a.first() + " 毫秒后有画面");
                     eq(3, l.size());
                     yes(l.get(0) < 3400 * SLOW && l.get(2) < 4000 * SLOW, "隔得太久：" + l);
                     yes(c.log().contains("录像程序自己退出了"), "没记下来：" + c.log());
@@ -535,7 +542,7 @@ final class AroundLive {
                     a.more(5);
                     System.out.println("  环视 画面停住：" + said + " 毫秒说出来；一直不好的，" + since(t) + " 毫秒后重新有画面");
                     eq(2, c.q.recorded.get());
-                    eq(null, a.ended);
+                    yes(!a.w.over, "手机断了");
                     a.whole();
                 }
             });
@@ -548,7 +555,7 @@ final class AroundLive {
                     b.more(5);
                     c.q.recorder(4).kill();
                     c.q.recorder(6).kill();
-                    c.wait("说歇一会儿", 6000, () -> a.said.contains("像是卡住了") && b.said.contains("像是卡住了"));
+                    c.wait("说歇一会儿", 6000, () -> a.said().contains("像是卡住了") && b.said().contains("像是卡住了"));
                     yes(c.log().contains("几路画面一起断了，像是显卡和编码器被拖住了。先停手 25 秒"), "没记下来：" + c.log());
                     c.pass(15000);
                     eq(2, c.q.recorded.get());
@@ -648,7 +655,7 @@ final class AroundLive {
                     c.q.cam.quits = "SIM_ONLY Error: qcarcam_open failed";
                     Phone a = c.phone(4);
                     long t = System.nanoTime();
-                    c.wait("说原因", 9000, () -> a.said.contains("录像程序自己退出了：SIM_ONLY Error: qcarcam_open failed"));
+                    c.wait("说原因", 9000, () -> a.said().contains("录像程序自己退出了：SIM_ONLY Error: qcarcam_open failed"));
                     long ms = (System.nanoTime() - t) / 1000000;
                     yes(ms < 4000 * SLOW, "等了 " + ms + " 毫秒才说");
                     yes(c.log().contains("程序已经没了") && c.log().contains("session 1\nSIM_ONLY input 4"), "日志里没有它说的话：" + c.log());
@@ -665,7 +672,7 @@ final class AroundLive {
                     c.q.cam.grow = 300000;
                     c.q.hangOn = "cat /etc/pf.conf";
                     Phone a = c.phone(5);
-                    c.wait("说原因", 14000, () -> a.said.contains("录像程序录到了画面，但没有发过来"));
+                    c.wait("说原因", 14000, () -> a.said().contains("录像程序录到了画面，但没有发过来"));
                     long t = System.nanoTime();
                     c.wait("又开了一次", 9000, () -> c.q.recorded.get() == 2);
                     long ms = (System.nanoTime() - t) / 1000000;
@@ -703,8 +710,8 @@ final class AroundLive {
                     eq(1, c.q.recorded.get());
                     Phone b = c.phone(6);
                     b.more(5);
-                    yes(b.first < 3500 * SLOW, "下一路等了 " + b.first + " 毫秒");
-                    System.out.println("  环视 要敲门的：头一路 " + a.first + " 毫秒，下一路 " + b.first + " 毫秒");
+                    yes(b.first() < 3500 * SLOW, "下一路等了 " + b.first() + " 毫秒");
+                    System.out.println("  环视 要敲门的：头一路 " + a.first() + " 毫秒，下一路 " + b.first() + " 毫秒");
                     a.whole();
                 }
             });
@@ -713,7 +720,7 @@ final class AroundLive {
                 try (Car c = new Car().open()) {
                     c.q.cam.wall = 2;
                     Phone a = c.phone(4);
-                    c.wait("说原因", 14000, () -> a.said.contains("被系统的防火墙挡住了"));
+                    c.wait("说原因", 14000, () -> a.said().contains("被系统的防火墙挡住了"));
                     yes(String.valueOf(c.cam(4).get("bad")).contains("防火墙"), "状况里没有：" + c.cam(4));
                     yes(Json.write(c.s.app().report()).contains("被系统的防火墙挡住了"), "上报里没有原因");
                 }
@@ -724,7 +731,7 @@ final class AroundLive {
                     FakeCamcorder other = c.q.stranger("/tmp/fe_1.cfg", OTHER);
                     c.q.cam.mute = 1 << 4;
                     Phone a = c.phone(4);
-                    c.wait("说原因", 14000, () -> a.said.contains("别的应用正在录环视，先关掉它"));
+                    c.wait("说原因", 14000, () -> a.said().contains("别的应用正在录环视，先关掉它"));
                     yes(!other.dead, "把别人的停了");
                     yes(c.log().contains("别的应用也在录，不去动它：" + other.pid + " camcorder"), "没记下是谁：" + c.log());
                     other.kill();
@@ -752,7 +759,7 @@ final class AroundLive {
                     yes(c.log().contains("换新的接着录"), "没记下来");
                     c.q.cam.grow = 0;
                     a.more(5);
-                    eq(null, a.ended);
+                    yes(!a.w.over, "手机断了");
                     a.whole();
                     eq(1, c.q.recording());
                 }
@@ -822,7 +829,7 @@ final class AroundLive {
                         a.more(10);
                         System.out.println("  环视 登录断了，" + (System.nanoTime() - t) / 1000000 + " 毫秒后又看了 10 张");
                     }
-                    eq(null, a.ended);
+                    yes(!a.w.over, "手机断了");
                     a.whole();
                     eq(1, c.q.recording());
                 }
@@ -835,9 +842,9 @@ final class AroundLive {
                     c.q.cam.warm = 700;
                     Phone[] l = new Phone[4];
                     for (int i = 0; i < 4; i++) l[i] = c.phone(4 + i);
-                    for (Phone x : l) c.wait("出画面", 20000, () -> x.first >= 0);
+                    for (Phone x : l) c.wait("出画面", 20000, () -> x.first() >= 0);
                     List<Long> t = new ArrayList<>();
-                    for (Phone x : l) t.add(x.first);
+                    for (Phone x : l) t.add(x.first());
                     Collections.sort(t);
                     System.out.println("  环视 照车上的快慢，四路各等了 " + t + " 毫秒");
                     yes(t.get(0) < 4000 * SLOW && t.get(3) < 11000 * SLOW, "慢了：" + t);
@@ -903,7 +910,7 @@ final class AroundLive {
                     c.wait("开了", 5000, () -> c.q.recorded.get() == 2);
                     c.pass(6000);
                     c.wait("请不动", 15000, () -> c.log().contains("请它停，6 秒了还在"));
-                    c.wait("说得清", 3000, () -> c.log().contains("有一路录像程序停不掉，像是显卡和编码器被拖住了。先停手 25 秒") && a.said.contains("像是卡住了"));
+                    c.wait("说得清", 3000, () -> c.log().contains("有一路录像程序停不掉，像是显卡和编码器被拖住了。先停手 25 秒") && a.said().contains("像是卡住了"));
                     b.more(30);
                     c.q.cam.deaf = 0;
                     c.until("再请它就停了", () -> c.q.recording() == 1);
@@ -913,7 +920,7 @@ final class AroundLive {
                     a.more(5);
                     b.more(5);
                     eq(null, c.cam(5).get("bad"));
-                    yes(a.ended == null && b.ended == null, "手机断了：" + a.ended + b.ended);
+                    yes(!a.w.over && !b.w.over, "手机断了");
                     a.whole();
                     b.whole();
                 }

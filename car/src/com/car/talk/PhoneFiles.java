@@ -6,6 +6,7 @@ import android.os.Environment;
 
 import com.car.talk.link.Give;
 import com.car.talk.link.Log;
+import com.car.talk.link.Own;
 import com.car.talk.link.Pack;
 import com.car.talk.link.Trim;
 import com.car.talk.link.Wire;
@@ -16,7 +17,6 @@ import org.json.JSONObject;
 import java.io.EOFException;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
@@ -29,6 +29,10 @@ import java.util.Comparator;
  *   get  sound / song / file 取回手机，log 日志包，pack 打包导出：id 是音色编号、all 全部音色、mine 自己的声音
  *   list song / file，del song / file
  * Download 里只看得到这一层的文件，路径走不到别处去。
+ *
+ * 仪表盘打开以后还有两样：
+ *   put、get disk  整个车机存储和 U 盘里的文件，头里用 root、path 说是哪个。见 {@link PhoneDisk}
+ *   get thumb      座舱主题、模板的缩略图，在安装包里，座舱没起来也能给
  */
 final class PhoneFiles {
     private static final String TAG = "PhoneFiles";
@@ -50,10 +54,11 @@ final class PhoneFiles {
                 if ("put".equals(op)) {
                     long size = o.optLong("size");
                     check(kind, size);
+                    if ("disk".equals(kind)) o = PhoneDisk.find(CockpitLink.get(c).hand, o, size);
                     say(w, TalkHost.ok());
                     body = new In(w, size);
                     r = put(c, kind, name, body, size, o);
-                } else if ("get".equals(op)) { get(c, w, kind, name, o.optString("id")); continue; }
+                } else if ("get".equals(op)) { get(c, w, kind, name, o); continue; }
                 else if ("list".equals(op)) r = list(c, kind);
                 else if ("del".equals(op)) { del(c, kind, name); r = TalkHost.ok(); }
                 else r = TalkHost.errObj("车机端太旧，不会这个");
@@ -108,7 +113,7 @@ final class PhoneFiles {
             case "bg": {
                 File part = new File(Give.dir(c), "phone.bg");
                 try {
-                    save(in, size, part);
+                    PhoneDisk.save(in, size, part);
                     h.back.take(Uri.fromFile(part), name);
                     h.back.set(more.put("fresh", true));
                     return TalkHost.ok();
@@ -116,13 +121,15 @@ final class PhoneFiles {
             }
             case "file":
                 return TalkHost.ok().put("name", keep(name, in, size).getName());
+            case "disk":
+                return TalkHost.ok().put("name", PhoneDisk.take(more, in, size));
             case "update": {
                 File part = new File(Give.dir(c), "phone.part");
-                try { save(in, size, part); return h.gotUpdate(part); } finally { part.delete(); }
+                try { PhoneDisk.save(in, size, part); return h.gotUpdate(part); } finally { part.delete(); }
             }
             case "pack": {
                 File part = File.createTempFile("phone", ".zip", c.getCacheDir());
-                try { save(in, size, part); return h.packed(part, more.optString("use")); } finally { part.delete(); }
+                try { PhoneDisk.save(in, size, part); return h.packed(part, more.optString("use")); } finally { part.delete(); }
             }
             default:
                 throw new IOException("车机端版本太低，不支持");
@@ -145,25 +152,12 @@ final class PhoneFiles {
         File part = new File(dir, "." + System.nanoTime() + ".part"), f = new File(dir, base + ext);
         for (int i = 2; f.exists(); i++) f = new File(dir, base + " " + i + ext);     // 同名的不覆盖
         try {
-            save(in, size, part);
+            PhoneDisk.save(in, size, part);
             if (!part.renameTo(f)) throw new IOException("保存失败");
             return f;
         } finally {
             part.delete();
         }
-    }
-
-    private static void save(In in, long size, File to) throws IOException {
-        FileOutputStream o = new FileOutputStream(to);
-        try {
-            byte[] b = new byte[PIECE];
-            for (long left = size; left > 0; ) {
-                int k = in.read(b, 0, (int) Math.min(b.length, left));
-                if (k < 0) throw new IOException("传输中断，请重试");
-                o.write(b, 0, k);
-                left -= k;
-            }
-        } finally { o.close(); }
     }
 
     /** 只认清单里真有的名字，带路径的一律找不到 */
@@ -199,7 +193,8 @@ final class PhoneFiles {
         if ("song".equals(kind)) MusicEngine.get(c).lib.scanAsync();
     }
 
-    private static void get(Context c, Wire w, String kind, String name, String id) throws Exception {
+    private static void get(Context c, Wire w, String kind, String name, JSONObject o) throws Exception {
+        String id = o.optString("id");
         InputStream in;
         long size;
         File made = null;
@@ -223,6 +218,16 @@ final class PhoneFiles {
                 in = new FileInputStream(made);
                 size = made.length();
                 name = "logs.zip";
+            } else if ("disk".equals(kind)) {
+                JSONObject at = PhoneDisk.find(CockpitLink.get(c).hand, o, -1);
+                in = PhoneDisk.open(at);
+                size = at.getLong("size");
+                name = at.getString("name");
+            } else if ("thumb".equals(kind)) {
+                String at = PhoneDisk.thumb(name);
+                size = Own.size(at);
+                if (size == 0) throw new IOException("没有这张图");
+                in = Own.open(at);
             } else {
                 File f = find(c, kind, name);
                 in = new FileInputStream(f);

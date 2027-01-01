@@ -40,23 +40,31 @@ public final class PageApi {
     public String call(String json) { return call(json, null); }
 
     /** phone 是哪部手机要办的，中控页自己用时是 null */
-    String call(String json, String phone) {
-        Object r;
-        try {
-            Map<String, Object> m = Json.parseObj(json);
-            String act = Json.str(m, "act", "");
-            // 让哪部手机连，只能在车里决定
-            if (phone != null && act.equals("pair")) throw new HttpServer.Halt(403, "要在车机上操作");
-            if (phone != null) {
-                c.need(Needs.ALL, Needs.PHONE);
-                // 只是看状况的不用等
-                if (!act.equals("state") && !act.equals("looks")) c.rouse();
+    String call(final String json, final String phone) {
+        return say(new Callable<Object>() {
+            @Override public Object call() throws Exception {
+                Map<String, Object> m = Json.parseObj(json);
+                String act = Json.str(m, "act", "");
+                // 让哪部手机连，只能在车里决定
+                if (phone != null && act.equals("pair")) throw new HttpServer.Halt(403, "要在车机上操作");
+                if (phone != null) {
+                    c.need(Needs.ALL, Needs.PHONE);
+                    // 只是看状况的不用等
+                    if (!act.equals("state") && !act.equals("looks")) c.rouse();
+                }
+                return run(act, m, phone == null ? "中控" : phone, phone == null);
             }
-            r = run(act, m, phone == null ? "中控" : phone, phone == null);
-        } catch (HttpServer.Halt e) {
-            Map<String, Object> x = Json.map("error", e.getMessage());
-            if (e.more != null) x.putAll(e.more);
-            r = x;
+        });
+    }
+
+    /** 办一件事，写成一句 JSON。出了错写成 {error}，不抛 */
+    String say(Callable<Object> x) {
+        Object r;
+        try { r = x.call(); }
+        catch (HttpServer.Halt e) {
+            Map<String, Object> m = Json.map("error", e.getMessage());
+            if (e.more != null) m.putAll(e.more);
+            r = m;
         } catch (Exception e) {
             c.box.crash("页面操作", e);
             r = Json.map("error", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
@@ -64,7 +72,7 @@ public final class PageApi {
         return Json.write(r);
     }
 
-    private Object run(final String act, final Map<String, Object> m, String who, boolean car) throws Exception {
+    Object run(final String act, final Map<String, Object> m, String who, boolean car) throws Exception {
         if (act.equals("state")) return c.onUi(new Callable<Object>() { @Override public Object call() { return state(); } });
         if (act.equals("source")) return c.onUi(new Callable<Object>() {
             @Override public Object call() {

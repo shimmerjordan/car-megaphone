@@ -302,12 +302,47 @@ final class CockpitLink implements ServiceConnection {
     String call(String json) {
         IBinder b = reach();
         String s = b == null ? null : Gate.call(b, json);
-        if (s != null) return s;
-        return "{\"error\":\"" + (!wanted() ? "仪表盘没有打开" : !can().isEmpty() ? "要重新安装一次才能用" : b == null ? worn() ? "座舱连着几次没能启动" : "座舱还没启动好，再试一次" : "座舱刚才断开了，再试一次") + "\"}";
+        return s != null ? s : sorry(b);
     }
 
     /** 网页来办事。界面不在前面（盖着系统的弹窗、在看别的软件）时不把座舱叫起来：它没事可做刚退出，网页一问又回来，没完没了 */
     String ask(String json) { return front || gate != null ? call(json) : "{\"error\":\"座舱在后台歇着\",\"rest\":true}"; }
+
+    /** 为什么没办成。b 是刚才找的那一头 */
+    private String sorry(IBinder b) {
+        String off = off();
+        return "{\"error\":\"" + (off.length() > 0 ? off : b == null ? worn() ? "座舱连着几次没能启动" : "座舱还没启动好，再试一次" : "座舱刚才断开了，再试一次") + "\"}";
+    }
+    private String off() { return !wanted() ? "仪表盘没有打开" : !can().isEmpty() ? "要重新安装一次才能用" : ""; }
+
+    /** 手机要办的事、要取要存的文件，见 PhoneDeck、PhoneDisk。都会等，不能在主线程上 */
+    final PhoneDeck.Deck hand = new PhoneDeck.Deck() {
+        @Override public String phone(String json) {
+            IBinder b = reach();
+            String s = b == null ? null : Gate.phone(b, json);
+            return s != null ? s : sorry(b);
+        }
+        @Override public String file(String root, String path, long size) {
+            IBinder b = reach();
+            String s = b == null ? null : Gate.file(b, root, path, size);
+            return s != null ? s : sorry(b);
+        }
+    };
+
+    /** 手机看摄像头，见 PhoneEyes */
+    final PhoneEyes.Deck eyes = new PhoneEyes.Deck() {
+        @Override public String off() { return CockpitLink.this.off(); }
+        @Override public boolean up() { return CockpitLink.this.up(); }
+        @Override public PhoneEyes.Tap show(String who, String[] ids, String[] no) {
+            IBinder b = reach();
+            final Gate.Show s = b == null ? null : Gate.show(b, who, ids, no);
+            return s == null ? null : new PhoneEyes.Tap() {
+                @Override public InputStream in() { return s.in; }
+                @Override public void pick(String[] l, boolean fresh) { s.pick(l, fresh); }
+                @Override public void close() { s.close(); }
+            };
+        }
+    };
 
     /** 系统权限可能刚给过：座舱在另一个进程里，叫它重新看一遍 */
     void perms() {

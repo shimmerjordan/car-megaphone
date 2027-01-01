@@ -12,14 +12,22 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.Parcel;
+import android.os.ParcelFileDescriptor;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.SystemClock;
+import android.util.SparseArray;
 import android.view.Surface;
 
 import com.cockpitlab.core.Cockpit;
+import com.cockpitlab.core.cam.Cams;
+import com.cockpitlab.core.json.Json;
+import com.cockpitlab.core.net.HttpServer;
+import com.cockpitlab.core.net.PhoneSide;
 import com.cockpitlab.core.sig.Needs;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.List;
 
 /**
@@ -32,15 +40,20 @@ public final class CockpitService extends Service {
     public static final String AUTO = "auto", SWAP = "swap", QUIT = "quit";
     private static final String CH = "cockpit";
     private static final int NOTE = 7201, SWAP_DELAY = 4000;
+    /** 手机多久没来问过，就当它走了 */
+    private static final long PHONE_MS = 20000;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private App app;
     private Cockpit c;
     private Front front;
+    private PhoneSide phone;
     private int idle;
     private boolean autoPending, over;
     private volatile boolean seen;
     private volatile IBinder ear;
+    /** 手机最近一次来问的时刻 */
+    private volatile long phoneAt = -PHONE_MS;
     private String shown = "";
 
     /** 叫起来，或者带句话。任何进程都可以用 */
@@ -55,6 +68,7 @@ public final class CockpitService extends Service {
         if (app.gone) { over = true; return; }
         c = app.cockpit();
         front = new Front(app, c);
+        phone = new PhoneSide(c);
         h.postDelayed(check, 5000);
     }
 
@@ -84,7 +98,9 @@ public final class CockpitService extends Service {
 
     private final Runnable check = new Runnable() {
         @Override public void run() {
-            boolean live = c.anyLive(), phone = c.debugOn(), eyes = c.cams.busy(), cap = c.cap.busy();
+            boolean live = c.anyLive(), eyes = c.cams.busy(), cap = c.cap.busy();
+            Object job = c.desk.state();
+            boolean phone = SystemClock.elapsedRealtime() - phoneAt < PHONE_MS || job != null && !Json.bool(Json.obj(job), "over", true);
             // 没给悬浮窗权限时，车上只有这里看得见有人在远程看
             String who = c.cams.watching();
             String t = cap ? "正在采集" : !who.isEmpty() ? who + " 正在看摄像头" : live ? "正在投屏" : phone ? "手机连着" : eyes ? "小窗开着" : "待机";
@@ -124,7 +140,7 @@ public final class CockpitService extends Service {
         private final long[] told = new long[2];
 
         @Override protected boolean onTransact(int code, Parcel d, Parcel r, int flags) throws RemoteException {
-            if (code < Gate.HELLO || code > Gate.LEAVE) return super.onTransact(code, d, r, flags);
+            if (code < Gate.HELLO || code > Gate.HIDE) return super.onTransact(code, d, r, flags);
             if (c == null) return false;
             d.enforceInterface(Gate.TAG);
             if (getCallingUid() != Process.myUid()) throw new SecurityException("只认自己");
@@ -177,6 +193,36 @@ public final class CockpitService extends Service {
                     return true;
                 }
                 case Gate.BLIND: { final String slot = d.readString(); h.post(() -> { if (!over) app.platform().eyes().lose("center/" + slot); }); return true; }
+                case Gate.PHONE: case Gate.FILE: {
+                    phoneAt = SystemClock.elapsedRealtime();
+                    String s = code == Gate.PHONE ? phone.call(d.readString()) : phone.find(d.readString(), d.readString(), d.readLong());
+                    r.writeNoException();
+                    Gate.text(r, s);
+                    return true;
+                }
+                case Gate.SHOW: {
+                    String who = d.readString(), no = "";
+                    String[] ids = d.createStringArray();
+                    ParcelFileDescriptor to = ParcelFileDescriptor.CREATOR.createFromParcel(d);
+                    int n = 0;
+                    try { n = show(who, ids, to); } catch (HttpServer.Halt e) { no = e.getMessage(); Gate.shut(to); }
+                    r.writeNoException();
+                    r.writeInt(n);
+                    r.writeString(no);
+                    return true;
+                }
+                case Gate.PICK: {
+                    Cams.Show s;
+                    synchronized (shows) { s = shows.get(d.readInt()); }
+                    if (s != null) s.pick(d.createStringArray(), d.readInt() != 0);
+                    return true;
+                }
+                case Gate.HIDE: {
+                    Cams.Show s;
+                    synchronized (shows) { s = shows.get(d.readInt()); }
+                    if (s != null) s.close();
+                    return true;
+                }
                 default: { final String why = d.readString(); final boolean again = d.readInt() != 0; h.post(() -> finish(why, again)); return true; }
             }
         }
@@ -187,5 +233,28 @@ public final class CockpitService extends Service {
         if (over || seen == on) return;
         seen = on;
         if (on) c.onForeground(); else { app.platform().eyes().leave("center/"); c.onBackground(); }
+    }
+
+    // ------------------------------------------------------------ 手机看摄像头
+
+    /** 正在看的几部手机，编号告诉鸣野 */
+    private final SparseArray<Cams.Show> shows = new SparseArray<Cams.Show>();
+    private int showId;
+
+    /** 一部手机开始看，画面往 to 里送。送不动了、手机走了、鸣野那边没了，这一条自己收场 */
+    private int show(String who, String[] ids, final ParcelFileDescriptor to) throws HttpServer.Halt {
+        final Cams.Show s = c.cams.show(who, () -> Gate.hang(to));
+        final int id;
+        synchronized (shows) { shows.put(id = ++showId, s); }
+        s.pick(ids, true);
+        Thread t = new Thread(() -> {
+            try (OutputStream o = new ParcelFileDescriptor.AutoCloseOutputStream(to)) { s.run(o); }
+            catch (IOException | InterruptedException e) { /* 手机不看了 */ }
+            catch (RuntimeException e) { c.box.crash("手机看摄像头", e); }
+            synchronized (shows) { shows.remove(id); }
+        }, "phone-eyes");
+        t.setDaemon(true);
+        t.start();
+        return id;
     }
 }

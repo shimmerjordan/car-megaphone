@@ -62,7 +62,7 @@ public final class Cams implements Eyes.Back, Around.Host {
     /** 顺利打开过几次，记在哪 */
     private static final String GOOD = "ringGood";
     /** 顺利打开过这么多次，就不再每次先记一笔 */
-    private static final int PROVEN = 3, MOST_SEATS = 8;
+    private static final int PROVEN = 3, MOST_SEATS = 8, MOST_SHOWS = 2;
     /** 熄火这么久还没再启动，屏上的画面就停下 */
     private static final long OFF_MS = 30000;
     /** 还没打开环视，要画面的都答这一句 */
@@ -83,6 +83,8 @@ public final class Cams implements Eyes.Back, Around.Host {
     private final Map<String, Integer> flops = new LinkedHashMap<String, Integer>();
     private volatile long badAt;
     private final List<Seat> seats = new ArrayList<Seat>();
+    /** 正在看的几部手机，一部一条。和 seats 用一把锁 */
+    private final List<Show> shows = new ArrayList<Show>();
     private final Map<String, String> fault = new LinkedHashMap<String, String>();
     private final Map<String, Peek> peeks = new LinkedHashMap<String, Peek>();
     /** 哪部手机在看设置页上的小图，最近一次是什么时候。和 seats 用一把锁 */
@@ -457,7 +459,7 @@ public final class Cams implements Eyes.Back, Around.Host {
     /** 有小窗要开，或者手机正在看，后台服务就不能退 */
     public boolean busy() {
         if (eyes == null || c.guard.safeMode()) return false;
-        synchronized (seats) { if (!seats.isEmpty()) return true; }
+        synchronized (seats) { if (!seats.isEmpty() || !shows.isEmpty()) return true; }
         return on("turn") || on("float") || around.busy();
     }
 
@@ -481,6 +483,7 @@ public final class Cams implements Eyes.Back, Around.Host {
         if (eyes == null || stopped) return;
         synchronized (seats) {
             for (Seat s : seats) if (s.stuck != 0 && up - s.stuck > STUCK_MS) s.res.kill();
+            for (Show s : shows) if (s.stuck != 0 && up - s.stuck > STUCK_MS) s.cut.run();
         }
         // 日志断了、采集时让出了连接，转向灯就没人报了。当它灭了，不然小窗收不掉
         SignalStore.Val t = c.truth.last(Sig.TURN);
@@ -757,6 +760,7 @@ public final class Cams implements Eyes.Back, Around.Host {
     public void stop() {
         stopped = true;
         kick("鸣野退出了");
+        synchronized (seats) { for (Show s : shows) s.close(); }
         if (eyes == null) return;
         synchronized (peeks) { for (Peek p : peeks.values()) p.close(); peeks.clear(); }
         for (String k : new ArrayList<String>(open.keySet())) eyes.shut(k);
@@ -831,6 +835,7 @@ public final class Cams implements Eyes.Back, Around.Host {
         List<String> l = new ArrayList<String>();
         synchronized (seats) {
             for (Seat s : seats) if (!l.contains(s.who)) l.add(s.who);
+            for (Show s : shows) if (s.live > 0 && !l.contains(s.who)) l.add(s.who);
             for (String s : glances.keySet()) if (!l.contains(s)) l.add(s);
         }
         return l;
@@ -847,6 +852,7 @@ public final class Cams implements Eyes.Back, Around.Host {
     public void kick(String why) {
         synchronized (seats) {
             for (Seat s : seats) s.line.end(why);
+            for (Show s : shows) s.end(why);
             glances.clear();
         }
         dirty = true;
@@ -909,20 +915,225 @@ public final class Cams implements Eyes.Back, Around.Host {
         return k.plain() || mine && k.view.equals(Eyes.Look.RAW) ? raw(id, to) : null;
     }
 
+    /** 一部手机要看摄像头了。who 是给车上的人看的名字；cut 是怎么掐断往外送的那一条，写不动的时候用。拿到以后要 run。任何线程 */
+    public Show show(String who, Runnable cut) throws Halt {
+        synchronized (seats) {
+            if (stopped) throw new Halt(503, "座舱正在退出");
+            if (shows.size() >= MOST_SHOWS) throw new Halt(409, "看的手机太多了，等一会儿");
+            Show s = new Show(who, cut);
+            shows.add(s);
+            return s;
+        }
+    }
+
+    /**
+     * 一部手机正在看的几路，合在一条里往外送，样子见 CamWire。手机换着看用 pick，这一条不断。
+     *
+     * 每一路各有一条 Line：手机收得慢，各丢各的旧画面。开不了的、断了的，隔一会儿说一句为什么，自己接着试，手机不用重连。
+     * 画面原样转，不再编一次；怎么摆算成一张表（L），拉直、转、翻、放大都由手机照着表画。
+     */
+    public final class Show {
+        /** 一部手机最多同时看几路 */
+        static final int MOST = 4;
+        /** 隔多久没东西就报一次平安；没开成的隔多久再试；多久看一次摆法变了没有 */
+        private static final long BEAT = 1500, AGAIN = 3000, LAY = 1000;
+        /** 表横着、竖着几格，和车机上拉直用的一样细 */
+        private static final int NX = 32, NY = 24;
+
+        private final String who;
+        private final Runnable cut;
+        private final Object bell = new Object();
+        /** 第几个位置是哪一路，空的是没有。只在送的那个线程上用 */
+        private final One[] all = new One[MOST];
+        /** 手机现在要看的；poke 是人刚点开的；moved 是换过了还没照办。都拿着 bell 用 */
+        private String[] want = {};
+        private boolean poke, moved, shut;
+        /** 开着几路；从什么时候起一直没写出去，0 是没卡着 */
+        private volatile int live;
+        private volatile long stuck;
+        private int last;
+
+        private final class One {
+            final String id;
+            Line line;
+            /** 没开着是 null */
+            Eyes.Watch from;
+            String why = "";
+            /** 现在照着哪种摆法，还没有就是 null；上次说话、下次再试、上次看摆法的时刻 */
+            String how;
+            long at, again, looked;
+            One(String id) { this.id = id; }
+        }
+
+        private Show(String who, Runnable cut) { this.who = who; this.cut = cut; }
+
+        /** 手机要看哪几路。位置不能串：同一路一直放在同一个位置，不看的那个位置留空。poke：人刚点开的，没成过的马上再试。任何线程 */
+        public void pick(String[] ids, boolean poke) {
+            synchronized (bell) {
+                want = java.util.Arrays.copyOf(ids, Math.min(MOST, ids.length));
+                this.poke |= poke;
+                moved = true;
+                bell.notifyAll();
+            }
+        }
+
+        /** 不看了。任何线程 */
+        public void close() { synchronized (bell) { shut = true; bell.notifyAll(); } }
+
+        private void end(String why) { synchronized (bell) { for (One x : all) if (x != null && x.line != null) x.line.end(why); } }
+
+        /** 一直往 to 里送，直到 close 或者那一头断了。在自己的线程上 */
+        public void run(java.io.OutputStream to) throws IOException, InterruptedException {
+            DataOutputStream o = new DataOutputStream(new BufferedOutputStream(to, 32768));
+            boolean told = false;
+            try {
+                while (true) {
+                    long up = c.pf.up();
+                    if (!follow(up)) return;
+                    if (live > 0 && !told) { told = true; c.box.step("摄像头", "手机开始远程看"); }
+                    int i = -1;
+                    CamWire.Frame f = null;
+                    synchronized (bell) {
+                        for (long end = up + rest(up), left; !shut && !moved && (i = next()) < 0 && (left = end - c.pf.up()) > 0; ) bell.wait(left);
+                        if (i >= 0) f = all[i].line.poll();
+                    }
+                    up = c.pf.up();
+                    if (f != null && f.kind == 'E') { off(all[i], f.text(), up); f = null; }
+                    if (f != null) { lay(o, i, up); write(o, i, f, up); }
+                    for (int k = 0; k < MOST; k++) {
+                        One x = all[k];
+                        if (x != null && up - x.at >= BEAT) write(o, k, CamWire.text('N', x.from == null ? x.why : whyNot(x.id)), up);
+                    }
+                }
+            } finally {
+                for (One x : all) if (x != null && x.from != null) x.from.close();
+                boolean none;
+                synchronized (seats) { shows.remove(this); none = viewers().isEmpty(); }
+                if (told && none) c.box.step("摄像头", "没有人在远程看了");
+                dirty = true;
+            }
+        }
+
+        private void write(DataOutputStream o, int i, CamWire.Frame f, long up) throws IOException {
+            all[i].at = up;
+            stuck = up;
+            CamWire.write(o, i, f);
+            o.flush();
+            stuck = 0;
+        }
+
+        /** 轮着来，一路画面大的不能挤得别的几路没得看。拿着 bell 叫 */
+        private int next() {
+            for (int k = 1; k <= MOST; k++) {
+                int i = (last + k) % MOST;
+                if (all[i] != null && all[i].line != null && !all[i].line.q.isEmpty()) return last = i;
+            }
+            return -1;
+        }
+
+        /** 最多能歇多久：哪一路该报平安了，哪一路该再试了 */
+        private long rest(long up) {
+            long at = up + BEAT;
+            for (One x : all) if (x != null) { at = Math.min(at, x.at + BEAT); if (x.from == null) at = Math.min(at, x.again); }
+            return Math.max(1, at - up);
+        }
+
+        /** 照手机现在要的来：不要的收掉，要的开起来，没开成的到时候再试。返回 false 是不用再送了 */
+        private boolean follow(long up) {
+            String[] w;
+            boolean hit;
+            synchronized (bell) {
+                if (shut) return false;
+                w = want;
+                hit = poke;
+                poke = moved = false;
+            }
+            for (int i = 0; i < MOST; i++) {
+                String id = i < w.length && w[i] != null ? w[i] : "";
+                One x = all[i];
+                if (x != null && !x.id.equals(id)) { if (x.from != null) off(x, "", up); put(i, x = null); }
+                if (id.isEmpty()) continue;
+                if (x == null) put(i, x = new One(id));
+                if (x.from == null && (hit || up >= x.again)) open(x, hit, up);
+            }
+            return true;
+        }
+
+        private void put(int i, One x) { synchronized (bell) { all[i] = x; } }
+
+        private void open(One x, boolean hit, long up) {
+            Line l = new Line(bell);
+            synchronized (bell) { x.line = l; }
+            x.how = null;
+            x.at = 0;
+            try {
+                if (!on("remote")) throw new Halt(403, "车机上关掉了远程看");
+                allow();
+                if (cam(x.id) == null) throw new Halt(404, "没有这一路摄像头");
+                mark(x.id);
+                if (hit) around.nudge(Around.index(x.id), 0);
+                x.from = raw(x.id, l);
+                // 正好在这时关掉了
+                if (x.from == null) throw new Halt(409, OFF);
+                l.from = x.from;
+                x.why = "";
+                live++;
+                dirty = true;
+            } catch (Exception e) {
+                x.why = e.getMessage() == null ? "打不开" : e.getMessage();
+                x.again = up + AGAIN;
+            }
+        }
+
+        private void off(One x, String why, long up) {
+            if (x.from != null) { x.from.close(); live--; }
+            x.from = null;
+            x.why = why;
+            x.at = 0;
+            x.again = up + AGAIN;
+            dirty = true;
+        }
+
+        /**
+         * 头一张之前、摆法变了以后，先把表给手机。at 里每点三个数：取原图的哪一点（x、y），留多少，都放大了一万倍。wide 是摆好以后宽是高的几倍。
+         */
+        private void lay(DataOutputStream o, int i, long up) throws IOException {
+            One x = all[i];
+            if (x.how != null && up - x.looked < LAY) return;
+            x.looked = up;
+            Eyes.Look k = look(x.id);
+            String how = Json.write(k.map()) + seats() + System.identityHashCode(around.lens());
+            if (how.equals(x.how)) return;
+            x.how = how;
+            float[] g = mesh(x.id, k, 1, NX, NY), e = k.corners();
+            int n = g == null ? 1 : NX, m = g == null ? 1 : NY;
+            List<Object> at = new ArrayList<Object>();
+            for (int p = 0; p < (n + 1) * (m + 1) * 3; p++) at.add(Math.round((g != null ? g[p] : p % 3 == 2 ? 1 : e[p / 3 * 2 + p % 3]) * 10000));
+            Eyes.Cam size = cam(x.id);
+            double wide = size == null || size.w < 1 || size.h < 1 ? 4 / 3.0 : size.w / (double) size.h;
+            write(o, i, CamWire.text('L', Json.write(Json.map("id", x.id, "wide", Math.round((k.lies() ? 1 / wide : wide) * 1000) / 1000.0, "n", n, "m", m, "at", at))), up);
+        }
+    }
+
     /** 等着送出去的画面。手机收得慢就丢掉旧的，从下一张完整的接着送，不越积越多 */
     static final class Line implements Eyes.Sink {
         /** 最多积这么多。来了一张完整的，前面还积着 LATE 张以上，就直接从它接着送 */
         private static final int MOST = 45, HEAVY = 3 << 20, LATE = 8;
         private final ArrayDeque<CamWire.Frame> q = new ArrayDeque<CamWire.Frame>();
+        /** 来了画面就敲它。几路合在一条里送的，合用一个，一个线程就等得过来 */
+        private final Object bell;
         private CamWire.Frame head;
         private int bytes;
         /** 丢过东西，要等下一张完整的才能接着送 */
         private boolean broken = true, over;
         volatile Eyes.Watch from;
 
+        Line() { this(new Object()); }
+        Line(Object bell) { this.bell = bell; }
+
         @Override public void frame(char kind, byte[] data, long us) {
             boolean ask = false;
-            synchronized (this) {
+            synchronized (bell) {
                 if (over) return;
                 CamWire.Frame f = new CamWire.Frame(kind, us, data);
                 if (kind == 'C') head = f;
@@ -935,24 +1146,33 @@ public final class Cams implements Eyes.Back, Around.Host {
                 }
                 if (kind == 'K') broken = false;
                 if (kind == 'P' && broken) ask = true;
-                else { q.add(f); bytes += data.length; notifyAll(); }
+                else { q.add(f); bytes += data.length; bell.notifyAll(); }
             }
             Eyes.Watch w = from;
             if (ask && w != null) w.fresh();
         }
 
-        @Override public synchronized void end(String why) {
-            if (over) return;
-            over = true;
-            q.clear();
-            bytes = 0;
-            broken = true;
-            q.add(CamWire.text('E', why));
-            notifyAll();
+        @Override public void end(String why) {
+            synchronized (bell) {
+                if (over) return;
+                over = true;
+                q.clear();
+                bytes = 0;
+                broken = true;
+                q.add(CamWire.text('E', why));
+                bell.notifyAll();
+            }
         }
 
-        synchronized CamWire.Frame take(long ms) throws InterruptedException {
-            if (q.isEmpty()) wait(ms);
+        CamWire.Frame take(long ms) throws InterruptedException {
+            synchronized (bell) {
+                if (q.isEmpty()) bell.wait(ms);
+                return poll();
+            }
+        }
+
+        /** 最前面的一段，没有就是 null。拿着 bell 叫 */
+        CamWire.Frame poll() {
             CamWire.Frame f = q.poll();
             if (f != null) bytes -= f.data.length;
             return f;

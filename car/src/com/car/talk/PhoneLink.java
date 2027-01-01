@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   UDP 18287  手机喊一声「谁是车外喊话」，这里应一声；
  *   TCP 18288  手机连上来。第一次要在车机上点允许，之后自动认，全程加密（见 shared/Wire、Pair）。
  *
- * 每台手机一条主连接：喊话的声音、改设置、状态变化都走它；传文件另开连接（{@link PhoneFiles}），互不拖累。
+ * 每台手机一条主连接：喊话的声音、改设置、状态变化都走它；传文件（{@link PhoneFiles}）、看摄像头（{@link PhoneEyes}）各开各的连接，互不拖累。
  * 同一时刻只有一台手机能控制，别的手机可以当 K 歌话筒（{@link Sing}）。只接同一网段的连接，移动网络那头连不进来。
  */
 final class PhoneLink {
@@ -57,9 +57,9 @@ final class PhoneLink {
             "state", "setup", "shout_mode", "fx", "say", "play", "stop", "volume",
             "sound/delete", "sound/rename", "sound/builtins", "music", "music/play", "music/toggle",
             "music/step", "music/seek", "music/level", "music/again", "music/cut", "music/way", "music/key", "music/queue", "music/lyrics", "scene", "scene/set", "scene/test", "scene/learn", "scene/trial",
-            "takes", "takes/save", "takes/drop", "listen", "voice", "settings", "hd", "diag", "bg", "bg/clear", "book", "mind", "cars", "auto", "sing", "rev", "morph", "quit"));
+            "takes", "takes/save", "takes/drop", "listen", "voice", "settings", "hd", "diag", "bg", "bg/clear", "book", "mind", "cars", "auto", "sing", "rev", "morph", "quit", "deck"));
     /** 要好几秒的，另开线程，别挡住调音量 */
-    private static final Set<String> SLOW = new HashSet<String>(Arrays.asList("sound/builtins", "diag", "mind", "cars", "auto", "morph", "quit"));
+    private static final Set<String> SLOW = new HashSet<String>(Arrays.asList("sound/builtins", "diag", "mind", "cars", "auto", "morph", "quit", "deck"));
 
     private final Context app;
     private final SharedPreferences sp, book;
@@ -139,6 +139,7 @@ final class PhoneLink {
         Session s = main;
         // 只关连接手机会当成临时掉线，常开麦还在录。
         if (s != null) s.bye("车机关闭了手机连接");
+        PhoneEyes.drop("", "车机关闭了手机连接");
         Sing.get(app).stop("车机断开了连接");
     }
 
@@ -183,9 +184,10 @@ final class PhoneLink {
         }
     }
 
-    /** 话筒单独连，访客甚至没有主连接。只关这台手机的，别的还能唱。 */
+    /** 话筒单独连，访客甚至没有主连接；看摄像头的也是单独一条。只关这台手机的，别的还能唱。 */
     private void disconnect(String id, String why) {
         Sing.get(app).op("drop", 0, id);
+        PhoneEyes.drop(id, why);
         Session s = main;
         if (s != null && s.id.equals(id)) s.bye(why);
     }
@@ -294,7 +296,7 @@ final class PhoneLink {
         while (!ss.isClosed()) {
             final Socket s;
             try { s = ss.accept(); } catch (IOException e) { break; }
-            if (!sameLan(s) || open.get() >= 8 + Sing.MOST) { try { s.close(); } catch (IOException ignore) { } continue; }
+            if (!sameLan(s) || open.get() >= 10 + Sing.MOST) { try { s.close(); } catch (IOException ignore) { } continue; }
             open.incrementAndGet();
             new Thread(new Runnable() {
                 @Override public void run() {
@@ -333,6 +335,12 @@ final class PhoneLink {
         JSONObject first = new JSONObject(w.read().text());
         if ("file".equals(first.optString("open"))) { PhoneFiles.serve(app, w); return; }
         if ("mic".equals(first.optString("open"))) { Sing.get(app).serve(w, p); return; }
+        if ("eye".equals(first.optString("open"))) {
+            // 摄像头只给正连着的那台手机看
+            Session s = main;
+            if (s != null && s.id.equals(p.id)) PhoneEyes.serve(CockpitLink.get(app).eyes, w, p.id, p.name);
+            return;
+        }
 
         Session old = main;
         if (old != null) {
@@ -420,7 +428,7 @@ final class PhoneLink {
                 @Override public void run() {
                     JSONObject b = body == null ? new JSONObject() : body;
                     /* 别处可能已经卡死了，退出不从那里绕 */
-                    JSONObject d = "quit".equals(path) ? Rescue.ask(app, b) : OPEN.contains(path) ? TalkHost.get(app).rpc("/api/" + path, b)
+                    JSONObject d = "quit".equals(path) ? Rescue.ask(app, b) : "deck".equals(path) ? PhoneDeck.ask(CockpitLink.get(app).hand, b) : OPEN.contains(path) ? TalkHost.get(app).rpc("/api/" + path, b)
                             : TalkHost.errObj("手机上不能用这个功能");
                     if (version == 0) Scenes.old(d.optJSONObject("scene"));
                     try { event(new JSONObject().put("t", "res").put("id", no).put("data", d).toString()); }

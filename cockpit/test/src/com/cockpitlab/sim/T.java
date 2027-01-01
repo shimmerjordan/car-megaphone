@@ -117,6 +117,8 @@ final class T {
         BoardTests.add();
         UpTests.add();
         CamTests.add();
+        ShowTests.add();
+        PhoneTests.add();
         AroundTests.add();
         AroundLive.add();
         List<Group> gs = new ArrayList<>();

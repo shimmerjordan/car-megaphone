@@ -38,6 +38,8 @@ check(!lack(uMe, Object.keys(win.__phone.api)).length, '假接口都有', lack(u
 check(uCar.length > 20 && !lack(uCar, open).length, '用到的车机接口都对手机开放', lack(uCar, open).join(' ') || uCar.length + ' 个');
 /* 只有旧手机端还在用的：diag 是 1.0.0 的，现在改成导出日志了；music/align 是 1.10.1 以前对齐车里车外用的，现在只从一边出声 */
 const OLD = ['diag', 'music/align'];
+/* 车机那一头先做好了，手机的「座舱」页做完就去掉这一句 */
+OLD.push('deck');
 check(!lack(open, uCar.concat(OLD)).length, '车机没有对手机多开放什么', lack(open, uCar.concat(OLD)).join(' '));
 check(!lack(open, native).length, '开放的接口车机真的有', lack(open, native).join(' '));
 check(!open.some(x => /^(rec|log|channel|sig|phone|reset|talk\/start|file)/.test(x)), '开车里话筒、改连接参数、恢复默认设置都不开放', open.filter(x => /^(rec|log|channel|sig|phone|reset|talk\/start|file)/.test(x)).join(' '));
