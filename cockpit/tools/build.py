@@ -5,8 +5,9 @@
       python cockpit/tools/build.py sim              仿真器，产物是 cockpit/dist/cockpit-sim.jar
       python cockpit/tools/build.py assets <文件夹>  把安装包里要带的网页、字体、车型配置放进去，build-car.sh 用
       python cockpit/tools/build.py check            只查网页里有没有车机不认识的写法
+      python cockpit/tools/build.py compile          对着安卓 9 的接口把车机上跑的代码编译一遍，不打包
 
-要 JDK 17：先认 JAVA_HOME，没有就用 toolchain/jdk 里的。
+要 JDK 17：先认 JAVA_HOME，没有就用 toolchain/jdk 里的。compile 还要 JAR（android-28 的 android.jar），没设就到 tools/.cache 里找。
 """
 import os
 import re
@@ -117,6 +118,17 @@ def sim():
     return f'{out.relative_to(ROOT)}  {out.stat().st_size / 1024:.0f} KB  {time.time() - t:.1f} 秒'
 
 
+def compile_car():
+    t = time.time()
+    jar = Path(os.environ.get('JAR') or ROOT.parent / 'tools/.cache/android-28/android-9/android.jar')
+    if not jar.is_file():
+        sys.exit('没有安卓 9 的 android.jar：先跑 export $(bash tools/get-tools.sh jar28)')
+    w = fresh(OUT / 'car')
+    stubs = javac(fresh(w / 'stubs'), sources('../tools/stubs'), ['-source', '8', '-target', '8', '-bootclasspath', jar])
+    javac(fresh(w / 'classes'), sources('core/src', 'droid/src', 'car/src'), ['-source', '8', '-target', '8', '-bootclasspath', jar, '-classpath', stubs])
+    return f'车机上的代码编译通过  {time.time() - t:.1f} 秒'
+
+
 def test(only):
     pages()
     # 每组条件用自己的目录，几组可以同时跑
@@ -144,8 +156,11 @@ def main():
     if a == ['check']:
         print(f'{len(pages())} 个网页文件没问题')
         return None
-    if a == ['sim']:
-        print(sim())
+    if a in (['sim'], ['compile']):
+        try:
+            print(sim() if a == ['sim'] else compile_car())
+        except RuntimeError as e:
+            sys.exit(str(e))
         return None
     sys.exit(__doc__)
 

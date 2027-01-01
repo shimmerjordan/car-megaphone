@@ -132,19 +132,14 @@ abstract class CamPane {
             this.back = back;
             Display d = ((DisplayManager) app.getSystemService(Context.DISPLAY_SERVICE)).getDisplay(p.display);
             if (d == null) throw new IllegalStateException("仪表那块屏不在了");
-            pres = new Presentation(app, d, R.style.OutTheme);
+            pres = Glass.on(app, d);
             Window w = pres.getWindow();
-            w.requestFeature(Window.FEATURE_NO_TITLE);
             w.takeSurface(this);
-            w.setFormat(PixelFormat.TRANSLUCENT);
-            w.setBackgroundDrawable(null);
-            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.addFlags(FLAGS);
             if (app.cockpit().prefs.bool("overlay", false)) w.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
             place();
-            pres.setCancelable(false);
             pres.setOnDismissListener(x -> { if (!closed) back.failed(this.p.where, "系统关掉了仪表上的小窗"); });
-            pres.show();
+            Glass.show(pres);
             // 显示以后系统会把大小改回铺满
             place();
         }

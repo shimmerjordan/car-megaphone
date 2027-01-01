@@ -86,7 +86,7 @@ final class Sources implements LocationListener, SensorEventListener {
 
     private Runnable ask(final String perm, final int code) {
         return () -> {
-            MainActivity a = (MainActivity) app.platform().activity;
+            ToolsActivity a = app.platform().activity;
             if (a != null) a.requestPermissions(new String[]{perm}, code);
         };
     }

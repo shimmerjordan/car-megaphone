@@ -1,17 +1,26 @@
 package com.cockpitlab.car;
 
-import android.app.Application;
 import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Build;
 import android.webkit.WebView;
 
 import com.cockpitlab.core.Cockpit;
+import com.cockpitlab.droid.Pack;
 
-/** 进程里唯一的一套座舱：界面、服务、开机启动都从这里拿。 */
-public final class App extends Application {
+/**
+ * 座舱这一块在自己进程里唯一的一套：界面、服务都从这里拿。
+ *
+ * 它和鸣野装在同一个安装包里，但从来不在鸣野的主进程里跑：核心在 :cockpit，两块副屏的画面在 :cluster 和 :hud。
+ * 这样座舱卡死、崩了、自己结束自己，都碍不着喊话。
+ */
+public final class App extends ContextWrapper {
+    private static App one;
+    private static volatile Host host;
+
     private Cockpit cockpit;
     private AndroidPlatform platform;
     private Sources sources;
@@ -20,20 +29,26 @@ public final class App extends Application {
         @Override public void onReceive(Context x, Intent i) { if (cockpit != null) cockpit.past.bye("随车机关机"); }
     };
 
-    static App of(Context c) { return (App) c.getApplicationContext(); }
+    private App(Context c) { super(c); }
 
-    @Override public void onCreate() {
-        super.onCreate();
+    static synchronized App of(Context c) {
+        if (one == null) one = new App(c.getApplicationContext());
+        return one;
+    }
+
+    static Host host() { return host; }
+
+    /** 座舱的进程一起来就调一次，比任何界面、服务都早。proc 是进程名冒号后面那一截 */
+    public static void enter(Context app, String proc, final Host h) {
+        host = h;
+        Pack.from(new Pack.Source() { @Override public java.io.InputStream open(String path) throws java.io.IOException { return h.open(path); } });
         // 几个进程都用网页内核，各存各的，不能共用一个文件夹
-        if (Build.VERSION.SDK_INT >= 28) {
-            String p = getProcessName();
-            int k = p.indexOf(':');
-            if (k > 0) WebView.setDataDirectorySuffix(p.substring(k + 1));
-        }
+        if (Build.VERSION.SDK_INT >= 28) WebView.setDataDirectorySuffix(proc);
+        final App a = of(app);
         final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
             try {
-                Cockpit c = cockpit;
+                Cockpit c = a.cockpit;
                 if (c != null) { c.box.crash("线程 " + t.getName(), e); c.past.bye("崩溃了：" + e.getClass().getSimpleName()); }
             } finally { old.uncaughtException(t, e); }
         });
@@ -47,7 +62,7 @@ public final class App extends Application {
             cockpit = new Cockpit(platform);
             platform.attach(cockpit);
             AGfx.images(cockpit.themes.images());
-            // 开机自己起来的，也先当作没人打开。打开应用的话，界面马上会说
+            // 开机自己起来的，也先当作没人打开。打开界面的话，鸣野马上会说
             cockpit.behind();
             cockpit.start();
             sources = new Sources(this, cockpit);
@@ -60,10 +75,6 @@ public final class App extends Application {
     boolean running() { return cockpit != null; }
     AndroidPlatform platform() { return platform; }
     Sources sources() { return sources; }
-
-    void wake(String action) {
-        startForegroundService(new Intent(this, CockpitService.class).setAction(action));
-    }
 
     void shutdown() {
         if (cockpit == null) return;

@@ -89,7 +89,7 @@ final class Pages {
         String p = u.getPath();
         try {
             if (u.toString().startsWith(AT) && p != null && !p.contains("..")) {
-                if (p.startsWith("/web/")) return Part.answer(PageFiles.type(p), Pack.open(app, p.substring(1)), 0, -1, false);
+                if (p.startsWith("/web/")) return Part.answer(PageFiles.type(p), Pack.open(p.substring(1)), 0, -1, false);
                 // 退出以后网页可能还来要东西，不能因此又把核心叫起来
                 boolean on = App.of(app).running();
                 if (p.startsWith("/cam/")) {

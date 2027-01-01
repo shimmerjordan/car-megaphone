@@ -37,12 +37,7 @@ import com.cockpitlab.core.cap.Tape;
 import com.cockpitlab.core.json.Json;
 import com.cockpitlab.core.net.HttpServer;
 import com.cockpitlab.core.theme.Theme;
-import com.cockpitlab.core.net.Tell;
-import com.cockpitlab.core.up.Fetch;
-import com.cockpitlab.core.up.Updater;
 import com.cockpitlab.droid.Pack;
-import com.cockpitlab.droid.Mail;
-import com.cockpitlab.droid.Self;
 
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
@@ -64,18 +59,15 @@ final class AndroidPlatform implements Platform {
     private final Map<String, Shown> closing = new HashMap<String, Shown>();
     /** 网页画面，手机要截图时在别的线程上找它 */
     private final Map<String, WebOut> pages = new java.util.concurrent.ConcurrentHashMap<String, WebOut>();
-    MapCast cast;
     private final CarEyes eyes;
     private final String boot;
     private final String installed;
     private volatile List<Screen> screens;
     private Cockpit cockpit;
-    private Renew renew;
-    private Updater updates;
     private CarLink link;
     private boolean asked;
-    /** 正在显示的中控界面，用来弹输入框 */
-    volatile Activity activity;
+    /** 正在显示的“采集和调试”，用来弹输入框 */
+    volatile ToolsActivity activity;
 
     private final DisplayManager.DisplayListener listener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int id) { note("接入", id); if (cockpit != null) cockpit.screenBack(); }
@@ -84,8 +76,6 @@ final class AndroidPlatform implements Platform {
 
         private void note(String what, int id) {
             screens = null;
-            Display d = dm.getDisplay(id);
-            if (d != null && d.getName().startsWith(MapCast.NAME)) return;
             if (cockpit != null) cockpit.box.info("显示屏", "屏 " + id + " " + what);
         }
     };
@@ -102,15 +92,10 @@ final class AndroidPlatform implements Platform {
         try { at = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).lastUpdateTime; }
         catch (PackageManager.NameNotFoundException e) { /* 自己总是装着的 */ }
         // 自己换上新版时，系统记的安装时间不变
-        installed = Long.toString(at, 36) + "-" + Self.code();
+        installed = Long.toString(at, 36) + "-" + App.host().code();
     }
 
-    void attach(Cockpit c) {
-        cockpit = c;
-        cast = new MapCast(app, c);
-        if (cast.none) c.box.info("导航", Cockpit.NO_MAP);
-        updates = new Updater(renew = new Renew(app, this, c), Self.net());
-    }
+    void attach(Cockpit c) { cockpit = c; }
 
     /** 画法：空的是自动，soft 是网页的兼容画法，old 是不用网页的旧版。对下一次投屏生效 */
     void draw(String v) {
@@ -127,11 +112,11 @@ final class AndroidPlatform implements Platform {
             if (!v.matches("|soft|old")) throw new HttpServer.Halt(400, "没有这种画法");
             return cockpit.onUi(() -> { draw(v); return Json.map("ok", true); });
         }
-        if (act.equals("mapStop")) return cockpit.onUi(() -> { cast.stop(); return Json.map("ok", true); });
         return null;
     }
 
-    @Override public boolean mapNone() { return cast != null && cast.none; }
+    /** 这台车机的系统去掉了截屏确认框，别的应用的画面拿不到 */
+    @Override public boolean mapNone() { return true; }
 
     @Override public List<String> lines(String... cmd) {
         try { return Collect.exec(cmd); } catch (java.io.IOException e) { return new ArrayList<String>(); }
@@ -140,7 +125,6 @@ final class AndroidPlatform implements Platform {
     private boolean web() { return !draw().equals("old") && WebView.getCurrentWebViewPackage() != null; }
 
     void release() {
-        cast.stop();
         eyes.quit();
         dm.unregisterDisplayListener(listener);
         if (link != null) link.stop();
@@ -191,7 +175,6 @@ final class AndroidPlatform implements Platform {
         if (s != null) return s;
         s = new ArrayList<Screen>();
         for (Display d : dm.getDisplays()) {
-            if (d.getName().startsWith(MapCast.NAME)) continue;
             Point p = new Point();
             d.getRealSize(p);
             DisplayMetrics m = new DisplayMetrics();
@@ -225,9 +208,8 @@ final class AndroidPlatform implements Platform {
                 cockpit.ui.toast(why != null ? why : up() - at < 2000 ? "窗口刚打开就被系统关掉，换“悬浮窗方式”再试" : "系统关掉了窗口");
             }
         };
-        if (Cockpit.usesMap(cockpit.web())) cast.quiet();
         if (!web()) { windows.put(out, new OutWindow(app, d, out, cockpit, overlay, gone)); return; }
-        WebOut w = new WebOut(app, cockpit, cast, eyes, d, out, overlay, draw().equals("soft"), gone), last = pages.put(out, w);
+        WebOut w = new WebOut(app, cockpit, eyes, d, out, overlay, draw().equals("soft"), gone), last = pages.put(out, w);
         windows.put(out, w);
         // 同一块屏用的是同一个进程名，上一个走干净了才能开新的
         if (last != null && !last.ended()) last.then(w::start); else w.start();
@@ -249,16 +231,13 @@ final class AndroidPlatform implements Platform {
     }
 
     @Override public byte[] grab(String screen, int width) {
-        if (screen.equals(Theme.CENTER)) {
-            MainActivity a = page();
-            return a == null ? null : Shots.of(a.getWindow(), width);
-        }
+        if (screen.equals(Theme.CENTER)) return activity == null ? null : Shots.of(activity.getWindow(), width);
         WebOut w = pages.get(screen);
         return w == null || w.ended() ? null : w.shot();
     }
 
     @Override public byte[] asset(String path) {
-        try (java.io.InputStream in = Pack.open(app, path)) {
+        try (java.io.InputStream in = Pack.open(path)) {
             java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
             byte[] b = new byte[16384];
             for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
@@ -266,23 +245,11 @@ final class AndroidPlatform implements Platform {
         } catch (java.io.IOException e) { return null; }
     }
 
-    /** 正显示着网页中控页的界面 */
-    private MainActivity page() {
-        Activity a = activity;
-        return a instanceof MainActivity && ((MainActivity) a).onPage() ? (MainActivity) a : null;
-    }
-
-    @Override public boolean tap(float fx, float fy) {
-        MainActivity a = page();
-        if (a != null) a.tap(fx, fy);
-        return a != null;
-    }
-
+    /** “采集和调试”开在自己的界面里，鸣野那边点进来 */
     @Override public boolean tools(boolean on) {
-        Activity a = activity;
-        if (!(a instanceof MainActivity)) return false;
-        ((MainActivity) a).tools(on);
-        return true;
+        ToolsActivity a = activity;
+        if (!on) { if (a != null) a.finish(); return a != null; }
+        return go(new Intent(app, ToolsActivity.class));
     }
 
     @Override public void clearDisplay(Screen s, boolean overlay) {
@@ -354,7 +321,7 @@ final class AndroidPlatform implements Platform {
         m.put("windows", ws);
         PackageInfo wv = WebView.getCurrentWebViewPackage();
         m.put("webview", wv == null ? "没有" : wv.packageName + " " + wv.versionName);
-        m.put("running", Self.story(app));
+        m.put("running", App.host().version());
         return m;
     }
 
@@ -377,27 +344,8 @@ final class AndroidPlatform implements Platform {
 
     @Override public CarEyes eyes() { return eyes; }
 
-    @Override public Tell tell() { return Mail.of(app); }
-
-    @Override public Updater updates() { return updates; }
-
-    @Override public String install(File apk) throws Exception {
-        String v = renew.fits(apk), wait = cockpit.holdUpdate();
-        if (v == null) return installer(apk);
-        if (!updates.take(apk, v)) throw new IllegalStateException("正在更新，等一下再试");
-        return "车机收到了 " + v + "，" + (wait == null ? "正在换上，几秒后自己重新打开" : wait);
-    }
-
-    /** 打开系统的安装界面 */
-    String installer(File apk) {
-        if (!app.getPackageManager().canRequestPackageInstalls()
-                && go(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + app.getPackageName()))))
-            return "先在车机屏幕上允许“安装未知应用”，再试一次";
-        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(ApkProvider.uri(apk), "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        if (!go(i)) throw new IllegalStateException("这台车机没有开放系统安装界面，只能用 ADB 安装");
-        return "已在车机屏幕上打开安装界面，请到车上点确认";
-    }
+    /** 更新和安装都由鸣野管，座舱不碰 */
+    @Override public String install(File apk) { throw new IllegalStateException("装不了。用车机自带的文件管理打开它"); }
 
     @Override public void askText(String title, String initial, final TextBack back) {
         Activity a = activity;
@@ -457,7 +405,6 @@ final class AndroidPlatform implements Platform {
     @Override public List<String> bus() { return EMULATOR ? Arrays.asList("10.0.2.2:18401") : null; }
     @Override public String model() { return Build.MODEL; }
     @Override public String build() { return Build.DISPLAY; }
-    @Override public Fetch net() { return Self.net(); }
     @Override public Keys keys() { return new CarKeys(app.getPackageName()); }
     @Override public int adbPort() { return 5555; }
     @Override public void collect(Capture.Shelf s) { new Collect(app, this).all(s); }
@@ -469,11 +416,11 @@ final class AndroidPlatform implements Platform {
 
     /** 直接结束进程：系统会立刻收走全部窗口，原车画面就回来了 */
     @Override public void panic(String why) {
-        Self.stuck(app, why);
+        App.host().stuck(why);
         Process.killProcess(Process.myPid());
     }
 
-    @Override public String version() { return Self.name(); }
+    @Override public String version() { return App.host().version(); }
     @Override public long wall() { return System.currentTimeMillis(); }
     @Override public long up() { return SystemClock.elapsedRealtime(); }
     @Override public String bootId() { return boot; }

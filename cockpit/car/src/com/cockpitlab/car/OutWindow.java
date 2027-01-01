@@ -3,7 +3,6 @@ package com.cockpitlab.car;
 import android.app.Presentation;
 import android.content.Context;
 import android.graphics.Picture;
-import android.graphics.PixelFormat;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -65,22 +64,17 @@ final class OutWindow implements Shown, SurfaceHolder.Callback2 {
         this.out = out;
         this.c = c;
         display = d.getDisplayId();
-        pres = new Presentation(ctx, d, R.style.OutTheme);
+        pres = Glass.on(ctx, d);
         Window win = pres.getWindow();
-        win.requestFeature(Window.FEATURE_NO_TITLE);
         win.takeSurface(this);
-        win.setFormat(PixelFormat.TRANSLUCENT);
-        win.setBackgroundDrawable(null);
-        win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         win.addFlags(FLAGS);
         if (overlay) win.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
         win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
         win.setTitle("座舱工坊 " + out);
-        pres.setCancelable(false);
         // 屏幕参数一变，系统会自己把窗口收掉，要告诉核心，免得界面还显示“正在投”
         pres.setOnDismissListener(x -> { if (!closed) gone.gone(); });
         feeder = new Feeder(out);
-        try { pres.show(); }
+        try { Glass.show(pres); }
         catch (RuntimeException e) { closed = true; feeder.quit(); throw e; }
         feeder.start();
         ui.post(tick);
@@ -90,17 +84,12 @@ final class OutWindow implements Shown, SurfaceHolder.Callback2 {
      * 专用于“恢复原厂屏幕”：临时打开一个只刷全透明（RGBA=0）的窗口，把该副屏多级缓冲里的残影彻底冲刷掉后立刻销毁。
      */
     static void clearOnce(Context ctx, Display d, String out, boolean overlay) {
-        final Presentation p = new Presentation(ctx, d, R.style.OutTheme);
+        final Presentation p = Glass.on(ctx, d);
         Window win = p.getWindow();
-        win.requestFeature(Window.FEATURE_NO_TITLE);
-        win.setFormat(PixelFormat.TRANSLUCENT);
-        win.setBackgroundDrawable(null);
-        win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         win.addFlags(FLAGS);
         if (overlay) win.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
         win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
         win.setTitle("座舱工坊 清屏 " + out);
-        p.setCancelable(false);
         final Handler h = new Handler(Looper.getMainLooper());
         final Feeder f = new Feeder(out + "-clear");
         final boolean[] done = {false};
@@ -134,7 +123,7 @@ final class OutWindow implements Shown, SurfaceHolder.Callback2 {
             @Override public void surfaceRedrawNeededAsync(SurfaceHolder sh, Runnable r) { r.run(); }
             @Override public void surfaceRedrawNeeded(SurfaceHolder sh) { }
         });
-        try { p.show(); }
+        try { Glass.show(p); }
         catch (RuntimeException e) { f.quit(); throw e; }
         f.start();
         h.postDelayed(dismiss, 900);

@@ -34,7 +34,6 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
 
     private final App app;
     private final Cockpit c;
-    private final MapCast cast;
     private final CarEyes eyes;
     private final Display display;
     private final String out;
@@ -55,10 +54,9 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
     private long told, logAt;
     private int logs;
 
-    WebOut(App app, Cockpit c, MapCast cast, CarEyes eyes, Display d, String out, boolean overlay, boolean soft, Gone gone) {
+    WebOut(App app, Cockpit c, CarEyes eyes, Display d, String out, boolean overlay, boolean soft, Gone gone) {
         this.app = app;
         this.c = c;
-        this.cast = cast;
         this.eyes = eyes;
         this.out = out;
         this.overlay = overlay;
@@ -74,7 +72,6 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
 
     /** 画面进程给的画布都不能再用了 */
     private void cut() {
-        cast.surface(out, null, 0, 0);
         eyes.leave(slots());
     }
 
@@ -231,13 +228,6 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
                 try { c.stat(out, Json.parseObj(stat)); } catch (Json.ParseError e) { if (!odd) note("画面报的情况看不懂：" + stat); odd = true; }
                 return true;
             case Wire.LOG: note(d.readString()); return true;
-            case Wire.SURFACE: {
-                final boolean on = d.readInt() != 0;
-                final Surface s = on ? Surface.CREATOR.createFromParcel(d) : null;
-                final int w = on ? d.readInt() : 0, h = on ? d.readInt() : 0;
-                ui.post(() -> { if (closed) { if (s != null) s.release(); } else cast.surface(out, s, w, h); });
-                return true;
-            }
             case Wire.CAM: {
                 final String slot = d.readString();
                 if (d.readInt() == 0) { ui.post(() -> eyes.lose(slots() + slot)); return true; }
