@@ -1,5 +1,4 @@
-/* 拼面板。手势和说法跟鸣野首页排卡片一样（car/assets/ui/home.js）。
-   整页缩小一点，上面空出一条放按钮；每改一下都已经是能用的样子。 */
+/* 拼面板。手势和说法跟鸣野首页排卡片一样（car/assets/ui/home.js）。每改一下都已经是能用的样子 */
 'use strict';
 const Edit = (function () {
   const me = {}, $ = s => document.querySelector(s), body = document.body, on = () => body.classList.contains('ed'); let drag = null, knob = null, wait = 0, aim = 0, was = null, gap = [0, 0];
@@ -15,7 +14,7 @@ const Edit = (function () {
   /* 哪几条边能拖：一条边界只画一根，归左边、上面那一块。贴着屏幕边的不用 */
   function bars(m) { const l = items(), o = l[mods().indexOf(m)], L = !l.some(q => q.x + q.w === o.x && q.y < o.y + o.h && o.y < q.y + q.h), T = !l.some(q => q.y + q.h === o.y && q.x < o.x + o.w && o.x < q.x + q.w); for (const b of [].slice.call(m.v.querySelectorAll('.knob'))) b.remove(); for (const s of [o.x + o.w < Grid.COLS ? 'r' : o.x > 0 && L ? 'l' : '', o.y + o.h < Grid.ROWS ? 'b' : o.y > 0 && T ? 't' : '']) if (s) { const k = document.createElement('div'); k.className = 'knob ' + s; k.dataset.side = s; k.innerHTML = '<i></i>'; m.v.appendChild(k); } }
   me.begin = function (t) {
-    if (on()) return; Panel.eyes.off(); body.classList.add('ed'); page().e.classList.add('edit'); was = JSON.stringify(items()); mods().forEach(veil); const m = t && mod(t); if (m) lift(m); else Panel.G.mode = 'dead'; title();
+    if (on()) return; Panel.hand(page().s.id); Panel.eyes.off(); body.classList.add('ed'); page().e.classList.add('edit'); was = JSON.stringify(items()); mods().forEach(veil); const m = t && mod(t); if (m) lift(m); else Panel.G.mode = 'dead'; title();
   };
   me.end = function () {
     if (!on()) return; cancel(); body.classList.remove('ed'); page().e.classList.remove('edit'); mods().forEach(m => { if (m.v) m.v.remove(); m.v = null; }); if (JSON.stringify(items()) !== was) Panel.save(); Panel.draw(); Panel.eyes.on();
@@ -87,7 +86,7 @@ const Edit = (function () {
       to(id) { Panel.close(); Panel.show(id, 0, true); }, style(k) { c.style = k; Panel.again(); Panel.save(); me.home(); }, tone(k) { c.tone = k; Panel.again(); Panel.save(); me.home(); }, auto() { c.auto = !c.auto; Panel.save(); me.home(); }, edit() { Panel.close(); me.begin(); },
       /* 自带的删掉了，从这里加回来 */
       new() {
-        const gone = Grid.built().filter(b => !c.scenes.some(s => s.id === b.id)), make = s => { if (c.scenes.some(x => x.when === s.when)) s.when = ''; c.scenes.push(s); c.at = s.id; Panel.close(); Panel.again(); Panel.save(); if (!s.items.length) { me.begin(); me.add(); } }, fresh = () => { const id = fresh_id(); make(Grid.blank(id, '我的' + id.slice(2))); };
+        const gone = Grid.built().filter(b => !c.scenes.some(s => s.id === b.id)), make = s => { if (c.scenes.some(x => x.when === s.when)) s.when = ''; c.scenes.push(s); Panel.hand(s.id); Panel.close(); Panel.again(); if (!s.items.length) { me.begin(); me.add(); } }, fresh = () => { const id = fresh_id(); make(Grid.blank(id, '我的' + id.slice(2))); };
         if (!gone.length) return fresh(); Panel.sheet('新建', `<div class=scs>${blank('空白的')}${gone.map(pic).join('')}</div>`, {new: fresh, to(id) { make(gone.filter(b => b.id === id)[0]); }}, 'home');
       }
     }, 'home');

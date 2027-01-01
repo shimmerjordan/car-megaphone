@@ -36,7 +36,7 @@ const Panel = (function () {
 
   /* 换到哪一页。slide 是从哪边滑进来，空的是淡入 */
   me.show = function (id, slide, mine) {
-    if (!cfg.scenes.some(s => s.id === id)) return; if (mine) { cfg.at = id; if (state.now === 'road' || !state.now) cfg.last = id; me.save(); } if (cur && cur.id === id && !slide) return;
+    if (!cfg.scenes.some(s => s.id === id)) return; if (mine) me.hand(id); if (cur && cur.id === id && !slide) return;
     const old = cur, p = need(id); Eyes.off(); cur = p; cfg.at = id; draw(p, true); p.e.style.display = ''; foot();
     if (!old || old === p) { settle(); return; } busy = 1; const way = slide || 0; move(p, way * W, 0); if (!way) p.e.style.opacity = 0; p.e.offsetWidth;
     go(old, -way * W, way ? 1 : 0); go(p, 0, 1); clearTimeout(me.land); me.land = setTimeout(settle, 300);
@@ -68,6 +68,8 @@ const Panel = (function () {
   const wake = () => { if (!timer && !held && !document.hidden) { slowAt = -1e9; tick(); } };
   const back = () => { wake(); if (cur) { Eyes.on(); near(); } };
   const moving = me.moving = () => D.live && (D.real > 3 || D.gear != null && !D.park);
+  /* 人挑了这一页。开着车挑的，下次开车还回到这里 */
+  me.hand = id => { const k = cfg.state = Auto.hand(state); cfg.at = id; if (!k || k === 'road') cfg.last = id; me.save(); };
   function auto(t) {
     if (busy || sheetOn() || G.id != null || ed()) return; const k = Auto.step(state, Auto.read(D), t); if (!k) return; cfg.state = k; const id = cfg.auto ? Auto.pick(cfg, k) : ''; if (id && id !== cur.id) me.show(id); me.save();
   }
@@ -105,7 +107,7 @@ const Panel = (function () {
   function up(e) {
     if (e.pointerId !== G.id) return; clearTimeout(long); G.id = null; const mode = G.mode; G.mode = ''; if (G.ate > performance.now()) G.ate = performance.now() + 80;
     if (mode === 'hold') { const p = G.press; G.press = null; p.i.hold(false); return; } if (Edit.up(e)) return; if (mode !== 'swipe') return; G.ate = performance.now() + 80;
-    const d = (e.clientX - G.x) / rem, v = d / Math.max(30, performance.now() - G.t) * 1000, yes = side && e.type === 'pointerup' && (Math.abs(d) > W * .22 || Math.abs(v) > 6 && Math.abs(d) > .5), s = d < 0 ? 1 : -1; if (yes) { const old = cur; cur = side; cfg.at = cur.id; if (state.now === 'road' || !state.now) cfg.last = cur.id; me.save(); foot(); go(old, -s * W, 1); go(cur, 0, 1); } else { go(cur, 0, 1); if (side) go(side, s * W, 1); } side = null; clearTimeout(me.land); me.land = setTimeout(settle, 290);
+    const d = (e.clientX - G.x) / rem, v = d / Math.max(30, performance.now() - G.t) * 1000, yes = side && e.type === 'pointerup' && (Math.abs(d) > W * .22 || Math.abs(v) > 6 && Math.abs(d) > .5), s = d < 0 ? 1 : -1; if (yes) { const old = cur; cur = side; me.hand(cur.id); foot(); go(old, -s * W, 1); go(cur, 0, 1); } else { go(cur, 0, 1); if (side) go(side, s * W, 1); } side = null; clearTimeout(me.land); me.land = setTimeout(settle, 290);
   }
   addEventListener('pointerup', up); addEventListener('pointercancel', up); document.addEventListener('contextmenu', e => e.preventDefault());
   /* 松手时人不在这一页了，也要当作松手 */
