@@ -25,9 +25,13 @@ import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -139,6 +143,7 @@ final class PhoneLink {
         Session s = main;
         // 只关连接手机会当成临时掉线，常开麦还在录。
         if (s != null) s.bye("车机关闭了手机连接");
+        cut("");
         PhoneEyes.drop("", "车机关闭了手机连接");
         Sing.get(app).stop("车机断开了连接");
     }
@@ -184,9 +189,10 @@ final class PhoneLink {
         }
     }
 
-    /** 话筒单独连，访客甚至没有主连接；看摄像头的也是单独一条。只关这台手机的，别的还能唱。 */
+    /** 话筒单独连，访客甚至没有主连接；传文件、看摄像头的也是单独一条。只关这台手机的，别的还能唱。 */
     private void disconnect(String id, String why) {
         Sing.get(app).op("drop", 0, id);
+        cut(id);
         PhoneEyes.drop(id, why);
         Session s = main;
         if (s != null && s.id.equals(id)) s.bye(why);
@@ -333,7 +339,7 @@ final class PhoneLink {
         if (p.fresh) { remember(p); TalkHost.get(app).notice("「" + p.name + "」已连接"); }
         w.timeout(QUIET_MS);
         JSONObject first = new JSONObject(w.read().text());
-        if ("file".equals(first.optString("open"))) { PhoneFiles.serve(app, w); return; }
+        if ("file".equals(first.optString("open"))) { files(w, p.id); return; }
         if ("mic".equals(first.optString("open"))) { Sing.get(app).serve(w, p); return; }
         if ("eye".equals(first.optString("open"))) {
             // 摄像头只给正连着的那台手机看
@@ -357,6 +363,34 @@ final class PhoneLink {
         finally {
             if (main == s) main = null;
             s.over();
+        }
+    }
+
+    /** 正开着的传文件的连接，各是哪台手机的 */
+    private final Map<Wire, String> files = new HashMap<Wire, String>();
+
+    private void files(Wire w, final String id) throws Exception {
+        synchronized (files) { files.put(w, id); }
+        try {
+            /* 记上以后再看一眼：刚好在这之前被移除、整个关掉的，没有人会来断这一条 */
+            if (known.token(id) != null && wanted(app)) PhoneFiles.serve(app, w, new PhoneDisk.Whose() { @Override public boolean here() { return linked(id); } });
+        } finally { synchronized (files) { files.remove(w); } }
+    }
+
+    /** 断开这台手机传文件的连接，传到一半的不留。id 空的是全部 */
+    private void cut(String id) {
+        List<Wire> l = new ArrayList<Wire>();
+        synchronized (files) { for (Map.Entry<Wire, String> e : files.entrySet()) if (id.isEmpty() || id.equals(e.getValue())) l.add(e.getKey()); }
+        for (Wire w : l) w.close();
+    }
+
+    /** 正连着的是不是这台手机。它可能刚掉线，正在重连，等它一会儿 */
+    private boolean linked(String id) {
+        for (int i = 0; ; i++) {
+            Session s = main;
+            if (s != null) return s.id.equals(id);
+            if (i == 15) return false;
+            try { Thread.sleep(200); } catch (InterruptedException e) { return false; }
         }
     }
 

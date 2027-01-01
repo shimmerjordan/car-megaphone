@@ -17,8 +17,12 @@ import java.io.InputStream;
 final class PhoneDisk {
     private PhoneDisk() { }
 
-    /** 核对过的那个文件：path、name、size，要存的还有 part。size 负的是来取。不行就抛出座舱说的原因 */
-    static JSONObject find(PhoneDeck.Deck deck, JSONObject o, long size) throws IOException {
+    /** 来要的这台手机，是不是正连着车机的那一台 */
+    interface Whose { boolean here(); }
+
+    /** 核对过的那个文件：path、name、size，要存的还有 part。size 负的是来取。不行就抛出座舱说的原因。整个存储都能碰，所以只给正连着的那台手机 */
+    static JSONObject find(PhoneDeck.Deck deck, Whose phone, JSONObject o, long size) throws IOException {
+        if (!phone.here()) throw new IOException("手机没有连着车机，连上再传");
         JSONObject r;
         try { r = new JSONObject(deck.file(o.optString("root"), o.optString("path"), size)); } catch (JSONException e) { throw new IOException("座舱的回答看不懂，再试一次"); }
         if (!r.isNull("error")) throw new IOException(r.optString("error"));

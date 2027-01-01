@@ -66,15 +66,17 @@ public class DiskCheck {
         final Seat s = new Seat();
         final File dir = Files.createTempDirectory("disk").toFile();
         final JSONObject ask = new JSONObject().put("root", "disk").put("path", "a.txt");
+        final PhoneDisk.Whose mine = new PhoneDisk.Whose() { @Override public boolean here() { return true; } }, other = new PhoneDisk.Whose() { @Override public boolean here() { return false; } };
+        for (final long size : new long[]{-1, 5}) check("手机没有连着车机，连上再传".equals(bad(new Job() { public Object run() throws Exception { return PhoneDisk.find(s, other, ask, size); } })) && s.asked.get() == 0, "配对过、但没连着的手机，" + (size < 0 ? "取" : "存") + "不了车机里的文件，问都不去问座舱");
         s.at = "{\"error\":\"U 盘已经拔掉了\"}";
-        check("U 盘已经拔掉了".equals(bad(new Job() { public Object run() throws Exception { return PhoneDisk.find(s, ask, -1); } })), "座舱说不行，手机听到的是同一句");
-        for (String x : new String[]{"", "{}", "{\"path\":\"\"}", "{\"path\":\"/x\"}", "{\"path\":null,\"part\":null}", "{\"path\":\"/x\",\"part\":null}", "{\"error\":null}"}) { s.at = x; check(bad(new Job() { public Object run() throws Exception { return PhoneDisk.find(s, ask, 5); } }).contains("看不懂"), "没说清存到哪，就不存：" + x); }
+        check("U 盘已经拔掉了".equals(bad(new Job() { public Object run() throws Exception { return PhoneDisk.find(s, mine, ask, -1); } })), "座舱说不行，手机听到的是同一句");
+        for (String x : new String[]{"", "{}", "{\"path\":\"\"}", "{\"path\":\"/x\"}", "{\"path\":null,\"part\":null}", "{\"path\":\"/x\",\"part\":null}", "{\"error\":null}"}) { s.at = x; check(bad(new Job() { public Object run() throws Exception { return PhoneDisk.find(s, mine, ask, 5); } }).contains("看不懂"), "没说清存到哪，就不存：" + x); }
 
         final byte[] data = new byte[200000];
         new java.util.Random(1).nextBytes(data);
         final File f = new File(dir, "a.txt"), part = new File(dir, "a.txt.part");
         s.at = new JSONObject().put("path", f.getPath()).put("part", part.getPath()).put("name", "a.txt").toString();
-        final JSONObject at = PhoneDisk.find(s, ask, data.length);
+        final JSONObject at = PhoneDisk.find(s, mine, ask, data.length);
         check("a.txt".equals(PhoneDisk.take(at, new ByteArrayInputStream(data), data.length)) && Arrays.equals(Files.readAllBytes(f.toPath()), data) && !part.exists(), "存好了，一个字节不差");
         InputStream in = PhoneDisk.open(new JSONObject().put("path", f.getPath()));
         byte[] back = new byte[data.length];

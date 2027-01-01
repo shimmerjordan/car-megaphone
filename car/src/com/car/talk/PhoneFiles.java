@@ -31,7 +31,7 @@ import java.util.Comparator;
  * Download 里只看得到这一层的文件，路径走不到别处去。
  *
  * 仪表盘打开以后还有两样：
- *   put、get disk  整个车机存储和 U 盘里的文件，头里用 root、path 说是哪个。见 {@link PhoneDisk}
+ *   put、get disk  整个车机存储和 U 盘里的文件，头里用 root、path 说是哪个。只给正连着车机的那台手机。见 {@link PhoneDisk}
  *   get thumb      座舱主题、模板的缩略图，在安装包里，座舱没起来也能给
  */
 final class PhoneFiles {
@@ -41,7 +41,7 @@ final class PhoneFiles {
 
     private PhoneFiles() { }
 
-    static void serve(Context c, Wire w) throws Exception {
+    static void serve(Context c, Wire w, PhoneDisk.Whose phone) throws Exception {
         w.timeout(60000);
         while (true) {
             Wire.Msg m;
@@ -54,11 +54,11 @@ final class PhoneFiles {
                 if ("put".equals(op)) {
                     long size = o.optLong("size");
                     check(kind, size);
-                    if ("disk".equals(kind)) o = PhoneDisk.find(CockpitLink.get(c).hand, o, size);
+                    if ("disk".equals(kind)) o = PhoneDisk.find(CockpitLink.get(c).hand, phone, o, size);
                     say(w, TalkHost.ok());
                     body = new In(w, size);
                     r = put(c, kind, name, body, size, o);
-                } else if ("get".equals(op)) { get(c, w, kind, name, o); continue; }
+                } else if ("get".equals(op)) { get(c, w, kind, name, o, phone); continue; }
                 else if ("list".equals(op)) r = list(c, kind);
                 else if ("del".equals(op)) { del(c, kind, name); r = TalkHost.ok(); }
                 else r = TalkHost.errObj("车机端太旧，不会这个");
@@ -193,7 +193,7 @@ final class PhoneFiles {
         if ("song".equals(kind)) MusicEngine.get(c).lib.scanAsync();
     }
 
-    private static void get(Context c, Wire w, String kind, String name, JSONObject o) throws Exception {
+    private static void get(Context c, Wire w, String kind, String name, JSONObject o, PhoneDisk.Whose phone) throws Exception {
         String id = o.optString("id");
         InputStream in;
         long size;
@@ -219,7 +219,7 @@ final class PhoneFiles {
                 size = made.length();
                 name = "logs.zip";
             } else if ("disk".equals(kind)) {
-                JSONObject at = PhoneDisk.find(CockpitLink.get(c).hand, o, -1);
+                JSONObject at = PhoneDisk.find(CockpitLink.get(c).hand, phone, o, -1);
                 in = PhoneDisk.open(at);
                 size = at.getLong("size");
                 name = at.getString("name");
