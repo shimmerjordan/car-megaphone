@@ -180,11 +180,11 @@ test('淡边的图片和三维车：两张遮罩取都有的地方，最底下�
 test('屏灭了什么都不做：不取数、不画，视频和摄像头收掉；亮了接着来', () => {
   const p = fresh(), asked = [], cams = [], layout = {bg: 'scene', skin: 'clean', items: [{k: 'cam', x: 200, y: 200, w: 400, h: 300, p: {seat: 'left'}}, {k: 'speed', x: 900, y: 200, w: 300, h: 200}]}; let todo = [], no = 0, pulls = 0;
   const later = (f, ms) => { todo.push([clock + ms, f, ++no]); return no; }, live = ms => { for (const end = clock + ms; clock < end;) { clock++; const l = todo.filter(q => q[0] <= clock); todo = todo.filter(q => q[0] > clock); l.forEach(q => q[1]()); } }, last = l => l[l.length - 1];
-  Object.assign(p, {URLSearchParams, setTimeout: later, clearTimeout(n) { todo = todo.filter(q => q[2] !== n); }, setInterval() {}, requestAnimationFrame: f => later(f, 18), location: {search: '?s=cluster'}}); p.document.getElementById = element;
+  Object.assign(p, {URLSearchParams, setTimeout: later, clearTimeout(n) { todo = todo.filter(q => q[2] !== n); }, setInterval() {}, requestAnimationFrame: f => later(f, 18), location: {search: '?s=cluster'}}); const box = element(); p.document.getElementById = () => box;
   p.Bridge = {pull() { pulls++; return JSON.stringify({run: 'a', now: clock, seq: pulls, link: clock, set: setting({theme: 'suit', motion: true, cluster: 'own', clusterLayout: layout}), v: {speed: [40 + pulls % 9, clock], gear: ['D3', clock]}}); }, video(t) { asked.push(t ? JSON.parse(t) : null); }, cam(t) { cams.push(t ? JSON.parse(t) : null); }, log() {}};
   vm.runInContext(readFileSync(path.join(WEB, 'js/out.js'), 'utf8'), p); live(3000); assert.ok(pulls > 20, '一共才取 ' + pulls); assert.equal(last(asked).name, '@suit'); assert.equal(last(cams).length, 1);
-  p.rest(true); const n = pulls; said = []; assert.equal(last(asked), null); assert.equal(last(cams), null); live(5000); assert.equal(pulls, n, '灭着还在取数'); assert.equal(said.length, 0, '灭着还在画'); assert.equal(last(cams), null);
-  p.rest(true); p.rest(false); live(1000); assert.ok(pulls > n + 8); assert.ok(said.length > 0); assert.equal(last(asked).name, '@suit'); assert.equal(last(cams).length, 1);
+  p.rest(true); const n = pulls; said = []; assert.equal(last(asked), null); assert.equal(last(cams), null); live(5000); assert.equal(pulls, n, '灭着还在取数'); assert.equal(said.length, 0, '灭着还在画'); assert.equal(last(cams), null); assert.equal(box.style.visibility, 'hidden', '旧车速还留在屏上');
+  p.rest(true); p.rest(false); assert.equal(box.style.visibility, 'hidden', '还没画新的就显出来了'); live(1000); assert.equal(box.style.visibility, ''); assert.ok(pulls > n + 8); assert.ok(said.length > 0); assert.equal(last(asked).name, '@suit'); assert.equal(last(cams).length, 1);
 });
 
 test('换了主题，上一个的图不留；充电画面只是临时的，换回来不用重读', () => player(v => {
