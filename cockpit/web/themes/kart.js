@@ -65,7 +65,7 @@
   /* 成绩牌：开着时是用时和里程，越野时是坡度，停着时是这次用了多少电 */
   const board = D => D.temps.map(q => [q.name, q.t, P2.heat(q, '#fff')]).concat(D.pw.id === 'use' && D.us.on ? (D.us.kind === 'charge' ? [['充进', D.us.sum + ' kWh', '#8ff0c8'], ['充了', D.us.time.replace(/ /g, ''), C.gold]] : [['用了', D.us.sum + ' kWh', C.gold], ['测了', D.us.time.replace(/ /g, ''), '#fff'], ['还能用', D.us.left.replace(/ /g, '') || '--', '#8ff0c8']]) : D.off && D.pitch != null ? [['坡度', Math.round(D.pitchF) + '°', C.gold], ['侧倾', Math.round(D.rollF) + '°', '#8ff0c8'], ['本次', P2.n(D.trip, 1) + ' km', '#fff']] : [['用时', P2.time(D.tripT).replace(/ /g, ''), C.gold]].concat(lap.best == null ? [] : [['百公里', lap.best.toFixed(1) + ' 秒', '#8ff0c8']], [['本次', P2.n(D.trip, 1) + ' km', '#fff']]), [['总里程', P2.n(D.odo) + ' km', '#fff']]);
   const th = {
-    name: '卡丁', tip: '道具格、氮气条和圈速', color: '#ff5d8f', window: {x: 612, y: 124, w: 680, h: 440}, wall: {pic: 'wall.webp', over: 0}, need: ['tilt', 'gps'],
+    name: '卡丁', tip: '道具格、氮气条和圈速', color: '#ff5d8f', window: {x: 612, y: 124, w: 680, h: 440}, loop: 1, wall: {pic: 'wall.webp', over: 0}, need: ['tilt', 'gps'],
     car: {box: BOX, look: {style: 'toon', outline: 2.6, outlineColor: INK, sky: '#ffffff', hor: '#fff2ea', gnd: '#c9d3ea', key: '#fffaf0', keyDir: [-.46, .77, .44], shadow: .6}, cam: {yaw: .42, pitch: .125, dist: 10, fov: 2 * Math.atan(BOX[3] / 2 / 1100), hor: (246 - BOX[1]) / BOX[3]}},
     key: (D, S) => P2.key(D) + '|' + [D.title, D.artist, D.pw.id === 'use' ? board(D).join() : '', D.off ? Math.round(D.pitchF) + ',' + Math.round(D.rollF) : '', P2.time(D.tripT), lap.best].join('|'),
     /* 顶上一道深色的棚檐：原厂的挡位和灯都是浅色的，压在白云上看不清 */

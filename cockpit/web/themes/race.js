@@ -14,7 +14,7 @@
   const row = i => { const y = 452 + i * 39; return {box: [950, y - 18, 294, i === 1 ? 32 : 36], key: D => (rows(D)[i] || []).join(), draw(g, D) { const q = rows(D)[i], c = q[3] ? GR : q[4] ? RD : TX; P2.t(g, q[0], 956, y, 20, q[3] ? GR : LT, {a: 'l'}); P2.rich(g, (q[1] + ' ' + q[2]).trim(), 1240, y - 1, 34, c, {a: 'r', num: T, zh: T, small: 21, dm: q[3] ? GR : LT}); }}; };
   const heat = t => t == null ? DM : t < 15 ? BL : t < 60 ? GR : t < 75 ? YE : RD;
   Theme('race', {
-    name: '赛道', tip: '一排功率灯、大挡位，带胎温、G 值和零百计时', color: '#ff3a2c', frame: 'frame.webp', scene: {x: 80, y: 140, w: 640, h: 460}, window: {x: 196, y: 168, w: 408, h: 392},
+    name: '赛道', tip: '一排功率灯、大挡位，带胎温、G 值和零百计时', color: '#ff3a2c', frame: 'frame.webp', loop: 1, scene: {x: 80, y: 140, w: 640, h: 460}, window: {x: 196, y: 168, w: 408, h: 392},
     need: ['tilt', 'steer'],
     car: {box: [216, 276, 368, 284], look: {sky: '#22345e', hor: '#b9c8ee', gnd: '#14181f', key: '#eaf1ff', keyDir: [.4, .75, .4], box: 1.3, shadow: .85}, cam: {yaw: .42, pitch: .125, fov: .366, hor: .2546}},
     base(g, D) {

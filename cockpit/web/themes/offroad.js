@@ -9,7 +9,7 @@
   const locks = D => D.off || D.four === '4H' || D.four === '4L';
   const WIN = [[700, 122], [1214, 122], [1312, 214], [1312, 470], [1232, 572], [682, 572], [602, 470], [602, 214]];
   Theme('offroad', {
-    name: '越野', tip: '铸铝表圈、戈壁黄昏，带坡度和桥锁', color: '#ff9a2e', frame: 'frame.webp', scene: {x: 507, y: 60, w: 900, h: 560}, window: {x: 602, y: 122, w: 712, h: 450},
+    name: '越野', tip: '铸铝表圈、戈壁黄昏，带坡度和桥锁', color: '#ff9a2e', frame: 'frame.webp', loop: 1, scene: {x: 507, y: 60, w: 900, h: 560}, window: {x: 602, y: 122, w: 712, h: 450},
     need: ['tilt', 'gps'],
     car: {box: [766, 270, 384, 302], look: {sky: '#7b88a8', hor: '#e9cfae', gnd: '#6b4a34', key: '#ffe0bd', keyDir: [-.75, .45, .35], box: .8}, cam: {yaw: .42, pitch: .15, away: 3.4, fov: .291, hor: .1805}},
     base(g, D) {

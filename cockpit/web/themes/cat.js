@@ -20,7 +20,7 @@
   /* 弧的头上那个白圆钮 */
   const knob = (g, o, b, id, n, k) => { const q = P2.xy(o[0], o[1], 173, b), s = P2.spr(id, k, 60, 60, h => { h.shadowColor = 'rgba(90,53,80,.45)'; h.shadowBlur = 8; h.shadowOffsetY = 3; h.beginPath(); h.arc(30, 28, 19, 0, TAU); h.fillStyle = '#fff'; h.fill(); h.shadowColor = 'transparent'; P2.icon(h, n, 30, 28.5, 25, k); }); g.drawImage(s, q[0] - 30, q[1] - 28); };
   Theme('cat', {
-    name: '萌猫', tip: '软陶表盘，猫脸会看路，动力越大脸越红', color: '#ff9fb6', frame: 'frame.webp', scene: {x: 457, y: 142, w: 1000, h: 470}, window: {x: 598, y: 160, w: 718, h: 400},
+    name: '萌猫', tip: '软陶表盘，猫脸会看路，动力越大脸越红', color: '#ff9fb6', frame: 'frame.webp', loop: 1, scene: {x: 457, y: 142, w: 1000, h: 470}, window: {x: 598, y: 160, w: 718, h: 400},
     need: ['tilt', 'steer', 'gps'],
     car: {box: [741, 274, 432, 286], look: {style: 'toon', outline: 2.4, outlineColor: '#6b3f5c', sky: '#ffffff', hor: '#fff4ee', gnd: '#e4d3df', key: '#fff6e6', keyDir: [-.5, .7, .45], shadow: .55}, cam: {yaw: .42, pitch: .125, fov: .317, hor: .3007}},
     base(g, D) {

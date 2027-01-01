@@ -7,7 +7,7 @@
   const arch = (x, k) => 290 + k * Math.sqrt(1 + Math.pow((x - 960) / 880, 2)), pane = (g, a, b, d) => { g.beginPath(); for (let i = 0; i < 18; i++) { const j = i < 9 ? i : 17 - i, x = a + (b - a) * j / 8; g[i ? 'lineTo' : 'moveTo'](x, i < 9 ? arch(x, -160) + d : arch(x, 280) - d); } g.closePath(); };
   Theme('suit', {
     name: '机甲舱', tip: '全景驾驶舱，带坡度和侧倾', color: '#7fe8d0', window: {x: 640, y: 130, w: 640, h: 440},
-    need: ['tilt', 'gps'], wall: {pic: 'wall.webp', over: 0},
+    need: ['tilt', 'gps'], loop: 1, wall: {pic: 'wall.webp', over: 0},
     key: D => P2.key(D) + '|' + D.title + '|' + D.nav.cur + '|' + JSON.stringify(D.doors) + '|' + P2.flash('suit', D.warn.join(), D.t) + '|' + other(D),
     /* 左右两块屏压暗一点，字才看得清；往下淡掉，不盖住操纵杆 */
     base(g, D, S) {

@@ -23,7 +23,7 @@
     name: '海岸', tip: '日落海滨大道，小地图加星级', color: '#ff8a5c', window: {x: 640, y: 130, w: 640, h: 440},
     need: ['gps'],
     car: {box: [652, 150, 616, 534], look: {sky: '#6a4a9a', hor: '#ffb48a', gnd: '#2a1a30', key: '#ffc79a', keyDir: [-.5, .42, -.62], box: 1.1, exposure: 1.15, shadow: .92}, cam: {yaw: .56, pitch: .11, dist: 13.5, fov: .4, hor: .2622}},
-    wall: {pic: 'wall.webp', over: 0},
+    loop: 1, wall: {pic: 'wall.webp', over: 0},
     /* 字底下压一层很淡的暗，天多亮都看得清 */
     base(g) { const p = (x0, x1, y0, h, a) => { const q = P2.lg(g, x0, 0, x1, 0, ['rgba(16,8,34,0)', [.45, 'rgba(16,8,34,' + a * .72 + ')'], 'rgba(16,8,34,' + a + ')']); g.fillStyle = q; g.fillRect(Math.min(x0, x1), y0, Math.abs(x1 - x0), h); }; p(1180, 1920, 0, 720, .58); p(720, 0, 0, 720, .34); },
     key: D => P2.key(D) + '|' + D.title + '|' + D.artist + '|' + D.nav.cur,

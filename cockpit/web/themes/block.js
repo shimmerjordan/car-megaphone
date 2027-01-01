@@ -94,7 +94,7 @@
   function speed(x, on) { return {box: [x - 160, 392, 320, 128], key: (D, S) => on(S) ? D.kmh + (D.over ? '!' : '') : '', draw(g, D) { const c = digits('blk-spd', D.kmh, 16, D.over ? RED : LIME); g.drawImage(c, x - Math.round((c.width - 16) / 8) * 4, 392); }}; }
 
   const th = {
-    name: '方块', tip: '方块世界，经验条就是动力', color: '#7bd84a', window: {x: 640, y: 120, w: 640, h: 400}, wall: {pic: 'wall.webp', over: 0}, need: ['tilt', 'gps'],
+    name: '方块', tip: '方块世界，经验条就是动力', color: '#7bd84a', window: {x: 640, y: 120, w: 640, h: 400}, loop: 1, wall: {pic: 'wall.webp', over: 0}, need: ['tilt', 'gps'],
     key: D => { notice(D); return P2.key(D) + '|' + [D.title, D.artist, D.heading == null ? '' : Math.round(D.heading / 22.5), D.t - watch.at < 3, watch.at, D.off ? Math.round(D.pitchF) + ',' + Math.round(D.rollF) : '', D.alt && Math.round(D.alt), !!sheet, Math.floor(hour().h * 6)].join('|'); },
     /* 顶上一排深色木板：原厂的挡位和灯是浅色的，压在天空上看不清 */
     base(g) {

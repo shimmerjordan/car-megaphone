@@ -28,10 +28,27 @@
       ]);
     }
   };
-  const skin = S => SKINS[S.set.photoSkin] || SKINS.dial, FX = {none: 0, dust: 1, rain: 2, snow: 3};
+  const skin = S => SKINS[S.set.photoSkin] || SKINS.dial, OVER = .03;
+  /* 自己的照片没法在电脑上先做成循环片：照片和两层小点各画一次，之后只挪位置，一笔都不用重画。
+     每样两层，近的大、快：[960×720 里几个, 多大, 多浓, 一秒横着走几点, 竖着走几点] */
+  const SKY = {none: [], dust: [[22, 2.6, .5, 7, -12], [10, 4.4, .36, 13, -23]], snow: [[60, 2.6, .8, 12, 62], [24, 4.6, .7, 24, 110]], rain: [[80, 34, .42, -74, 900], [36, 52, .5, -115, 1380]]};
+  function drift(host, S) {
+    const cv = (w, h, x, y, k) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.style.cssText = 'position:absolute;left:' + x + 'px;top:' + y + 'px;width:' + w * k + 'px;height:' + h * k + 'px;will-change:transform'; host.appendChild(c); return c; };
+    /* 照片比屏大一圈，移到头也不露边 */
+    const k = 1 / (1 - 2 * OVER), w = Math.round(960 * k) * 2, h = Math.round(360 * k) * 2, mx = (w - 1920) / 2, my = (h - 720) / 2, back = cv(w, h, -mx, -my, 1), fx = SKY[S.set.photoFx] || SKY.dust; let t = 0;
+    const layers = fx.map(([n, size, a, vx, vy], i) => {
+      /* 一块 960×720 的图样，横竖都接得上，铺满再多出一块；按一半大小画，省内存 */
+      const p = document.createElement('canvas'), g = p.getContext('2d'); p.width = 480; p.height = 360; let r = 7 + i * 31; const rnd = () => { r = (r * 16807) % 2147483647; return r / 2147483647; }; rnd();
+      for (let j = 0; j < n; j++) { const x = rnd() * 480, y = rnd() * 360, s = size * (.6 + .8 * rnd()) / 2, b = a * (.5 + .5 * rnd()); for (const dx of [-480, 0, 480]) for (const dy of [-360, 0, 360]) { if (vy > 500) { const l = Math.hypot(vx, vy), ux = vx / l * s, uy = vy / l * s, q = g.createLinearGradient(x + dx, y + dy, x + dx + ux, y + dy + uy); q.addColorStop(0, 'rgba(205,225,245,0)'); q.addColorStop(1, 'rgba(205,225,245,' + b + ')'); g.strokeStyle = q; g.lineWidth = .8; g.beginPath(); g.moveTo(x + dx, y + dy); g.lineTo(x + dx + ux, y + dy + uy); g.stroke(); } else { const q = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, s), c = S.set.photoFx === 'snow' ? '255,255,255,' : '255,226,170,'; q.addColorStop(0, 'rgba(' + c + b + ')'); q.addColorStop(.35, 'rgba(' + c + b * .7 + ')'); q.addColorStop(1, 'rgba(' + c + '0)'); g.fillStyle = q; g.fillRect(x + dx - s, y + dy - s, s * 2, s * 2); } } }
+      const c = cv(1440, 720, 0, 0, 2), o = c.getContext('2d'); for (let x = 0; x < 1440; x += 480) for (let y = 0; y < 720; y += 360) o.drawImage(p, x, y); return {c, vx, vy};
+    });
+    const go = dt => { t += dt; back.style.transform = 'translate3d(' + (mx * (.62 * Math.sin(t * .21) + .38 * Math.sin(t * .083))).toFixed(2) + 'px,' + (my * .8 * Math.sin(t * .17)).toFixed(2) + 'px,0)'; for (const l of layers) l.c.style.transform = 'translate3d(' + (((l.vx * t) % 960 + 960) % 960 - 960).toFixed(1) + 'px,' + (((l.vy * t) % 720 + 720) % 720 - 720).toFixed(1) + 'px,0)'; };
+    go.back = i => { const q = Math.max(w / i.width, h / i.height); back.getContext('2d').drawImage(i, (w - i.width * q) / 2, (h - i.height * q) / 2, i.width * q, i.height * q); }; go(0); return go;
+  }
   Theme('photo', {
     name: '自选背景', tip: '用自己的图片、短视频做背景，在中控屏上选', color: '#7cd4ff', photo: 1, window: (D, S) => skin(S).window,
-    wall: (D, S) => ({at: S.set.photo ? '' : 'web/art/photo/', pic: S.set.photo ? 'photo?v=' + S.set.photo : 'scene.webp', fx: Wall.PLAIN, pan: .034, over: .03, focus: 0, set: () => [S.set.photoFx in FX ? FX[S.set.photoFx] : 1, 0, 0, 0]}),
+    /* 背景动起来时：自带的那张放循环片，自己的照片慢慢移，上面飘小点、下雨或者下雪 */
+    wall: (D, S) => ({at: S.set.photo ? '' : 'web/art/photo/', pic: S.set.photo ? 'photo?v=' + S.set.photo : 'scene.webp', over: OVER}), loop: (D, S) => !S.set.photo, drift: 1, flow: (host, D, S) => S.set.photo ? drift(host, S) : null,
     base(g, D, S) { const k = skin(S); k.base(g, D, S, k.pal); }, slow(g, D, S) { const k = skin(S); k.slow(g, D, S, k.pal); }, fast: (D, S) => { const k = skin(S); return k.fast(k.pal); }
   });
 })();

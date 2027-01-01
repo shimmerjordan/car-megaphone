@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""把一张画做成会动的背景要用的三张图（怎么用见 docs/接口和主题格式.md 的“会动的背景”）。
+"""把一张画做成会动的背景要用的三张图。做完再跑 loop.py，把它画成循环的小视频。
 
-  python tools/art/wall.py titan tools/art/src/titan.webp [看遮罩.png]        结果写到 web/art/titan/
+  python tools/art/wall.py titan tools/art/src/titan.webp [看遮罩.png]        画写到 web/art/titan/wall.webp，两张小图写到 tools/art/loop/，不进安装包
 
-wall.webp 是画；map.webp 上半张是远近、会飘的、第一组灯，下半张是湿地面、第二组灯、挡在雨前面的；glow.webp 是三组光晕。
+wall.webp 是画；titan-map.webp 上半张是远近、会飘的、第一组灯，下半张是湿地面、第二组灯、挡在雨前面的；titan-glow.webp 是三组光晕。
 远近和抠人要用两个公开的小模型：Depth-Anything-V2-Small、SAM，都是 Apache-2.0。要先 pip install torch transformers opencv-python，
 模型放在环境变量 WALL_MODELS 指的文件夹里（depth/ 和 sam/），没设就从 Hugging Face 下载。画是怎么画出来的，记在 wall.json。
 """
@@ -92,18 +92,19 @@ def ease(d, wide=23, soft=12):
 
 
 def save(name, p, depth, lamp=None, sway=None, wet=None, neon=None, front=None, halo=()):
-    out = ROOT / 'web/art' / name
+    out, loop = ROOT / 'web/art' / name, ROOT / 'tools/art/loop'
     out.mkdir(parents=True, exist_ok=True)
+    loop.mkdir(exist_ok=True)
     none = np.zeros((p.h, p.w), np.float32)
     small = lambda a, w, h: np.clip(cv2.resize((none if a is None else a).astype(np.float32), (w, h), interpolation=cv2.INTER_AREA), 0, 1)
     byte = lambda *c: (np.dstack(c) * 255 + .5).astype(np.uint8)             # OpenCV 的次序是蓝、绿、红
     cv2.imwrite(str(out / 'wall.webp'), p.im if p.w == 2048 else cv2.resize(p.im, (2048, 768), interpolation=cv2.INTER_LANCZOS4), [cv2.IMWRITE_WEBP_QUALITY, 88])
     a = [small(q, 1024, 384) for q in (lamp, sway, ease(depth), front, neon, wet)]
-    cv2.imwrite(str(out / 'map.webp'), np.vstack([byte(*a[:3]), byte(*a[3:])]), [cv2.IMWRITE_WEBP_QUALITY, 92])
+    cv2.imwrite(str(loop / f'{name}-map.webp'), np.vstack([byte(*a[:3]), byte(*a[3:])]), [cv2.IMWRITE_WEBP_QUALITY, 92])
     g = [small(q, 512, 192) for q in list(halo) + [None] * (3 - len(halo))]
     g = [np.clip(blur(q, 4) * .55 + blur(q, 13) * .65 + blur(q, 34) * .65, 0, 1) for q in g]
-    cv2.imwrite(str(out / 'glow.webp'), byte(*g[::-1]), [cv2.IMWRITE_WEBP_QUALITY, 86])
-    print(name, {f.name: f'{f.stat().st_size // 1024} KB' for f in sorted(out.glob('*.webp'))})
+    cv2.imwrite(str(loop / f'{name}-glow.webp'), byte(*g[::-1]), [cv2.IMWRITE_WEBP_QUALITY, 86])
+    print(name, {f.name: f'{f.stat().st_size // 1024} KB' for f in [out / 'wall.webp', *sorted(loop.glob(name + '-*.webp'))]})
 
 
 def sheet(p, path, **masks):

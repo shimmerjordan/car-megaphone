@@ -8,7 +8,7 @@
   /* 竖着挂的小牌，水温、变速箱油温各一块 */
   const plaque = (g, q, x) => { const n = q.name.length, y = 226; P2.rr(g, x - 24, y, 48, 50 + n * 20, 5); g.fillStyle = 'rgba(10,22,26,.74)'; g.fill(); g.strokeStyle = P2.heat(q, GD); g.lineWidth = 1.4; g.stroke(); P2.rr(g, x - 20.5, y + 3.5, 41, 43 + n * 20, 3); g.strokeStyle = 'rgba(232,196,106,.35)'; g.lineWidth = 1; g.stroke(); for (let i = 0; i < n; i++) P2.t(g, q.name[i], x, y + 20 + i * 20, 17, P2.heat(q, IV), S7); P2.t(g, q.t, x + 2, y + 30 + n * 20, 21, P2.heat(q, GL), Object.assign({max: 36}, C)); };
   Theme('jade', {
-    name: '国风', tip: '玉盘鎏金、水墨远山，挡位用毛笔字', color: '#3f9c78', frame: 'frame.webp', scene: {x: 457, y: 120, w: 1000, h: 470}, window: {x: 606, y: 138, w: 702, h: 430},
+    name: '国风', tip: '玉盘鎏金、水墨远山，挡位用毛笔字', color: '#3f9c78', frame: 'frame.webp', loop: 1, scene: {x: 457, y: 120, w: 1000, h: 470}, window: {x: 606, y: 138, w: 702, h: 430},
     need: ['tilt', 'gps'],
     car: {box: [733, 262, 448, 306], look: {sky: '#54708c', hor: '#c9d6d6', gnd: '#2a3a3e', key: '#fff2d2', keyDir: [.45, .6, .5], box: .8, shadow: .9}, cam: {yaw: .42, pitch: .105, fov: .323, hor: .3536}},
     base(g, D) {
