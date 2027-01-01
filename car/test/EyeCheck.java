@@ -407,31 +407,41 @@ public class EyeCheck {
         ss.close();
     }
 
-    /** 转一路路画面，主进程那几个线程用了多少处理器。不算假座舱、假手机，也不算垃圾回收 */
+    /**
+     * 转画面，主进程要花多久：一段段加密、交给系统。四路每路 30 帧，一秒 120 段。从管道里读那一下不算。
+     * 量的是每段用了多久，不看线程的处理器时间：Windows 上它一格 15.6 毫秒，几十微秒一段的活多半数不到，会少算好多倍。
+     */
     private static void measure() throws Exception {
         com.sun.management.ThreadMXBean mx = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
-        for (int mbps : new int[]{15, 2, 8, 15}) {
-            try (final Car c = new Car("m")) {
-                c.seat.fps = 30;
-                c.seat.size = (int) (mbps * 1e6 / 8 / 30 / 4 / (17 / 15.0));
-                final EyePhone p = c.phone();
-                p.start("q4", "q5", "q6", "q7");
-                wait(3000, new Callable<Boolean>() { public Boolean call() { return sum(p) > 100; } });
-                Thread.sleep(2000);
-                long[] a = cost(mx);
-                long t = System.nanoTime(), w = c.seat.wrote;
-                Thread.sleep(7000);
-                long[] b = cost(mx);
-                double s = (System.nanoTime() - t) / 1e9;
-                System.out.println(String.format("  %2d Mbps：真的送了 %.1f Mbps，处理器 %.2f%% 的一个核，一秒新分配 %.1f MB", mbps, (c.seat.wrote - w) * 8 / s / 1e6, (b[0] - a[0]) / 1e7 / s, (b[1] - a[1]) / s / 1e6));
-                p.close();
+        long me = Thread.currentThread().getId();
+        try (Car c = new Car("m")) {
+            final Wire w = c.dial();
+            Thread t = new Thread("fake-phone") { @Override public void run() { try { while (true) w.read(); } catch (Exception ignore) { } } };
+            t.setDaemon(true);
+            t.start();
+            for (int mbps : new int[]{0, 15, 8, 2, 15}) {
+                // 头一轮不歇着发，把代码跑热，不算
+                boolean warm = mbps == 0;
+                byte[] b = new byte[(int) ((warm ? 15 : mbps) * 1e6 / 8 / 120)];
+                new java.util.Random(1).nextBytes(b);
+                long[] used = new long[warm ? 20000 : 120 * 8];
+                long made = mx.getThreadAllocatedBytes(me), from = System.nanoTime();
+                for (int i = 0; i < used.length; i++) {
+                    long left = from + i * 1000000000L / 120 - System.nanoTime();
+                    if (left > 0 && !warm) Thread.sleep(left / 1000000, (int) (left % 1000000));
+                    if (i % 240 == 0) w.send(Wire.JSON, "{\"t\":\"ping\"}");
+                    long at = System.nanoTime();
+                    c.wire.send(PhoneEyes.VIDEO, b, b.length);
+                    used[i] = System.nanoTime() - at;
+                }
+                double s = (System.nanoTime() - from) / 1e9, fresh = (mx.getThreadAllocatedBytes(me) - made) / s / 1e6;
+                // 取中间那个：别的程序插进来占掉的不算在它头上
+                Arrays.sort(used);
+                double mid = used[used.length / 2] / 1e3;
+                if (!warm) System.out.println(String.format("  %2d Mbps：一段 %.1f KB，加密和发送 %.0f 微秒，合起来 %.2f%% 的一个核；一秒新分配 %.1f MB", mbps, b.length / 1024.0, mid, mid * 120 / 1e4, fresh));
             }
+            w.close();
         }
-    }
-    private static long[] cost(com.sun.management.ThreadMXBean mx) {
-        long[] r = new long[2];
-        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().equals("phone-eyes") || t.getName().equals("fake-car-eye")) { r[0] += Math.max(0, mx.getThreadCpuTime(t.getId())); r[1] += Math.max(0, mx.getThreadAllocatedBytes(t.getId())); }
-        return r;
     }
 
     public static void main(String[] a) throws Exception {
