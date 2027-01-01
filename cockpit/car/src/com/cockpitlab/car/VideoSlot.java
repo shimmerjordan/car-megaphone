@@ -39,7 +39,7 @@ import java.util.Set;
  * 副屏上一次放一段没有声音的视频，铺在网页底下。只打开自有轮播目录里的，和安装包里自带的背景（名字以 @ 开头）。
  *
  * 能单独一层的（网页说的 flat）用 SurfaceView：系统直接把它叠上去，不用每一帧都把我们的窗口重画一遍。别的用 TextureView。
- * 有的机器上 SurfaceView 可能不出画面：看出来就换 TextureView，两次都这样，这台车以后就不再试。
+ * 有的机器上 SurfaceView 可能不出画面：看出来就换 TextureView，连着两次都这样，这块屏以后就不再试。
  */
 final class VideoSlot {
     interface Events {
@@ -50,7 +50,7 @@ final class VideoSlot {
         void log(String text);
     }
 
-    private static final long STALL_MS = 10000, GIVE_MS = 4000, LOOK_MS = 500;
+    private static final long GIVE_MS = 4000, LOOK_MS = 500;
     private static final Set<String> FRESH = new HashSet<>();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final FrameLayout root;
@@ -66,10 +66,10 @@ final class VideoSlot {
     private volatile Reel reel;
     private Map<String, Object> args;
     private int seq, vw, vh;
-    /** flat 是用的 SurfaceView；lit 是有画面了；given 是系统给过画布；told 是已经记过怎么放的 */
-    private boolean flat, lit, given, told;
-    private long since, moved;
-    private int sent, dark, looks;
+    /** flat 是用的 SurfaceView；lit 是有画面了；given 是系统给过画布；lost 是画布没了、等着再给；told 是已经记过怎么放的 */
+    private boolean flat, lit, given, lost, told;
+    private Film.Eye eye;
+    private int dark, looks;
 
     VideoSlot(FrameLayout root, int width, Events events) {
         this.root = root;
@@ -77,7 +77,7 @@ final class VideoSlot {
         this.events = events;
         ctx = root.getContext();
         dir = new File(ctx.getFilesDir(), "cockpit/garage/media");
-        mark = new File(ctx.getFilesDir(), "cockpit/video-old");
+        mark = new File(ctx.getFilesDir(), "cockpit/video-old-" + width);
         tock = at -> beat.screen(at, (long) (1e9 / hz()));
     }
 
@@ -107,14 +107,15 @@ final class VideoSlot {
         boolean own = name.matches("@\\w{1,20}");
         if (!own && (!MediaBox.okName(name) || !MediaBox.mimeOf(name).startsWith("video/") || !new File(dir, name).isFile())) { fail("找不到这个视频"); return; }
         flat = flat(args);
-        sent = dark = looks = 0;
-        since = moved = SystemClock.uptimeMillis();
+        dark = looks = 0;
+        // 上一段就在这块画布上放得好好的，这一段放不了就是片子的事
+        eye = new Film.Eye(flat && !(keep && !eye.blame()), SystemClock.uptimeMillis());
         final Reel[] me = new Reel[1];
-        reel = me[0] = new Reel(() -> path(name), Json.bool(args, "loop", false), flat, beat, new Reel.Events() {
+        reel = me[0] = new Reel(() -> path(name), Json.bool(args, "loop", false), flat, !own, beat, new Reel.Events() {
             private void post(Runnable r) { ui.post(() -> { if (reel == me[0]) r.run(); }); }
             @Override public void size(int w, int h) { post(() -> open(w, h)); }
             @Override public void first() { post(() -> { lit = true; events.on(seq); tell(); }); }
-            @Override public void end(String why) { post(() -> { if (why.isEmpty()) over(); else fail(why); }); }
+            @Override public void end(String why) { post(() -> { if (why.isEmpty()) over(); else trouble(why); }); }
         });
         Choreographer.getInstance().postFrameCallback(tock);
         reel.start();
@@ -143,6 +144,7 @@ final class VideoSlot {
     private void open(int w, int h) {
         vw = w;
         vh = h;
+        eye.step(SystemClock.uptimeMillis());
         if (layer == null) {
             layer = new ZoneLayer(ctx);
             view = flat ? plane() : sheet();
@@ -156,7 +158,7 @@ final class VideoSlot {
         v.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder s) { if (view == v) give(s.getSurface()); }
             @Override public void surfaceChanged(SurfaceHolder s, int format, int w, int h) { }
-            @Override public void surfaceDestroyed(SurfaceHolder s) { if (view == v) { halt(); surface = null; } }
+            @Override public void surfaceDestroyed(SurfaceHolder s) { if (view == v) lose(); }
         });
         return v;
     }
@@ -167,7 +169,7 @@ final class VideoSlot {
             @Override public void onSurfaceTextureAvailable(SurfaceTexture t, int w, int h) { if (view == v) { give(new Surface(t)); fit(); } }
             @Override public void onSurfaceTextureSizeChanged(SurfaceTexture t, int w, int h) { if (view == v) fit(); }
             @Override public void onSurfaceTextureUpdated(SurfaceTexture t) { }
-            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture t) { if (view == v) { halt(); surface.release(); surface = null; } return true; }
+            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture t) { if (view == v) { Surface s = surface; lose(); if (s != null) s.release(); } return true; }
         });
         return v;
     }
@@ -175,8 +177,22 @@ final class VideoSlot {
     private void give(Surface s) {
         surface = s;
         given = true;
+        eye.step(SystemClock.uptimeMillis());
         if (reel != null) reel.surface(s);
+        // 现在正排着版，等排完再重来
+        if (lost) ui.post(() -> { if (lost && surface != null) start(true); });
     }
+
+    /** 画布没了，又不是我们自己收的：换了上下次序，或者系统把窗口藏起来过。多半马上再给一块，到时候从头放 */
+    private void lose() {
+        lost = lost || reel != null;
+        halt();
+        surface = null;
+        ui.removeCallbacks(gone);
+        if (lost) ui.postDelayed(gone, GIVE_MS);
+    }
+
+    private final Runnable gone = () -> { if (lost) fail("系统把画布收走了"); };
 
     private boolean place() {
         if (layer == null) return true;
@@ -219,16 +235,9 @@ final class VideoSlot {
             Reel r = reel;
             if (r == null) return;
             Choreographer.getInstance().postFrameCallback(tock);
-            long now = SystemClock.uptimeMillis();
-            if (r.sent != sent) { sent = r.sent; moved = now; }
-            // 循环的片子只有一帧，放上去就不动了，不算停
-            long still = lit && sent == 1 ? 0 : now - moved;
-            if (flat) {
-                String no = layer != null && !given && still > GIVE_MS ? "系统没给画布" : given && !lit && still > GIVE_MS ? "一直没有画面" : sent > 90 && r.seen == 0 ? "送了 " + sent + " 帧，一帧都没显示" : "";
-                if (!no.isEmpty()) { back(no); return; }
-                if (looks < 3 && sent > 20 + looks * 40) { looks++; look(r); }
-            } else if (!doubt.isEmpty() && lit && looks < 5 && sent > 20 + looks * 40) { looks++; sure(); }
-            if (still > STALL_MS) { fail(sent == 0 ? "视频起播超时" : "视频画面停止刷新"); return; }
+            String no = eye.look(SystemClock.uptimeMillis(), layer != null, given, r.sent, r.seen, r.only);
+            if (!no.isEmpty()) { trouble(no); return; }
+            if (r.sent > 20 + looks * 40 && (flat ? looks < 3 : !doubt.isEmpty() && looks < 5)) { looks++; if (flat) look(r); else sure(); }
             ui.postDelayed(this, LOOK_MS);
         }
     };
@@ -240,7 +249,9 @@ final class VideoSlot {
         final String name = Json.str(args, "name", "");
         try {
             PixelCopy.request((SurfaceView) view, b, k -> {
-                if (reel != r || k != PixelCopy.SUCCESS || light(b) > 24 || ++dark < 3) return;
+                if (reel != r || k != PixelCopy.SUCCESS) return;
+                if (light(b) > 24) { eye.saw(); if (times > 0) { times = 0; mark.delete(); } return; }
+                if (++dark < 3) return;
                 new Thread(() -> { if (truth(name, at) > 48) ui.post(() -> { if (reel == r) back("放出来全是黑的"); }); }, "reel-look").start();
             }, ui);
         } catch (IllegalArgumentException e) { /* 画布刚好没了 */ }
@@ -268,11 +279,14 @@ final class VideoSlot {
 
     // ------------------------------------------------------------ 这台车能不能用 SurfaceView
 
-    /** 记着哪一版系统上不行、碰到过几次。系统升级过就重新试 */
+    /** 这块屏连着几次不行，是哪一版座舱、哪一版系统。好过一次就重新数，升级过就重新试 */
     private final File mark;
     /** 为什么换成了 TextureView。空的就是没换 */
     private String doubt = "";
     private int times = -1;
+
+    /** 放不下去了。单独一层放、还没看到过画面的，换一种放法再来一遍 */
+    private void trouble(String why) { if (eye.blame()) back(why); else fail(why); }
 
     private void back(String why) {
         doubt = why;
@@ -286,16 +300,18 @@ final class VideoSlot {
         looks = 5;
         old();
         events.log((++times < 2 ? "视频这次换一种放法：" : "视频以后都换一种放法：") + doubt);
-        try { Files.write(mark.toPath(), (times + " " + Build.FINGERPRINT).getBytes(StandardCharsets.UTF_8)); } catch (IOException e) { /* 下次再试一遍 */ }
+        try { Files.write(mark.toPath(), (times + " " + here()).getBytes(StandardCharsets.UTF_8)); } catch (IOException e) { /* 下次再试一遍 */ }
     }
 
     private boolean old() {
         if (times < 0) try {
             String s = mark.isFile() ? new String(Files.readAllBytes(mark.toPath()), StandardCharsets.UTF_8) : "";
-            times = s.length() > 2 && s.substring(2).equals(Build.FINGERPRINT) ? s.charAt(0) - '0' : 0;
+            times = s.length() > 2 && s.substring(2).equals(here()) ? s.charAt(0) - '0' : 0;
         } catch (IOException e) { times = 0; }
         return times > 1;
     }
+
+    private static String here() { return App.host().version() + " " + Build.FINGERPRINT; }
 
     // ------------------------------------------------------------ 说给外面听的
 
@@ -344,6 +360,8 @@ final class VideoSlot {
 
     private void stop() {
         ui.removeCallbacks(watch);
+        ui.removeCallbacks(gone);
+        lost = false;
         halt();
     }
 

@@ -43,10 +43,12 @@ final class ZoneLayer extends FrameLayout {
         p.leftMargin = x;
         p.topMargin = y;
         if (l.getParent() == root && l.z == z) { l.setLayoutParams(p); return; }
-        if (l.getParent() == root) root.removeView(l);
         l.z = z;
         int i = 0;
-        while (i < root.getChildCount() && root.getChildAt(i) instanceof ZoneLayer && ((ZoneLayer) root.getChildAt(i)).z <= z) i++;
+        for (int n = 0; n < root.getChildCount(); n++) if (root.getChildAt(n) instanceof ZoneLayer && root.getChildAt(n) != l && ((ZoneLayer) root.getChildAt(n)).z <= z) i++;
+        // 次序其实没变就别动它：拿出来再放回去，画布会没了，里面的要从头来
+        if (root.indexOfChild(l) == i) { l.setLayoutParams(p); return; }
+        root.removeView(l);
         root.addView(l, i, p);
     }
 

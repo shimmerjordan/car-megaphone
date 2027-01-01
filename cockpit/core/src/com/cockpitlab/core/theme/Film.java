@@ -1,6 +1,6 @@
 package com.cockpitlab.core.theme;
 
-/** 放视频时要算的几样，和安卓无关，电脑上能测：太大的要不要压、压成多大、几帧放一帧、每一帧该在哪一刻上屏。 */
+/** 放视频时要算的几样，和安卓无关，电脑上能测：太大的要不要压、压成多大、几帧放一帧、每一帧该在哪一刻上屏、放着放着是不是停住了。 */
 public final class Film {
     /** 车机放得稳的上限。再大的导入时先压一遍 */
     private static final int MOST = 1920 * 1088, FPS = 30;
@@ -60,5 +60,45 @@ public final class Film {
         }
 
         private long onto(long t) { return step <= 0 ? t : tick + Math.round((t - tick) / (double) step) * step; }
+    }
+
+    /**
+     * 盯着一段视频有没有在走，每半秒看一次。单独一层放的（alone），有的机器上可能不出画面：还没看到过画面就停住了，先怪放法，换一种再试。
+     * 车机整个卡住的那一截不算，那时候谁都不动。刚开机解码器出来得慢，也不怪放法。
+     */
+    public static final class Eye {
+        private static final long NAP = 2000, GIVE = 4000, STALL = 10000;
+        /** 送了这么多帧，系统也说显示了，就算放得好好的 */
+        private static final int ENOUGH = 90;
+        private final boolean alone;
+        private long moved, looked;
+        private int sent;
+        private boolean fine;
+
+        public Eye(boolean alone, long now) { this.alone = alone; moved = looked = now; }
+
+        /** 走了一步：知道画面多大了，或者给了画布 */
+        public void step(long now) { moved = now; }
+
+        /** 截下来看过，不是黑的 */
+        public void saw() { fine = true; }
+
+        /** 现在放不下去的话，该不该怪放法 */
+        public boolean blame() { return alone && !fine; }
+
+        /** laid 是摆上去了，given 是给了画布，sent 是送了几帧，shown 是系统说显示了几帧，only 是片子只有一帧。空的是好好的，不空是为什么不行 */
+        public String look(long now, boolean laid, boolean given, int sent, int shown, boolean only) {
+            moved = Math.min(now, moved + Math.max(0, now - looked - NAP));
+            looked = now;
+            if (sent != this.sent || only) { this.sent = sent; moved = now; }
+            if (sent > ENOUGH && shown > 0) fine = true;
+            long still = now - moved;
+            if (blame()) {
+                if (laid && !given && still > GIVE) return "系统没给画布";
+                if (sent > 0 && still > GIVE) return "放了 " + sent + " 帧就停住了";
+                if (sent > ENOUGH) return "送了 " + sent + " 帧，一帧都没显示";
+            }
+            return still <= STALL ? "" : sent == 0 ? "视频起播超时" : "视频画面停止刷新";
+        }
     }
 }

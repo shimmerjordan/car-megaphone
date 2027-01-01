@@ -37,6 +37,8 @@ final class Reel extends Thread {
     private final boolean loop;
     /** 画布自己认得“该在哪一刻上屏”，可以早点送；不认得的要等到点再送 */
     private final boolean timed;
+    /** 显卡里的解码器用不了时，肯不肯用软件解。自带的背景不值得费这个处理器，停在静图上就行 */
+    private final boolean spare;
     private final Film.Beat beat;
     private final Events on;
     private Surface surface;
@@ -44,6 +46,8 @@ final class Reel extends Thread {
     /** 送上屏几帧，丢了几帧；seen 是系统说真的显示了几帧，只数开头的。at 是放到片子里的哪一刻，微秒 */
     volatile int sent, late, seen;
     volatile long at;
+    /** 片子只有一帧：放上去就不动了，不是停住了 */
+    volatile boolean only;
     /** 解码器的名字，软件解的前面写明；说明用 */
     volatile String how = "";
     /** 一秒该放几帧 */
@@ -54,12 +58,13 @@ final class Reel extends Thread {
     /** 片子一遍有多长，微秒。第一遍喂完才知道 */
     private long span;
 
-    Reel(Source from, boolean loop, boolean timed, Film.Beat beat, Events on) {
+    Reel(Source from, boolean loop, boolean timed, boolean spare, Film.Beat beat, Events on) {
         super("reel");
         setDaemon(true);
         this.from = from;
         this.loop = loop;
         this.timed = timed;
+        this.spare = spare;
         this.beat = beat;
         this.on = on;
     }
@@ -89,7 +94,7 @@ final class Reel extends Thread {
             synchronized (this) { while (surface == null && !quit) wait(); }
             if (!quit) try { play(ex, f, null); } catch (IOException | RuntimeException e) {
                 // 显卡里的解码器被别人占满了，或者不认这种片子：不大的用软件解
-                String soft = quit || sent > 0 || w * (long) h > 1920 * 1088 || fps > 31 ? null : soft(f);
+                String soft = quit || !spare || sent > 0 || w * (long) h > 1920 * 1088 || fps > 31 ? null : soft(f);
                 if (soft == null) throw e;
                 ex.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
                 play(ex, f, soft);
@@ -173,7 +178,7 @@ final class Reel extends Thread {
             boolean last = (b.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
             if (b.size > 0 && got++ % every == 0) show(c, o, b.presentationTimeUs); else c.releaseOutputBuffer(o, false);
             if (!last) continue;
-            if (sent == 1) on.first();
+            if (sent == 1) { only = true; on.first(); }
             if (loop) synchronized (this) { while (!quit) wait(); }
             return;
         }

@@ -57,6 +57,15 @@ final class BoardTests {
     static final String LANES = "{\"drive_way_enabled\":true,\"drive_way_size\":5,\"drive_way_info\":[{\"drive_way_number\":0,\"drive_way_lane_Back_icon\":\"16\",\"trafficLaneAdvised\":true},"
             + "{\"drive_way_lane_Back_icon\":37,\"trafficLaneAdvised\":\"true\"},{\"drive_way_lane_Back_icon\":\"4\",\"trafficLaneAdvised\":false},{\"drive_way_lane_Back_icon\":\"88\",\"trafficLaneAdvised\":true}]}";
 
+    /** 从 from 起每半秒看一次，一直是送了 sent 帧。返回哪一刻说了什么 */
+    private static String watch(Film.Eye e, long from, long to, int sent, int shown) {
+        for (long t = from; t < to; t += 500) {
+            String no = e.look(t, true, true, sent, shown, false);
+            if (!no.isEmpty()) return t + " " + no;
+        }
+        return "0 ";
+    }
+
     /** 照片子的帧率放 n 帧，看每两帧在屏上隔几次刷新。noise 是报上来的刷新时刻差多少 */
     private static int[] beat(double fps, double hz, int n, long noise) {
         Film.Beat b = new Film.Beat();
@@ -111,6 +120,53 @@ final class BoardTests {
                 long late = b.due(66666, now + 900000000L);
                 yes(late > now + 900000000L && late < now + 1000000000L, "" + late);
                 near(33.3, (b.due(100000, now + 933000000L) - late) / 1e6, .1);
+            });
+            g.test("停住了要看得出来：单独一层放、还没看到过画面的先怪放法，看到过的、画在窗口里的怪片子", () -> {
+                // 给了画布，放了两帧就不动：四秒就换
+                Film.Eye e = new Film.Eye(true, 0);
+                eq("0 ", watch(e, 0, 500, 0, 0));
+                e.step(600);
+                eq("5500 放了 2 帧就停住了", watch(e, 1000, 20000, 2, 0));
+                yes(e.blame(), "该怪放法");
+                // 一直不给画布；没摆上去之前不算
+                e = new Film.Eye(true, 0);
+                eq("", e.look(6000, false, false, 0, 0, false));
+                e.step(6000);
+                String no = "";
+                long t = 6500;
+                for (; no.isEmpty(); t += 500) no = e.look(t, true, false, 0, 0, false);
+                eq("系统没给画布 11000", no + " " + t);
+                // 系统一帧都没说显示了，截下来也是空的
+                e = new Film.Eye(true, 0);
+                for (int i = 1; i <= 6; i++) eq("", e.look(i * 500, true, true, i * 15, 0, false));
+                eq("送了 105 帧，一帧都没显示", e.look(3500, true, true, 105, 0, false));
+                // 有的机器系统从来不说，可是截下来看得到：不算
+                e = new Film.Eye(true, 0);
+                e.saw();
+                for (int i = 1; i <= 40; i++) eq("", e.look(i * 500, true, true, i * 15, 0, false));
+                // 放得好好的又停了：十秒收掉，怪片子
+                eq("30500 视频画面停止刷新", watch(e, 20500, 60000, 600, 0));
+                yes(!e.blame(), "看到过画面还怪放法");
+                // 画在窗口里的不怪放法，也是十秒
+                e = new Film.Eye(false, 0);
+                eq("11000 视频画面停止刷新", watch(e, 500, 60000, 2, 0));
+                yes(!e.blame(), "画在窗口里的怪放法");
+            });
+            g.test("刚开机起播慢不急着换；车机整个卡住的那一截不算；只有一帧的放着不动是对的", () -> {
+                Film.Eye e = new Film.Eye(true, 0);
+                for (long t = 500; t <= 3000; t += 500) eq("", e.look(t, false, false, 0, 0, false));
+                e.step(3000);
+                // 解码器快十秒才出来第一帧
+                for (long t = 3500; t <= 12500; t += 500) eq("", e.look(t, true, true, 0, 0, false));
+                eq("", e.look(13000, true, true, 1, 0, false));
+                eq("23500 视频起播超时", watch(new Film.Eye(false, 13000), 13500, 60000, 0, 0));
+                // 放到一半整个卡了八秒，醒来头一眼什么都还没动
+                e = new Film.Eye(true, 0);
+                for (int i = 1; i <= 2; i++) eq("", e.look(i * 500, true, true, i * 15, 3, false));
+                eq("", e.look(9000, true, true, 30, 3, false));
+                eq("", e.look(9500, true, true, 40, 3, false));
+                e = new Film.Eye(true, 0);
+                for (int i = 1; i < 200; i++) eq("", e.look(i * 500, true, true, 1, 0, true));
             });
         });
         SUITES.put("排法", g -> {
