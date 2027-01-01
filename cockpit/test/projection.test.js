@@ -41,6 +41,58 @@ test('退出演示立即使用 P 挡零速，清除转向灯、插值和旧车�
   assert.equal(feed({}).kmh, '--');
 });
 
+/* 假的车机：画面来问才给，数照 f(毫秒) 变，hz 是一秒变几次。一直按一秒 55 帧、两帧画一次地跑 */
+function wired(f, hz, least) {
+  let now = 1000; const asks = [], sent = {n: 0, from: 0}, box = {dead: false}, c = vm.createContext({performance: {now: () => now}});
+  const real = t => f(Math.floor(t * hz / 1000) * 1000 / hz), at = t => Math.floor(t * hz / 1000) * 1000 / hz;
+  c.window = c; c.parent = c; c.Bridge = {pull(after) { asks.push(now); if (box.dead) return ''; const s = at(now), v = s > sent.from ? {speed: [real(now), s], gear: ['D3', s]} : {}; sent.from = s; return JSON.stringify({run: 'a', now, seq: ++sent.n, link: now, v}); }};
+  load(c, 'js/live.js'); const live = vm.runInContext('Live', c); live.connect('', least);
+  /* 走 ms 毫秒，每画一张叫一次 see */
+  return {asks, box, live, now: () => now, run(ms, see) { const end = now + ms; while (now < end) { now += 1000 / 55 * 2; live.frame(box.ok); if (see) see(live.D, now); } return live.D; }};
+}
+const per = (l, a, b) => l.filter(t => t >= a && t < b).length * 1000 / (b - a);
+
+test('数在变时一秒问车机十几次，没变就慢下来；再闲也不停，画不成才不问', () => {
+  const a = wired(t => 40 + 10 * Math.sin(t / 900), 20); a.run(6000);
+  assert.ok(per(a.asks, 2000, 7000) <= 20 && per(a.asks, 2000, 7000) >= 10, '开着一秒问 ' + per(a.asks, 2000, 7000));
+  const h = wired(t => 40 + 10 * Math.sin(t / 900), 20, 100); h.run(6000);
+  assert.ok(per(h.asks, 2000, 7000) <= 10.2, 'HUD 一秒问 ' + per(h.asks, 2000, 7000));
+  const p = wired(() => 0, 10); p.run(8000);
+  const gaps = p.asks.slice(1).map((t, i) => t - p.asks[i]);
+  assert.ok(per(p.asks, 3000, 9000) <= 5, '停着一秒问 ' + per(p.asks, 3000, 9000));
+  assert.ok(Math.max(...gaps) < 400, '最久隔了 ' + Math.max(...gaps));
+  // 车机那边没了也照问，外面分得清是谁的事
+  p.box.dead = true; p.asks.length = 0; p.run(3000); assert.ok(p.asks.length >= 9, '没人应就不问了');
+  p.box.ok = false; p.asks.length = 0; p.run(3000); assert.equal(p.asks.length, 0);
+});
+
+test('车速在两次新值中间匀速走，不冲过真值，也不往回跳', () => {
+  // 6 秒加到 90，稳 3 秒，再 4 秒刹停
+  const v = t => t < 3000 ? 0 : t < 9000 ? (t - 3000) * .015 : t < 12000 ? 90 : Math.max(0, 90 - (t - 12000) * .0225);
+  for (const hz of [20, 10, 5]) {
+    const a = wired(v, hz), steps = []; let was = 0;
+    a.run(17000, (D, now) => {
+      const d = D.real - was; was = D.real;
+      assert.ok(D.real <= 90 + 1e-6 && D.real >= 0, '超出了真值 ' + D.real);
+      if (now < 9000) assert.ok(d >= -1e-6 && D.real <= v(now) + 1e-6, hz + ' 加速时冲过头或往回走 ' + [now, D.real, v(now)]);
+      if (now > 12600 && now < 15500) { assert.ok(d <= 1e-6, hz + ' 刹车时往回走 ' + d); assert.ok(D.real >= v(now) - 1e-6, hz + ' 比真值低 ' + [D.real, v(now)]); }
+      if (now > 5500 && now < 8800) steps.push(d);
+    });
+    const mean = steps.reduce((x, y) => x + y, 0) / steps.length, far = Math.max(...steps.map(d => Math.abs(d - mean))) / mean;
+    assert.ok(far < .35, hz + ' 一步大一步小，差 ' + far.toFixed(2)); assert.equal(a.live.D.kmh, '0');
+  }
+});
+
+test('没有新车速：先停在最后那个真值上，到 2 秒写 --，断在哪一头都一样', () => {
+  const a = wired(t => t < 8000 ? t * .01 : 0, 10); a.run(5000); const cut = a.now(), top = cut * .01; a.box.dead = true; let gone = 0, high = 0;
+  a.run(4000, (D, now) => { if (D.spd == null) { gone = gone || now; assert.equal(D.real, 0); } else { assert.ok(!gone, '又冒出来了'); high = Math.max(high, D.real); } });
+  assert.ok(high <= top + 1e-6, '断了还在往上走 ' + [high, top]);
+  assert.ok(gone - cut > 1500 && gone - cut < 2100, '断了 ' + (gone - cut) + ' 毫秒才写 --');
+  // 车机还在应，只是车速没有新的
+  const b = signals(); for (let i = 0; i < 40; i++) b({gear: 'D3', speed: 50}, {}, 50);
+  let d; for (let i = 0; i < 45; i++) d = b({gear: 'D3'}, {}, 50); assert.equal(d.kmh, '--');
+});
+
 test('动力表自己选：混动看转速和电功率，纯电看电功率，没有实测转速看能量输出', () => {
   const feed = signals(), on = (v, sec, set) => { let d; for (let i = 0; i < sec * 20; i++) d = feed(v, set, 50); return d; };
   const run = {gear: 'D3', speed: 40, eng: 2, power: 22, output: 35}, both = d => (d.split ? 'rpm+power' : d.pw.id);

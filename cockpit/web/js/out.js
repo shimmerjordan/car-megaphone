@@ -3,7 +3,7 @@
 'use strict';
 Soft.probe(function () {
   const Q = new URLSearchParams(location.search), q = (k, d) => Q.get(k) == null ? d : Q.get(k), s = q('s', 'cluster'), edit = q('edit') === '1', still = !!(q('shot') || q('at')), st = window.stage = Stage(document.getElementById('s'), s, {gl: q('shot') ? {preserveDrawingBuffer: true} : null, now: still, quiet: !!q('shot'), edit});
-  if (q('demo') != null) { Live.demo(true, q('demo')); if (q('at')) { Live.at = +q('at'); Live.step = .1; } if (q('fix')) Live.fix = JSON.parse(q('fix')); } else Live.connect(q('live'));
+  if (q('demo') != null) { Live.demo(true, q('demo')); if (q('at')) { Live.at = +q('at'); Live.step = .1; } if (q('fix')) Live.fix = JSON.parse(q('fix')); } else Live.connect(q('live'), s === 'hud' ? 100 : 50);
   let own = null; if (edit) window.preview = set => { own = set; Live.meter = set.meter || 'auto'; st.config(set); };
   else if (q('theme') || q('cluster') || q('hud') || q('layout')) { const l = q('layout') ? JSON.parse(q('layout')) : null; own = {theme: q('theme', 'offroad'), cluster: l && s === 'cluster' ? 'own' : q('cluster', ''), clusterLayout: l, hud: l && s === 'hud' ? 'own' : q('hud', q('theme', 'clean')), hudLayout: l, clusterNav: q('nav', 'turn'), car: q('car', 'tank400'), paint: q('paint', null), wrap: q('wrap', ''), wrapSkin: q('skin', ''), wrapHow: q('how', 'full'), wrapSize: +q('size', 1), wrapX: +q('wx', 0), wrapY: +q('wy', 0), wrapFlip: q('flip') === '1', photoSkin: q('photoSkin', 'dial'), motion: q('motion') === '1', mediaList: q('media') ? q('media').split(',').map(n => ({n, k: /\.(mp4|webm|mkv|mov)$/i.test(n) ? 'v' : 'i'})) : []}; st.config(own); }
   if (q('map')) st.mapOk = true; if (q('meter')) Live.meter = q('meter'); if (q('view')) st.force = q('view');
@@ -15,6 +15,7 @@ Soft.probe(function () {
   const next = () => { const ms = window.held ? 250 : edit ? window.calm || 0 : st.idle && !still ? 100 : 0; if (ms > 20) setTimeout(tick, ms); else requestAnimationFrame(tick); };
   /* 测画面快慢的时候，仪表放正在测的那个主题，也不自己降帧 */
   let was = null, test = null; const mine = () => { const a = Live.set, b = s === 'cluster' && a.bench; st.test = !!b; if (b && was !== a) { test = Object.assign({}, a, {theme: b, cluster: ''}); st.slow = false; } was = a; return b ? test : a; };
-  let on = 0; function tick() { next(); if (window.held || !st.due()) return; Live.frame(); if (Live.set && !own) st.config(mine()); if (Live.set) st.mapOk = !!Live.set.mapOk; if (!own && !Live.set) return; st.frame(); if (!on) { on = 1; if (!edit && window.Bridge && Bridge.ready) Bridge.ready(); } } requestAnimationFrame(tick);
+  /* 画到一半出错，这一张就不算，good 一直是假的，外面会当这一页停了 */
+  let on = 0, good = true; function tick() { next(); if (window.held || !st.due()) return; Live.frame(good); good = false; if (Live.set && !own) st.config(mine()); if (Live.set) st.mapOk = !!Live.set.mapOk; if (own || Live.set) st.frame(); good = true; if (!own && !Live.set) return; if (!on) { on = 1; if (!edit && window.Bridge && Bridge.ready) Bridge.ready(); } } requestAnimationFrame(tick);
   if (!edit) setInterval(() => { if (window.Bridge && Bridge.stat) Bridge.stat(JSON.stringify(Object.assign(st.stat(), {view: st.view, theme: s === 'hud' ? Live.set && Live.set.hud : st.id, board: st.board.items.length, tris: st.car ? st.car.tris : 0, soft: (Soft.two ? 2 : 0) + (Soft.three ? 3 : 0), wall: (st.wallError || '').slice(0, 80), err: st.glError || st.wallError || '', need: st.need().join(' ')}))); }, 2000);
 });

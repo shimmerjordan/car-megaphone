@@ -4,6 +4,8 @@
 const Live = (function () {
   /* 实车的值和演示的值分开放，来回切换不会串 */
   const real = {}, fake = {}; let raw = real, linked = 0; const me = {seq: 0, get raw() { return raw; }, link: 0, beat: 0, mode: '', rate: 0};
+  /* 隔多久问一次车机，毫秒：最快和最慢 */
+  const SLOWEST = 250, FASTEST = 50;
   /* 这些值断流后多久作废（毫秒）。没列出来的，只要日志还在走就一直有效。第三格是 1 的由车机那边管，没有了它会说，这里不再算时间，日志、总线、适配服务有一处还在说话就行 */
   const AGE = {rpm: 2000, pedal: 2000, throttle: 2000, torque: 2000, speed: 2000, w0: 2000, w1: 2000, w2: 2000, w3: 2000, shown: 2000, power: 2500, output: 2500, use: 5000, accel: 1500, tgt: 700, lane: 700, turn: 2500, pitch: 1500, roll: 1500, heading: 8000, altitude: 15000, sats: 15000, navIcon: 150000, navDist: 150000, navRoad: 150000, navCur: 150000,
     navLeft: 150000, navTime: 150000, limit: 150000, camDist: 150000, navNext: 150000, navAll: 150000, navExit: 150000, navRound: 150000, navLamps: 150000, cam: 150000, sapa: 150000, lanes: 150000, tmc: 150000, section: 20000, light: 620000, lights: 620000, fuelNow: 8000, title: 1e9, artist: 1e9, mPlay: 1e9, mPos: 1e9, mDur: 1e9, mPic: 1e9, lyrics: 1e9, lyric: 1e9, gear: 4000};
@@ -13,24 +15,25 @@ const Live = (function () {
   const clock = () => performance.now() + off;
   me.now = clock;
   me.apply = function (m) {
-    if (!m) return;
+    if (!m) return 0; let news = m.clear || m.set ? 1 : 0;
     if (m.run && m.run !== me.run) { for (const k in real) delete real[k]; me.run = m.run; off = 0; }
     /* 时钟差取最小的一次，避免偶尔的延迟把数据算旧 */
     const o = m.now - performance.now(); off = off && Math.abs(o - off) < 400 ? Math.max(off - .02, Math.min(o, off + 5)) : o;
     me.seq = m.seq; if (m.link != null) { linked = m.link; me.beat = m.beat || 0; if (!me.demoOn) me.link = linked; } if (m.clear) for (const k in real) delete real[k];
-    for (const k in m.v) { real[k] = m.v[k]; cnt++; }
+    for (const k in m.v) { const o = real[k], v = m.v[k]; if ((o && o[0]) !== (v && v[0])) news++; real[k] = v; cnt++; }
     if (m.set) { const b = me.set && me.set.bench; me.set = m.set; if (m.set.bench !== b) me.from = m.set.bench ? Date.now() / 1000 - 8 : null; /* 测画面快慢时，每个主题都从起步演起 */ const s = m.set.demo || ''; if (s ? !me.demoOn || s !== me.scene : me.demoOn) me.demo(!!s, s); }
     const t = performance.now(); if (t - cntAt > 1000) { me.rate = cnt * 1000 / (t - cntAt); cnt = 0; cntAt = t; }
-    for (const f of fans.slice()) try { f(m); } catch (e) { fans.splice(fans.indexOf(f), 1); }
+    for (const f of fans.slice()) try { f(m); } catch (e) { fans.splice(fans.indexOf(f), 1); } return news;
   };
   /* 同一页里嵌着的预览跟着外面这份数据走，不另开一条连接 */
   const fans = [];
   me.join = f => { if (me.run) f(Object.assign({run: me.run, now: clock(), seq: me.seq, link: linked, beat: me.beat, clear: true, v: Object.assign({}, real)}, me.set ? {set: me.set} : null)); fans.push(f); };
   me.leave = f => { const i = fans.indexOf(f); if (i >= 0) fans.splice(i, 1); };
-  /* 连接方式 */
-  me.connect = function (url) {
+  /* 连接方式。least 是最快隔多久问一次，HUD 上只有字，可以慢些 */
+  me.connect = function (url, least) {
     let own = null; try { own = parent !== window && parent.liveData; } catch (e) { own = null; } if (own) { me.mode = own.mode; me.pull = () => {}; own.join(me.apply); addEventListener('pagehide', () => own.leave(me.apply)); return; }
-    if (window.Bridge && Bridge.pull) { me.mode = 'car'; let asked = 0; me.pull = () => { const t = performance.now(); if (t - asked < 30) return; asked = t; const s = Bridge.pull(me.seq); if (s) me.apply(JSON.parse(s)); }; return; }
+    /* 问一次要隔着进程跑一趟，两头都费。有数在变就问得勤，问来的都没变就一次比一次晚。外面也靠这个知道画面还活着，三秒没问会收掉重开，所以再闲也不停 */
+    if (window.Bridge && Bridge.pull) { me.mode = 'car'; let asked = 0, gap = least = Math.max(FASTEST, least || 0); me.pull = () => { const t = performance.now(); if (t - asked < gap) return; asked = t; const s = Bridge.pull(me.seq); gap = s && me.apply(JSON.parse(s)) ? Math.max(least, Math.min(gap, 110) * .9) : Math.min(SLOWEST, gap * 1.25); }; return; }
     me.mode = 'web'; me.pull = () => {};
     /* 仿真页面里几块屏共用一条连接：浏览器对同一个地址最多开六条 */
     let up = null; try { up = parent !== window && (parent.Feed || parent.parent.Feed); } catch (e) { up = null; } if (up) { up.join(me.apply, location.pathname + location.search); return; }
@@ -51,6 +54,13 @@ const Live = (function () {
     music: {play: false, pos: null, dur: null, pic: null}, lyric: null, light: null, lights: null, fuelAvg: null, fuelNow: null, fuelIdle: false, speedAvg: null, tripFuel: null, tripV: null, wheel: [null, null, null, null], rpm: null, pedal: null, pedalF: 0, throttle: null, torque: null, steerHeat: false, acOn: false, acFan: null, acAuto: false, acComp: false, acRearOn: false, acRearFan: null, avmOn: false, avmView: null, evLamp: null};
   const MODES = {std: '标准', '4h': '标准四驱', eco: '经济', sport: '运动', snow: '雪地', mud: '泥地', sand: '沙地', all: '全地形', low: '4L 低速', rock: '岩石', tow: '拖挂'}, HYB = ['混动', '纯电', '智能'], FOUR = {2: '2H', 3: '4H', 4: '4L'};
   let last = 0, est = 0, acc = 0, estAt = 0, seenAt = 0, seenV = 0, shownAt = 0, fit = 1, hd = null, rpmF = 0, rpmOn = false;
+  /* 车速两次之间匀速走过去：晚一小会儿画，画的总是两个真值中间的一点。不往前猜，没有新值就停在最后那个真值上。late 是晚多少毫秒，看新值隔多久来一次；play 是画到哪一刻了，快慢差一点时慢慢追，不跳 */
+  let road = [], late = 120, play = 0;
+  function along(now, at, v, dt) {
+    const z = road[road.length - 1]; if (!z || at - z[0] > 1000 || at < z[0]) { road = [[at, v]]; play = now - late; } else if (at > z[0]) { late = Math.max(40, Math.min(300, Math.max(now - z[0], late * .97))); road.push([at, v]); }
+    const off = now - late - play - dt * 1000; play = Math.abs(off) > 600 ? now - late : play + dt * 1000 + Math.max(-.3, Math.min(.4, off / 500)) * dt * 1000; while (road.length > 1 && road[1][0] <= play) road.shift();
+    const a = road[0], b = road[1]; return !b || play <= a[0] ? a[1] : a[1] + (b[1] - a[1]) * (play - a[0]) / (b[0] - a[0]);
+  }
   const near = (a, b, t, dt) => b + (a - b) * Math.exp(-dt / t), lim = (v, a, b) => Math.max(a, Math.min(b, v));
   /* 这款车的几个数，从车型配置来：仪表车速 = 实际 × shown[0] + shown[1]；方向盘转 steer 度，前轮转 1 度；前后轮隔 base 米；胎压正常在 tyre 这两个数中间。没连车机时用坦克 400 的 */
   const TANK = {shown: [1.03, 1.25], steer: 17.3, base: 2.85, tyre: [1.9, 3.2]}, spec = () => me.set && me.set.spec || TANK, dash = v => v < .3 ? 0 : v * spec().shown[0] + spec().shown[1];
@@ -138,20 +148,21 @@ const Live = (function () {
   const TL = {c: '', s: null, dir: null};
   const one = (v, r, o) => { if (!v || !v.c) return null; const s = v.s == null ? null : v.s - (clock() - r[1]) / 1000; if (s != null ? s < -3 : clock() - r[1] > 8000) return null; o.c = ['', 'red', 'green', 'yellow'][v.c] || 'red'; o.s = s == null ? null : Math.max(0, Math.ceil(s)); o.dir = v.d == null ? null : v.d; o.wait = v.w || 0; return o; };
   function lamp(g) { D.light = one(g('light'), raw.light, TL); const l = g('lights'); D.lights = l ? l.map(v => one(v, raw.lights, {})).filter(Boolean) : null; }
-  me.frame = function () {
-    if (me.pull) me.pull(); if (me.demoOn) demo();
+  /* ok 是假的：上一张没画成，这次不去要数。一直画不成，外面就等不到，会收掉重开 */
+  me.frame = function (ok) {
+    if (me.pull && ok !== false) me.pull(); if (me.demoOn) demo();
     const t = performance.now() / 1000, dt = me.step || Math.min(.3, last ? t - last : .016), g = me.get, o = me.old; last = t; D.t = t; D.dt = dt; const now = clock();
-    /* 车速：每来一个新值就校正，两次之间按加速度往前推，最多推 0.25 秒 */
+    /* 车速：最多断 2 秒，再久就是 -- */
     const s = raw.speed; D.live = now - Math.max(me.link, me.beat) < 6000 || me.demoOn;
     if (s && now - s[1] <= AGE.speed) {
       if (s[1] !== seenAt) { const h = (s[1] - seenAt) / 1000; if (h > 0 && h < .6) { acc = acc * .6 + (s[0] - seenV) / h * .4; acc = Math.max(-45, Math.min(30, acc)); } else acc = 0; seenAt = s[1]; seenV = s[0]; }
-      const go = Math.max(0, seenV + acc * Math.min(.25, (now - seenAt) / 1000) * .8); est = estAt ? near(est, go, .06, dt) : go; if (seenV === 0 && (est < .4 || g('gear') === 'P')) est = 0; estAt = t; D.real = est;
-      /* 仪表上的车速原厂一秒写四五次，带一位小数，它自己是四舍五入的：还新鲜就照它写。两次之间按公式推；公式在高速上没有验证过，差多少一路照原厂的改（fit） */
+      const go = along(now, s[1], s[0], dt); est = estAt ? near(est, go, .04, dt) : go; if (seenV === 0 && (est < .4 || g('gear') === 'P')) est = 0; estAt = t; D.real = est;
+      /* 仪表上的车速原厂一秒写四五次，带一位小数，它自己是四舍五入的：还新鲜就照它写。没有它时按公式算；公式在高速上没有验证过，差多少一路照原厂的改（fit） */
       const sh = g('shown'), at = sh == null ? 0 : raw.shown[1]; let f = dash(est) * fit;
       if (at !== shownAt) { shownAt = at; if (sh > 15 && f > 15 && Math.abs(acc) < 4 && now - at < 450) { fit = lim(fit * (1 + (sh / f - 1) * .25), .85, 1.2); f = dash(est) * fit; } }
       D.spdF = f; let n = Math.floor(f + .5);
-      if (D.spd != null && Math.abs(f - D.spd) < .62) n = D.spd; if (f > 0 && sh != null && now - at < 450 && Math.abs(sh - f) < 3) n = Math.floor(sh + .5); D.spd = n;
-    } else { D.spd = null; D.real = 0; est = near(est, 0, .3, dt); D.spdF = dash(est); estAt = 0; acc = 0; }
+      if (D.spd != null && Math.abs(f - D.spd) < .62) n = D.spd; if (f > 0 && sh != null && now - at < 450 && (Math.abs(sh - f) < 3 || Math.abs(sh - dash(seenV) * fit) < 3)) n = Math.floor(sh + .5); D.spd = n;
+    } else { road = []; D.spd = null; D.real = 0; est = near(est, 0, .3, dt); D.spdF = dash(est); estAt = 0; acc = 0; }
     D.run += D.real / 3.6 * dt; guide(); const p = g('power'); D.pwr = p; D.pwrF = near(D.pwrF, p == null ? 0 : p, .12, dt);
     /* 前后的 g 用车上报的纵向加速度，它停了才由车速算。push 一直由车速算，给车身点头抬头用：车上报的那个带着坡度 */
     if (s && now - seenAt > 500) acc = 0; const gas = g('accel'); D.push = near(D.push, acc / 3.6 / 9.81, .18, dt); D.g[0] = near(D.g[0], gas != null ? gas / 9.81 : acc / 3.6 / 9.81, .18, dt); D.g[1] = near(D.g[1], D.real > 2 ? Math.max(-1, Math.min(1, D.real * D.real / 12.96 * Math.tan(D.wheelDeg * Math.PI / 180) / spec().base / 9.81)) : 0, .15, dt); D.kmh = D.spd == null ? '--' : '' + D.spd;
@@ -192,7 +203,7 @@ const Live = (function () {
   /* ---------------------------------------------------------------- 演示：一段六十秒的行程，循环 */
   const put = (k, v) => { fake[k] = [v, clock()]; }, SONG = [[1000, '天刚亮 车窗外有雾'], [6500, '沿着河 一直往西开'], [12000, '城市的灯 留在后视镜'], [18000, '山路弯弯 慢一点也好'], [24500, '风从左边来 云往右边走'], [31000, '前面的路 还有很长'], [37500, '停下来 看一会儿日落'], [44000, '再出发 天边有星光'], [51000, '一路向西 不着急到']];
   me.demo = function (on, scene) { me.demoOn = on; me.scene = scene || ''; for (const k in fake) delete fake[k]; raw = on ? fake : real;
-    fit = 1; shownAt = seenAt = estAt = seenV = est = acc = rpmF = outF = useF = D.pedalF = D.push = 0; rpmOn = mixed = false; parkT = held = 2; wordT = 0; D.el.word = ''; miss = {rpm: 9, power: 0, output: 0};
+    fit = 1; road = []; shownAt = seenAt = estAt = seenV = est = acc = rpmF = outF = useF = D.pedalF = D.push = 0; rpmOn = mixed = false; parkT = held = 2; wordT = 0; D.el.word = ''; miss = {rpm: 9, power: 0, output: 0};
     D.spd = D.rpm = null; D.spdF = D.real = D.pwrF = D.blink0 = D.blink = D.lamp.turnL = D.lamp.turnR = 0;
     D.turnL = D.turnR = false;
     if (!on) me.link = linked; };
