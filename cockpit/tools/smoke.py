@@ -3,7 +3,8 @@
 开关仪表盘、进程坏了自己回来、换新版这些，tools/smoke-cockpit.js 已经看过，这里没有。
 
   python cockpit/tools/smoke.py 车机.apk              全部，除了 soak
-  python cockpit/tools/smoke.py 车机.apk heat ring    只看这几样：heat media motion charge music navi can feeder why ring cams ball howl capture boot
+  python cockpit/tools/smoke.py 车机.apk heat ring    只看这几样：heat media motion charge music navi can feeder why ring cams ball howl
+                                                      capture gone crash phone boot
   python cockpit/tools/smoke.py 车机.apk soak         投着两块屏放 30 分钟，一分钟记一次内存、线程、打开的文件、处理器，看有没有漏
   python cockpit/tools/smoke.py - heat                不重装，用模拟器里已经有的，数据清空重来
 
@@ -102,14 +103,14 @@ def taken(p, kind=socket.SOCK_STREAM):
 
 
 def ports():
-    """挑四个端口：2300 到 2399 里用得了的。Windows 会自己占掉整段整段的，每次开机都不一样。上次留下的转发先收掉"""
+    """挑五个端口：2300 到 2399 里用得了的。Windows 会自己占掉整段整段的，每次开机都不一样。上次留下的转发先收掉"""
     for p in re.findall(rf'{SERIAL} tcp:(23\d\d) ', adb('forward', '--list')):
         adb('forward', '--remove', f'tcp:{p}')
     free = [p for p in range(2300, 2400) if not taken(p)]
-    if len(free) < 4:
-        raise SystemExit('2300 到 2399 里没有四个能用的端口')
-    PORT.update(zip(('', ':cluster', ':hud'), free))
-    emu.SCREENS = free[3]
+    if len(free) < 5:
+        raise SystemExit('2300 到 2399 里没有五个能用的端口')
+    PORT.update(zip(('', ':cluster', ':hud', 'phone'), free))
+    emu.SCREENS = free[4]
 
 
 def own(cmd, timeout=60):
@@ -132,13 +133,13 @@ def leave():
     return wait(lambda: CAR not in front(), 8)
 
 
-def windows(only='鸣野 (?:转向|小窗)'):
-    """屏上现在有本应用的哪些窗口：[(标题, 左, 上, 右, 下)]"""
+def windows(only='鸣野 (?:转向|小窗)', on=None):
+    """屏上现在有本应用的哪些窗口：[(标题, 左, 上, 右, 下)]。on 是只看哪一块屏"""
     out = []
     for b in sh('dumpsys window windows').split('Window #')[1:]:
         t, f = re.match(rf'\d+ Window\{{\w+ u\d+ ({only})\}}', b), re.search(r'mFrame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', b)
         # 刚加上、还没摆好的，和藏起来的，都不算
-        if t and f and f[3] != f[1] and 'mHasSurface=true' in b and 'isVisible=false' not in b:
+        if t and f and f[3] != f[1] and 'mHasSurface=true' in b and 'isVisible=false' not in b and (on is None or f'mDisplayId={on} ' in b):
             out.append((t[1], *map(int, f.groups())))
     return out
 
@@ -232,9 +233,9 @@ class Page:
                 time.sleep(.5)
         raise Lost(f'{self.who or "鸣野"}的网页接不上：{why}')
 
-    def eval(self, js):
+    def call(self, method, **params):
         self.n += 1
-        b = json.dumps({'id': self.n, 'method': 'Runtime.evaluate', 'params': {'expression': js, 'returnByValue': True, 'awaitPromise': True}}).encode()
+        b = json.dumps({'id': self.n, 'method': method, 'params': params}).encode()
         m, n = os.urandom(4), len(b)
         mask = (m * (n // 4 + 1))[:n]
         self.s.sendall(bytes([0x81]) + (bytes([128 | n]) if n < 126 else bytes([254]) + struct.pack('>H', n) if n < 65536 else bytes([255]) + struct.pack('>Q', n)) + m
@@ -244,9 +245,23 @@ class Page:
             n = struct.unpack('>H', self.f.read(2))[0] if n == 126 else struct.unpack('>Q', self.f.read(8))[0] if n == 127 else n
             r = json.loads(self.f.read(n))
             if r.get('id') == self.n:
-                if 'exceptionDetails' in r['result']:
-                    raise RuntimeError(js[:200] + ' → ' + json.dumps(r['result']['exceptionDetails'], ensure_ascii=False)[:600])
-                return r['result']['result'].get('value')
+                return r['result']
+            if r.get('method') == 'Inspector.detached':
+                raise OSError('画它的进程没了')
+
+    def eval(self, js):
+        r = self.call('Runtime.evaluate', expression=js, returnByValue=True, awaitPromise=True)
+        if 'exceptionDetails' in r:
+            raise RuntimeError(js[:200] + ' → ' + json.dumps(r['exceptionDetails'], ensure_ascii=False)[:600])
+        return r['result'].get('value')
+
+    def crash(self):
+        """把画它的那个进程弄没"""
+        self.run('window.old = 1')
+        try:
+            self.call('Page.crash')
+        except OSError:
+            self.s = None
 
 
 APP, DIAL, HUD = Page(''), Page(':cluster'), Page(':hud')
@@ -941,7 +956,8 @@ def cams(q):
 
 def ball(q):
     """仪表盘开着，离开应用就有悬浮球，不管它自己的开关；关掉仪表盘，按原来的开关"""
-    there = lambda: windows(CAR)
+    # 投在仪表、HUD 上的画面，窗口也叫这个名字。球是中控上的
+    there = lambda: windows(CAR, 0)
 
     def away(want, what):
         leave()
@@ -989,7 +1005,7 @@ def howl(q):
     wait(lambda: state()['parked'], 20)
     do('spec', do='use', id='tank400-hi4t-2024')
     # 头一次读总线也要停着，平安读满 20 秒，开起来才接着读
-    say(wait(lambda: 'busGoodAsk' in own('cat files/cockpit/bus.json'), 60, 1), '停着车，头一次读总线没事')
+    say(wait(lambda: links() and 'busGoodAsk' in own('cat files/cockpit/bus.json'), 60, 1), '停着车，头一次读总线没事', source('车内总线'))
     base = links()
     drive(1800, 42, 30)
     say(wait(lambda: api('rev')['rev']['speed'], 40, 1), '鸣野读得到车速', api('rev')['rev'])
@@ -1009,6 +1025,21 @@ def howl(q):
     note(f'变了以后 {time.time() - t:.1f} 秒跟上，连着 {links()} 条')
     api('rev', op='bus', on=False)
     say(wait(lambda: not links() and api('rev')['rev']['on'], 15), '不让读总线就断开，声浪还响着', links())
+    # 读不读，座舱和声浪是同一个开关：在哪边关的，另一边也不许连
+    turn(True)
+    page('cluster')
+    bus = lambda: f'{links()} 条，{state()["bus"]}，{source("车内总线")}'
+    time.sleep(6)
+    say(not links() and state()['bus'] is False, '声浪那边关的，打开仪表盘，座舱也不读', bus())
+    do('bus', on=True)
+    say(wait(lambda: links() == base, 40), '在座舱里打开，连上了', bus())
+    do('bus', on=False)
+    say(wait(lambda: not links(), 15), '在座舱里关掉，断开了', bus())
+    time.sleep(2)
+    say('关' in source('车内总线'), '关掉以后，没有又说“正在连接”', bus())
+    turn(False)
+    time.sleep(8)
+    say(not links() and api('rev')['rev']['on'], '座舱里关的，声浪自己也不去连', links())
     api('rev', op='bus', on=True)
     say(wait(lambda: links() and near(1500, 36, 12), 40, 1), '又让读，自己连上', f'{now()} {links()} 条')
     api('rev', op='follow', on=False)
@@ -1085,6 +1116,131 @@ def capture(q):
     say(wait(lambda: 'BoardActivity' in front(), 8), '返回键回到鸣野', front())
 
 
+# ---------------------------------------------------------------- 收得干净、坏了能回来
+
+
+def gone(q):
+    """收得干净：刚投上就收回、正复制着文件就关掉、座舱卡死了再关掉或者完全退出，进程、画面、半截文件都不留"""
+    q.gear('P')
+    cast()
+    for s in (0, .5, 1.5):
+        do('stop', out='cluster')
+        wait(lambda: ':cluster' not in alive(), 10)
+        do('project', out='cluster', display=out('cluster')['pick'], parked=True)
+        time.sleep(s)
+        do('stop', out='cluster')
+        time.sleep(5)
+        say(':cluster' not in alive(), f'投上 {s} 秒就收回，画面的进程也走了', alive())
+
+    own('dd if=/dev/zero of=files/cockpit/captures/smoke.bin bs=1048576 count=300')
+    APP.run("deckAsk({act: 'files', do: 'copy', root: 'captures', paths: ['smoke.bin'], toRoot: 'shared', toPath: ''}).catch(() => 0); 1")
+    job = wait(lambda: (lambda j: j and j['done'] and not j['over'] and j)(state()['job']), 5, .05)
+    turn(False)
+    turn(True)
+    page('cluster')
+    left = [(x['name'], x['size']) for x in do('files', do='list', root='shared', path='')['items'] if 'smoke' in x['name']]
+    say(job and not left, '正复制着文件就关掉仪表盘，不留半截', f'{job} {left}')
+    say(logs('文件', '已停下'), '是自己停下来的', logs('文件')[-3:])
+    own('rm files/cockpit/captures/smoke.bin')
+
+    # 允许了读歌名和方向盘加热，系统就总想把座舱的进程拉起来，这时最难收
+    sh(f'cmd notification allow_listener {CAR}/com.cockpitlab.car.MediaListener {ME}; settings --user {ME} put secure enabled_accessibility_services {CAR}/com.cockpitlab.car.SteerHeatService; '
+       f'settings --user {ME} put secure accessibility_enabled 1')
+    hot = lambda: wait(lambda: state()['steerHeat']['service'], 15, .3)
+    say(hot(), '方向盘加热接上了', state()['steerHeat'])
+    for what, rest, js in (('关掉仪表盘', [''], "api('deck', {op: 'turn', on: false, sure: true})"), ('完全退出', [], "api('quit', {})")):
+        # 上一轮刚投上就被结束了，座舱把这块屏锁着，要人点“重新启用”
+        if out('cluster')['state'] == 'locked':
+            do('unlock', out='cluster')
+        cast()
+        own(f'kill -STOP {alive()[":cockpit"]}')
+        t = time.time()
+        APP.run(js + '; 1')
+        say(wait(lambda: list(alive()) == rest, 30, .3), f'座舱卡死了，{what}：30 秒里进程全没了', alive())
+        note(f'{time.time() - t:.0f} 秒没的')
+        say(not rich(pixels('cluster')), '仪表上的画面也没了')
+        # 系统还会为方向盘加热把进程拉起来，隔得一次比一次久，来了要自己走
+        seen, t = {}, time.time()
+        while time.time() < t + 30:
+            for n, p in alive().items():
+                if n not in rest:
+                    seen.setdefault(f'{n} {p}', []).append(time.time() - t)
+            time.sleep(.1)
+        say(list(alive()) == rest and not rich(pixels('cluster')) and all(l[-1] - l[0] < 2 for l in seen.values()), '过 30 秒，没有留下进程，画面也没回来', f'{alive()} {seen}')
+        for k, l in seen.items():
+            note(f'第 {l[0]:.0f} 秒来过一下 {k}，待了 {l[-1] - l[0]:.1f} 秒')
+        open_app()
+        say(turn(True) and page('cluster'), '再打开，又能用')
+        say(hot(), '方向盘加热也接着', state()['steerHeat'])
+    say(state()['safe'], '连着两次没撑过一分钟，进了安全模式')
+    do('safeOff')
+    sh(f'settings --user {ME} delete secure enabled_accessibility_services')
+
+
+def crash(q):
+    """画网页的进程没了：只换一个新页面，鸣野自己不跟着没。没人看着时先不换。三分钟里第三次就先回到喊话那边"""
+    me, fresh, deck = alive()[''], lambda: APP.run("typeof old === 'undefined' && !!(window.S && window.deckAsk && DK.begun)"), lambda: APP.run("tab === 'deck'")
+    APP.crash()
+    t = time.time()
+    say(wait(fresh, 20, .2) and alive()[''] == me, '正看着时网页没了：换上新的，鸣野没跟着没', alive())
+    note(f'{time.time() - t:.1f} 秒换好')
+    say(wait(deck, 10), '还在座舱这一边')
+    leave()
+    time.sleep(3)       # 界面真的收起来，比别的应用到前面晚一点
+    APP.crash()
+    time.sleep(4)
+    say(alive()[''] == me and not wait(fresh, 1), '在后台时网页没了：鸣野还在，先不换', alive())
+    open_app('')
+    say(fresh() and alive()[''] == me, '再打开就是新的', alive())
+    page('cluster')
+    APP.crash()
+    say(wait(fresh, 20, .2) and alive()[''] == me and not wait(deck, 3), '三分钟里第三次：先回到喊话那一边', alive())
+
+
+def phone(q):
+    """手机存取整个车机存储：只给正连着的那台。在车机上断开，正传着的也一起断，不留半截"""
+    link = ROOT.parent / 'shared/src/com/car/talk/link'
+    w = build.javac(build.fresh(build.OUT / 'phone'), [str(ROOT / 'tools/phone/Phone.java'), *(str(link / f'{n}.java') for n in ('Wire', 'Pair', 'Guard'))], ['--release', '17'])
+    adb('forward', f'tcp:{PORT["phone"]}', 'tcp:18288')
+    p = subprocess.Popen([build.java('java'), '-Dstdout.encoding=UTF-8', '-cp', w, 'Phone', str(PORT['phone'])], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding='utf-8')
+
+    def ask(*a):
+        p.stdin.write(' '.join(map(str, a)) + '\n')
+        p.stdin.flush()
+    hear = lambda *a: (a and ask(*a), p.stdout.readline().strip())[1]
+    mine = lambda: [(x['name'], x['size']) for x in do('files', do='list', root='disk', path='Download')['items'] if 'smoke' in x['name']]
+    peer = lambda: api('state')['phone']['peer']
+    try:
+        for who in ('乙', '甲'):
+            ask(who, 'main')
+            say(wait(lambda: api('state')['phone']['ask'], 15), f'手机{who}来配对，车机上问了')
+            api('phone', op='allow')
+            say('"t":"hi"' in hear() and peer() == who, f'允许了，手机{who}连上了', peer())
+            if who == '乙':
+                api('phone', op='kick')
+                wait(lambda: not peer(), 5)
+        r = hear('甲', 'put', 'Download/smoke-phone.bin', 2, 0)
+        say('"ok":true' in r and mine() == [('smoke-phone.bin', 2 << 20)], '正连着的手机，能往车机里存', f'{r} {mine()}')
+        r = hear('甲', 'get', 'Download/smoke-phone.bin')
+        say(r == f'收到 {2 << 20}', '也能取', r)
+        r = hear('乙', 'get', 'Download/smoke-phone.bin')
+        say('没有连着' in r, '配对过、但没连着的那台，取不到', r)
+        r = hear('乙', 'put', 'Download/smoke-other.bin', 1, 0)
+        say('没有连着' in r, '也存不进去', r)
+        ask('甲', 'put', 'Download/smoke-half.bin', 20, 20)
+        say(wait(lambda: any('half' in n for n, _ in mine()), 8, .2), '大文件正在传')
+        t = time.time()
+        api('phone', op='kick')
+        r = hear()
+        say(r.startswith('断了') and time.time() - t < 5, '在车机上点断开，正传着的马上断', f'{r} {time.time() - t:.1f} 秒')
+        say(wait(lambda: mine() == [('smoke-phone.bin', 2 << 20)], 5), '传到一半的没有留下', mine())
+        r = hear('甲', 'get', 'Download/smoke-phone.bin')
+        say('没有连着' in r, '断开以后，它也取不到了', r)
+    finally:
+        p.kill()
+        do('files', do='delete', root='disk', paths=['Download/' + n for n, _ in mine()])
+
+
 # ---------------------------------------------------------------- 重启
 
 
@@ -1093,16 +1249,15 @@ def boot(q):
     q.gear('P')
     cast()
     plain()
-    sh(f'run-as {CAR} --user {ME} am startservice --user {ME} -n {CAR}/com.cockpitlab.car.CockpitService -a quit')
-    time.sleep(3)
-    sh(f'am force-stop {CAR}')
+    turn(False)
     # 稳定用过两次的屏，两分钟内断电才不上锁。这里把账补上，不用真等
     f = 'files/cockpit/settings.json'
     s = json.loads(own(f'cat {f}'))
     s['good.cluster'] = 3
     own(f'echo {base64.b64encode(json.dumps(s).encode()).decode()} | base64 -d > {f}')
-    open_app()
-    say(wait(lambda: out('cluster')['state'] == 'on', 40, .5), '打开应用，仪表自己投上', out('cluster'))
+    turn(True)
+    page('cluster')
+    say(wait(lambda: out('cluster')['state'] == 'on', 40, .5), '关掉仪表盘再打开，仪表自己投回去', out('cluster'))
     sh('sync')
     adb('reboot')
     time.sleep(10)
@@ -1179,7 +1334,7 @@ def soak(q, minutes=30):
 
 # ---------------------------------------------------------------- 开头和结尾
 
-PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, cams, ball, howl, capture, boot)}
+PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, cams, ball, howl, capture, gone, crash, phone, boot)}
 
 
 def ready(apk):
