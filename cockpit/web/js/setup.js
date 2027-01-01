@@ -52,7 +52,7 @@ const PAGES = {
     return (S.safe ? row('正在安全模式', SAFE, btn('解除', 'safeOff', '', 'hi')) : '')
       + row('测画面快慢', note, btn(b.on ? '停下' : '开始', 'bench', b.on ? '' : '1'))
       + (l.length ? '<div class=now>' + l.map(q => '<div><div class=d>' + esc(q.name) + '</div><div class=t>' + Math.round(q.fps) + ' 帧' + (q.fps < 45 ? '，卡' : '') + '</div></div>').join('') + '</div>' : '')
-      + row('演示数据', '没连上车也能看效果，开动以后自己关', seg('demo', S.demo || '', [['', '关'], ['drive', '行驶'], ['trail', '越野'], ['park', '停车']], 'demo'))
+      + row('演示数据', '没连上车也能看效果，开动以后自己关', seg('demo', S.set.demo || '', [['', '关'], ['drive', '行驶'], ['trail', '越野'], ['park', '停车']], 'demo'))
       + sub('数据来源') + S.sources.map(q => srcRow(q.name)).join('')
       + row('采集工具', '帮忙适配新车型时用', '', 'tools');
   }]
@@ -64,7 +64,7 @@ function paint() {
   put($('.list'), Object.keys(PAGES).map(k => { const q = PAGES[k]; return '<button class="item' + (k === at ? ' cur' : '') + '" data-do=at data-v=' + k + '><span class=ic>' + svg(q[0]) + '</span><div><div class=t>' + q[1] + '</div><div class="d cut">' + esc(q[2]()) + '</div></div></button>'; }).join(''));
   const q = deep ? DEEP[deep] : PAGES[at].slice(1, 2).concat(PAGES[at].slice(3)), car = at === 'car' && !deep;
   put($('.top'), '<div><h1>' + esc(q[0]) + '</h1><p>' + esc(q[1]()) + '</p></div>' + (deep ? btn('返回', 'up') : ''));
-  $('.detail').className = 'detail' + (car ? ' split' : '');
+  dress($('.detail'), 'detail' + (car ? ' split' : ''));
   if (!busy) put($('.scroll'), q[2]());
   put($('.detail>.foot'), q[3] ? q[3]() : '');
   if (deep === 'vals') Values.tick($('.scroll'));

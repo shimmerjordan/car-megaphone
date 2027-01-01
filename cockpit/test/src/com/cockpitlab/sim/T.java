@@ -106,6 +106,7 @@ final class T {
         TellTests.add();
         HubTests.add();
         LiveTests.add();
+        PageTests.add();
         EnergyTests.add();
         CarTests.add();
         PoseTests.add();

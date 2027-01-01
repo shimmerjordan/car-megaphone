@@ -29,7 +29,7 @@
   /* 接着仿真器时，数据从它那里来，攒着等网页来拿 */
   var stream = null, mail = [];
   function pull(after) {
-    if (!window.__SIM) return '';
+    if (!window.__SIM) return deck.pull ? deck.pull(after) : '';
     if (!stream || after <= 0 && stream.used) { if (stream) stream.close(); mail = []; stream = new EventSource('/live?after=0'); stream.onmessage = function (e) { mail.push(e.data); if (mail.length > 200) mail.shift(); }; }
     if (after > 0) stream.used = true;
     return mail.shift() || '';

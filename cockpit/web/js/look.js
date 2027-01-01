@@ -137,11 +137,11 @@ function looks() {
 function needs() {
   const l = board(), has = k => !!l && l.items.some(q => q.k === k && !q.hide), mu = source('音乐'), g = S.song || {}; if (!has('lyric') && !has('music')) return;
   if (mu && mu.action) return ask('要允许“读取通知”', '歌名、封面和歌词从播放器的通知里来。在打开的系统设置里，把“鸣野”打开。', [['去允许', () => mend('音乐'), 'hi']], '先不用');
-  if (has('lyric') && !g.asked) ask('要联网找歌词吗？', '播放器自己不给歌词时，按歌名到 lrclib.net 找。歌名和歌手会发过去。', [['打开', () => run({act: 'lrc', on: true}), 'hi']], '不用');
+  if (has('lyric') && !g.asked) ask('要联网找歌词吗？', '播放器自己不给歌词时，按歌名到 lrclib.net 找。歌名和歌手会发过去。', [['不用', () => run({act: 'lrc', on: false})], ['打开', () => run({act: 'lrc', on: true}), 'hi']], null);
 }
 const own = (s, l) => ({[PAGE]: s, [PAGE + 'Layout']: l});
 Object.assign(DO, {
-  theme(v) { const again = S.set.theme === v && !S.set.cluster; web({theme: v, cluster: ''}); if (v === 'photo' && (again || !S.set.photo && !(S.media || []).length)) DO.photoSet(); },
+  theme(v) { const again = S.set.theme === v && !S.set.cluster; web({theme: v, cluster: ''}); if (v === 'photo' && (again || (S.set.photoSrc === 'list' ? !(S.media || []).length : !S.set.photo))) DO.photoSet(); },
   tpl(v) { web({[PAGE]: v}); needs(); },
   mine(v) { const q = saved().filter(x => x.id === v)[0]; if (q) { web(own('own', q.layout)); needs(); } },
   mineDrop(v) { const q = saved().filter(x => x.id === v)[0]; if (q) ask('删除“' + q.name + '”？', '', [['删除', () => run({act: 'layoutDrop', id: v}), 'hi']]); },

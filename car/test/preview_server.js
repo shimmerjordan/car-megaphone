@@ -19,6 +19,9 @@ function deck(f, q, r) {
     return true;
   }
   if (!/^\/(call|live|photo|wrap|cover|media\/.*|cars\/.*|cam\/.*)$/.test(f)) return false;
+  /* 没有仿真器时，图片都拿一张现成的顶上 */
+  const some = path.join(WEB, 'art/thumb/coast.webp');
+  if (!SIM && /^\/(photo|wrap|cover|media\/.*)$/.test(f) && fs.existsSync(some)) { r.writeHead(200, {'Content-Type': 'image/webp'}); fs.createReadStream(some).pipe(r); return true; }
   if (!SIM) { r.writeHead(404); r.end(); return true; }
   const h = Object.assign({}, q.headers, {host: new URL(SIM).host});      // 仿真器只认从它自己那儿来的
   delete h.origin;

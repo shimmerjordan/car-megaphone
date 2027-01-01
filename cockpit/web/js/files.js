@@ -1,6 +1,6 @@
 /* “文件”：看、删、改名、复制、移动车机里的文件。都在车机那边做，这里只列出来、点一点。 */
 'use strict';
-const Box = {root: '', path: '', items: null, bad: '', roots: [], pick: {}, clip: null, sort: 'at', most: 200, told: 0};
+const Box = {root: '', path: '', items: null, bad: '', roots: [], pick: {}, clip: null, sort: 'at', most: 200, told: null};
 const canSee = n => /\.(jpe?g|png|webp|gif|bmp)$/i.test(n), two = n => (n < 10 ? '0' : '') + n;
 const when = t => { const d = new Date(t); return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()); };
 const fdo = (d, o) => call(Object.assign({act: 'files', do: d}, o));
@@ -71,6 +71,7 @@ const FILE_DO = {
 };
 /* 做完一件就重新读一遍，再说一声结果 */
 function filesTick() {
-  const j = S.job; if (!j || !j.over || Box.told === j.id) return;
+  const j = S.job; if (Box.told == null) Box.told = j && j.over ? j.id : 0;      // 打开这一页以前就做完的，不再说
+  if (!j || !j.over || Box.told === j.id) return;
   Box.told = j.id; if (j.msg) say(j.msg); if (Box.root) again();
 }

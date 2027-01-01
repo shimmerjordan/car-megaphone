@@ -38,12 +38,12 @@ let shaken = false;
 const drawn = () => js('new Promise(function(r){requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(r,50)})})})');
 const still = async () => { if (shaken) { shaken = false; await drawn(); } };
 const touch = async (type, x, y) => { const up = type === 'touchEnd' || type === 'touchCancel'; if (!up) await still(); return send('Input.dispatchTouchEvent', {type, touchPoints: up ? [] : [{x, y}]}); };
-/** 要按的东西在哪。还没出来就等它出来，还在动（弹层正往上滑）就等它停稳再按，最多等 8 秒：机器一慢，过了几百毫秒也不一定好了 */
-async function at(sel, n) {
+/** 要按的东西在哪。deck 是在座舱那块 iframe 里找。还没出来就等它出来，还在动（弹层正往上滑）就等它停稳再按，最多等 8 秒：机器一慢，过了几百毫秒也不一定好了 */
+async function at(sel, n, deck) {
   const p = await js(`new Promise(function(ok){var t=Date.now(),was=[0,0],same=0;(function look(){
-    var e=document.querySelectorAll(${JSON.stringify(sel)})[${n || 0}],late=Date.now()-t>8000,r,p;
+    var F=${deck ? 'DK.frame' : '{contentDocument:document}'},e=F&&F.contentDocument&&F.contentDocument.querySelectorAll(${JSON.stringify(sel)})[${n || 0}],late=Date.now()-t>8000,r,p,o;
     if(!e)return late?ok(null):setTimeout(look,50);
-    e.scrollIntoView({block:'nearest'});r=e.getBoundingClientRect();p=[r.left+r.width/2,r.top+r.height/2];
+    e.scrollIntoView({block:'nearest'});r=e.getBoundingClientRect();o=${deck ? 'F.getBoundingClientRect()' : '{left:0,top:0}'};p=[o.left+r.left+r.width/2,o.top+r.top+r.height/2];
     same=Math.abs(p[0]-was[0])<3&&Math.abs(p[1]-was[1])<3?same+1:0;was=p;
     if(late||same>1)return ok(p);                       // 刚要动的头一两帧看着也是不动的，连着三帧没动才算
     requestAnimationFrame(look)})()})`);
@@ -52,7 +52,7 @@ async function at(sel, n) {
 }
 /** 等 code 成立，最多等 8 秒。跟着状态走，不按固定时间等，电脑忙的时候也不会误报 */
 async function till(code) { for (const t = Date.now(); Date.now() - t < 8000; await sleep(50)) if (await js(code)) return true; return false; }
-async function tap(sel, n) { const [x, y] = await at(sel, n); await touch('touchStart', x, y); await sleep(40); await touch('touchEnd'); await sleep(160); }
+async function tap(sel, n, deck) { const [x, y] = await at(sel, n, deck); await touch('touchStart', x, y); await sleep(40); await touch('touchEnd'); await sleep(160); }
 async function shot(name) {
   const r = await send('Page.captureScreenshot', {format: 'png'});
   fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(r.data, 'base64'));
@@ -2311,6 +2311,7 @@ const STEPS = {
     check(!Object.keys(seen).length, '所有按钮够大、文字够大、没有挤出去的字 ' + (Object.keys(seen).length ? JSON.stringify(seen) : ''));
   }
 };
+Object.assign(STEPS, require('./deck.js')({js, go, tap, at, touch, till, sleep, shot, check, drawn, text, base: () => 'http://127.0.0.1:' + HTTP + '/?bg=0'}));
 
 (async () => {
   fs.mkdirSync(out, {recursive: true});

@@ -14,6 +14,7 @@ const $ = (s, el) => (el || document).querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 /** 内容变了才重画，滚到哪不变 */
 const put = (el, html) => { if (!el || el.h === html) return; const y = el.scrollTop; el.h = html; el.innerHTML = html; el.scrollTop = y; };
+const dress = (el, c) => { if (el.className !== c) el.className = c; };
 const unit = () => parseFloat(document.documentElement.style.fontSize);
 
 /* 1rem 多大跟着鸣野的窗口走；单独打开时照 2736×980 自己算 */
@@ -101,7 +102,7 @@ const Sheet = (function () {
     if ($('h2', box).textContent !== title) $('h2', box).textContent = title;
     put(q.body, (o.html ? o.html() : '') + (keys.length ? '<div class=foot>' + keys.map(k => btn(esc(k[0]), k[1], '', k[2])).join('') + '</div>' : ''));
     if (q.fresh) { q.fresh = false; q.body.scrollTop = q.y || 0; }
-    mask.className = 'show ' + (o.size || '') + ($('input,textarea', q.body) ? ' type' : '');
+    dress(mask, 'show ' + (o.size || '') + ($('input,textarea', q.body) ? ' type' : ''));
   }
   function shut(q) { const i = list.indexOf(q); if (i < 0) return; list.splice(i, 1); if (document.activeElement) document.activeElement.blur(); paint(); if (q.o.closed) q.o.closed(); }
   me.open = o => { const old = list.filter(q => q.o.id === o.id)[0]; if (old) list.splice(list.indexOf(old), 1); list.push({o, y: old ? old.y : 0}); paint(); return top().body; };

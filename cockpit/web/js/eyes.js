@@ -17,8 +17,8 @@ function paint() {
   const C = S.cams, R = ring(), on = R && R.on, l = on ? seats() : [], me = l.filter(q => q.id === eye)[0];
   if (!me) eye = '';
   put($('.cams'), on ? (me ? [me] : l).map(q => '<button class=cam data-do=eye data-v="' + esc(q.id) + '"><span></span><b>' + seatName(q.seat) + '</b></button>').join('') : off(C, R));
-  $('.cams').className = 'cams' + (!on ? ' off' : me ? ' one' : '');
-  put($('.top'), '<div><h1>' + (me ? '“' + seatName(me.seat) + '”这一路' : '影像') + '</h1>' + (on ? '<p>' + esc(me ? fps(me) : R.sure ? '点一块画面，放大、调整' : '点一块画面，可以改它是哪边') + '</p>' : '') + '</div>' + (me ? btn('看四路', 'eye', me.id) : ''));
+  dress($('.cams'), 'cams' + (!on ? ' off' : me ? ' one' : ''));
+  put($('.top'), '<div><h1>' + (me ? ({front: '前面', rear: '后面', left: '左边', right: '右边'}[me.seat] || '没选是哪边的') + (me.seat ? '这一路' : '一路') : '影像') + '</h1>' + (on ? '<p>' + esc(me ? fps(me) : R.sure ? '点一块画面，放大、调整' : '点一块画面，可以改它是哪边') + '</p>' : '') + '</div>' + (me ? btn('看四路', 'eye', me.id) : ''));
   if (!busy) put($('.scroll'), me ? one(me) : rest(C, R, on));
   place();
 }
