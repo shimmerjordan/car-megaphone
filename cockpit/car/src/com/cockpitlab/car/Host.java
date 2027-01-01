@@ -15,6 +15,8 @@ public interface Host {
     /** 正在跑的是哪一版，不一定是装着的那一版 */
     String version();
     int code();
+    /** 仓库里的一个文字文件，path 从仓库最外面算起。要上网，会等；取不到时，抛的话能直接给人看 */
+    String repo(String path) throws IOException;
     /** 点通知要打开的界面 */
     Intent home(Context c);
     /** 界面卡死，这个进程马上要自己结束 */

@@ -115,7 +115,6 @@ final class T {
         BusTests.add();
         KeyTests.add();
         BoardTests.add();
-        UpTests.add();
         CamTests.add();
         ShowTests.add();
         PhoneTests.add();

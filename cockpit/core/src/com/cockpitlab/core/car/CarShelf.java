@@ -3,7 +3,6 @@ package com.cockpitlab.core.car;
 import com.cockpitlab.core.Platform;
 import com.cockpitlab.core.guard.Prefs;
 import com.cockpitlab.core.json.Json;
-import com.cockpitlab.core.up.Fetch;
 
 import java.io.File;
 import java.io.IOException;
@@ -288,13 +287,13 @@ public final class CarShelf {
 
     // ------------------------------------------------------------ 网上的
 
-    /** 仓库 cars/ 里的。要上网，不能在界面线程上 */
+    private static final String REPO = "cockpit/cars/";
+
+    /** 仓库 cockpit/cars/ 里的。要上网，不能在界面线程上 */
     public List<Object> online() throws IOException {
-        Fetch net = pf.net();
-        if (net == null) throw new IOException("这里不能上网");
         List<Object> l = new ArrayList<Object>();
         List<CarFile> mine = all();
-        for (Object o : CarFile.list(net.text("cars/index.json"))) {
+        for (Object o : CarFile.list(pf.repo(REPO + "index.json"))) {
             Map<String, Object> m = Json.obj(o);
             String id = Json.str(m, "id", "");
             if (l.size() >= 100 || !id.matches("[a-z0-9][a-z0-9-]{2,47}") || id.equals(OTHER)) continue;
@@ -308,8 +307,8 @@ public final class CarShelf {
 
     /** 从网上收下一份 */
     public String fetch(String id) throws IOException {
-        if (!id.matches("[a-z0-9][a-z0-9-]{2,47}") || pf.net() == null) throw new IOException("没有这份配置");
-        return add(pf.net().text("cars/" + id + ".json"));
+        if (!id.matches("[a-z0-9][a-z0-9-]{2,47}")) throw new IOException("没有这份配置");
+        return add(pf.repo(REPO + id + ".json"));
     }
 
     // ------------------------------------------------------------ 分享

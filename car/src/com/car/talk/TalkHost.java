@@ -1316,6 +1316,8 @@ public class TalkHost {
     static final AtomicInteger moving = new AtomicInteger();
     /** 上一次点东西是什么时候 */
     private volatile long acted;
+    /** 座舱要等到什么时候才能重启，空的是现在就行，null 是还没问过 */
+    private volatile String hold;
 
     /** 换上新版要重启一下：等到没在说话、没在放、没在传，也没人正在点 */
     private final Again.Host swap = new Again.Host() {
@@ -1324,10 +1326,10 @@ public class TalkHost {
                     || Scenes.get(app).speaking().length() > 0 || AutoPlay.get(app).title().length() > 0 || moving.get() > 0 || mind.busy() || Sing.get(app).count() > 0 || SystemClock.elapsedRealtime() - acted < 4000 || held();
         }
         /** 仪表正投着、车在走：换版本会黑一下，等停好再换。座舱要隔着进程问，先问着，下次来看答案 */
-        private volatile String hold = "还没问过";
         private volatile boolean asking;
         private boolean held() {
-            if (!deck.up()) return false;
+            if (!deck.up()) { hold = null; return false; }
+            if (hold == null) hold = "过几秒";
             if (!asking) {
                 asking = true;
                 new Thread(new Runnable() { @Override public void run() { hold = deck.hold(); asking = false; } }, "cockpit-hold").start();
@@ -1375,8 +1377,9 @@ public class TalkHost {
                 a.install(false);
             }
         }
-        return ok().put("up", update.json(AppVersion.NAME));
+        return ok().put("up", upJson());
     }
+    private JSONObject upJson() throws Exception { return update.json(AppVersion.NAME).put("hold", hold == null ? "" : hold); }
 
     Update update() { return update; }
 
@@ -1672,7 +1675,7 @@ public class TalkHost {
         o.put("tell", Tell.on());
         CarFile f0 = Cars.now(app);
         o.put("model", new JSONObject().put("id", f0.id).put("name", f0.name).put("short", f0.brief).put("wheel", f0.wheel > 0));
-        o.put("up", update.json(AppVersion.NAME));
+        o.put("up", upJson());
         o.put("ball", new JSONObject().put("on", sp.getBoolean("ball", true))
                 .put("showing", FloatBallService.running).put("allowed", FloatBallService.canDraw(app))
                 .put("size", sp.getString("ball_sz", "m")).put("tap", sp.getString("ball_tap", "open"))

@@ -175,7 +175,7 @@ public final class PageApi {
             src.add(Json.map("name", e.getKey(), "state", e.getValue().state, "action", e.getValue().action));
         Map<String, Object> r = Json.map("version", c.pf.version(), "outs", outs, "screens", scr, "sources", src, "demo", c.sig.isDemo(), "qnx", c.qnxOn(), "bus", c.busOn(), "keys", c.keysOn(), "spec", c.cars.brief(),
                 "parked", c.truth.parked(c.pf.up()), "auto", c.autoEnabled(), "held", c.held(), "safe", c.guard.safeMode(), "fgOnly", c.foregroundOnly(), "capture", c.cap.phase(), "say", Arrays.asList(c.ui.said()), "wall", c.wallNote(), "bench", c.benchFacts(), "set", c.web(), "hudSeen", c.live.get("hudFw") != null, "layouts", c.layouts(), "media", c.media.list(), "mediaMax", MediaBox.MAX_BYTES, "steerHeat", c.steerHeat.state(), "cams", c.cams.state(), "job", c.desk.state(), "tell", c.reports.state(),
-                "song", Json.map("online", c.song.online(), "asked", c.song.asked()), "up", c.update());
+                "song", Json.map("online", c.song.online(), "asked", c.song.asked()));
         Extra e = extra;
         // 平台自己的状况：用哪种画法，能不能用系统的选图
         try {

@@ -148,7 +148,7 @@
   /* 手上没事了就换：真的会重新打开，这里只是换个版本号 */
   function swap() {
     if (up.state !== 'swap') return;
-    if (hearing() || d.now || d.music.playing) return setTimeout(swap, 300);
+    if (hearing() || d.now || d.music.playing || up.hold) return setTimeout(swap, 300);
     d.swapped = true;
     Object.assign(up, {now: up.ver, ver: '', state: '', ask: false});
     window.refresh();
@@ -657,7 +657,7 @@
   };
   d.noext = T300 || T500;
   var SLOW = ['rec/stop', 'sound/builtins', 'tts', 'files', 'import', 'channel/probe', 'diag', 'report', 'bg/list', 'bg/pick', 'mind?look', 'cars?online', 'cars?fetch', 'cars?files', 'auto?find', 'auto?here', 'morph?save', 'morph?hear'], QR = '';
-  window.__mock = {d: d, deck: deck, W: W, api: api, morph: morph, fakeMorph: fakeMorph, scene: scene, auto: auto, of: function (k) { return scene.list.filter(function (x) { return x.key === k; })[0]; }, book: book, mind: mind, fakeMind: fakeMind, fakeShop: fakeShop, gotVoice: gotVoice, voices: voices, have: have, back: function () { return back; }, shelf: SHELF, backOf: backOf, ownBack: ownBack, join: join, take: function (from, ago, dur) { takes.unshift({id: 't' + now() + (ago || ''), at: now() - (ago || 0) * 60000, dur: dur || 2400, from: from, name: '', wave: envelope(64, 4)}); takes.length = Math.min(10, takes.length); }, say: say, qr: function (s) { QR = s; }};
+  window.__mock = {d: d, deck: deck, up: up, W: W, api: api, morph: morph, fakeMorph: fakeMorph, scene: scene, auto: auto, of: function (k) { return scene.list.filter(function (x) { return x.key === k; })[0]; }, book: book, mind: mind, fakeMind: fakeMind, fakeShop: fakeShop, gotVoice: gotVoice, voices: voices, have: have, back: function () { return back; }, shelf: SHELF, backOf: backOf, ownBack: ownBack, join: join, take: function (from, ago, dur) { takes.unshift({id: 't' + now() + (ago || ''), at: now() - (ago || 0) * 60000, dur: dur || 2400, from: from, name: '', wave: envelope(64, 4)}); takes.length = Math.min(10, takes.length); }, say: say, qr: function (s) { QR = s; }};
   window.CarTalkHost = {
     pull: pull,
     eyes: function (s) { deck.eyes = JSON.parse(s); },

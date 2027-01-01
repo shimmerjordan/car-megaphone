@@ -287,7 +287,7 @@ final class CockpitLink implements ServiceConnection {
     String hold() {
         IBinder b = gate;
         String s = b == null ? null : Gate.call(b, "{\"act\":\"hold\"}");
-        try { return s == null ? "" : new JSONObject(s).optString("why"); } catch (JSONException e) { return ""; }
+        try { JSONObject o = s == null ? null : new JSONObject(s); return o == null || o.isNull("why") ? "" : o.optString("why"); } catch (JSONException e) { return ""; }
     }
 
     // ---------------------------------------------------------------- 说话

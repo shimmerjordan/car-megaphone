@@ -1798,6 +1798,9 @@ const STEPS = {
     await sleep(2400);
     await shot('up-wait');
     check(/当前操作结束后/.test(await sheet()) && !await js('__mock.d.swapped'), '正在放歌，先等着');
+    await js(`__mock.d.music.playing=false;__mock.up.hold='停好车、挂 P 挡后';refresh();1`);
+    check(await till(`/停好车、挂 P 挡后自动重启更新/.test(document.querySelector('#sheet').textContent)`) && !await js('__mock.d.swapped'), '仪表正投着、车在走：等停好再换，写清楚', await sheet());
+    await js(`__mock.up.hold='';__mock.api['music/play']({id:'m1'});refresh();1`); await till(`/当前操作结束后/.test(document.querySelector('#sheet').textContent)`);
     await tap(doing('up:now'));
     await sleep(500);
     check(await js('__mock.d.swapped && S.news') === '', '也可以不等，马上换');

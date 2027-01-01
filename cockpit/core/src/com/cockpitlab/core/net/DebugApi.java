@@ -272,7 +272,7 @@ public final class DebugApi implements HttpServer.Handler {
     /** 日志里给人看的名字 */
     private static String actName(String act) {
         String[] a = {"pick", "选屏", "project", "投屏", "confirm", "画面正常，保留", "stop", "停止", "restore", "恢复原厂", "unlock", "解除锁定", "demo", "切换数据", "scene", "换场景",
-                "theme", "换主题", "qnxlink", "实车数据", "web", "改画面设置", "layoutSave", "存模板", "layoutDrop", "删模板", "fgonly", "仅前台投屏", "install", "安装", "update", "更新",
+                "theme", "换主题", "qnxlink", "实车数据", "web", "改画面设置", "layoutSave", "存模板", "layoutDrop", "删模板", "fgonly", "仅前台投屏", "install", "安装",
                 "steerHeat", "方向盘加热", "steerHeatSettings", "打开无障碍设置", "steerHeatDump", "记下空调按钮",
                 "mediaMove", "调整轮播顺序", "mediaDrop", "删除轮播媒体",
                 "camSet", "改摄像头设置", "camSeat", "认摄像头", "camSure", "确认环视的位置", "camLook", "调摄像头画面", "camTry", "试一下转向小窗", "camWindow", "要悬浮窗权限", "camAgain", "重新启用摄像头"};
@@ -312,10 +312,6 @@ public final class DebugApi implements HttpServer.Handler {
             if (!c.pf.tap(x, y)) c.ui.remoteTap(x, y);
         } else if (act.equals("tools")) {
             if (!c.pf.tools(Json.bool(m, "on", true))) throw new Halt(409, "座舱工坊没有在车机上打开");
-        }
-        else if (act.equals("update")) {
-            if (c.pf.updates() == null || !c.pf.updates().act(Json.str(m, "do", ""))) throw new Halt(400, "没有这个动作");
-            return Json.map("ok", true, "up", c.update());
         }
         else if (act.equals("steerHeat")) return c.steerHeat.set(Json.bool(m, "on", true), who);
         else if (act.equals("steerHeatSettings")) return c.steerHeat.settings();

@@ -10,8 +10,6 @@ import com.cockpitlab.core.car.What;
 import com.cockpitlab.core.json.Json;
 import com.cockpitlab.core.net.PageApi;
 import com.cockpitlab.core.sig.Sig;
-import com.cockpitlab.core.up.Fetch;
-import com.sun.net.httpserver.HttpServer;
 
 import java.io.File;
 import java.io.IOException;
@@ -71,30 +69,6 @@ final class CarTests {
         List<String> l = new ArrayList<>();
         for (Object o : Json.arr(m.get("list"))) l.add(Json.str(Json.obj(o), "id", ""));
         return l;
-    }
-
-    /** 仓库的假网站：路径 → 内容 */
-    private static final class Repo implements AutoCloseable {
-        final HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-        final Map<String, String> files = new HashMap<>();
-
-        Repo() throws IOException {
-            http.createContext("/", x -> {
-                String s = files.get(x.getRequestURI().getPath());
-                byte[] b = (s == null ? "没有" : s).getBytes(StandardCharsets.UTF_8);
-                x.sendResponseHeaders(s == null ? 404 : 200, b.length);
-                x.getResponseBody().write(b);
-                x.close();
-            });
-            http.start();
-        }
-
-        Fetch net() {
-            String at = "http://127.0.0.1:" + http.getAddress().getPort();
-            return new Fetch(at + "/repos/o/r", at + "/o/r", at + "/cdn/o/r/-");
-        }
-
-        @Override public void close() { http.stop(0); }
     }
 
     static void add() {
@@ -375,30 +349,25 @@ final class CarTests {
                 b.quit();
             });
             g.test("网上的：列出来，收一份，断网说得清", () -> {
-                try (Repo w = new Repo()) {
-                    Sim s = new Sim(tmp(), UiTests.SCREENS);
-                    s.machine.net = w.net();
-                    PageApi p = new PageApi(s.start());
-                    String none = Json.str(cars(p, "online"), "error", "");
-                    yes(none.contains("没有找到"), none);
-                    // 镜像上没有，GitHub 上有
-                    w.files.put("/o/r/raw/main/cars/index.json", Json.write(List.of(Json.map("id", "tank300-2024", "name", "坦克 300", "rev", 20270301, "models", List.of("noch sa8155_v35_p02")), Json.map("id", "../bad", "name", "坏的"), Json.map("id", CarShelf.FIRST, "name", "新的", "rev", 20270401))));
-                    w.files.put("/cdn/o/r/-/git/raw/main/cars/tank300-2024.json", Json.write(Json.map("format", 1, "id", "tank300-2024", "name", "坦克 300", "rev", 20270301)));
-                    List<Object> l = Json.arr(cars(p, "online").get("list"));
-                    eq(2, l.size());
-                    eq(true, Json.obj(l.get(0)).get("fits"));
-                    eq(0, Json.obj(l.get(0)).get("had"));
-                    eq(s.app().car().rev, Json.obj(l.get(1)).get("had"));
-                    eq("tank300-2024", cars(p, "fetch", "id", "tank300-2024").get("id"));
-                    yes(ids(cars(p, "list")).contains("tank300-2024"), "没收下");
-                    yes(cars(p, "fetch", "id", "../x").get("error") != null, "路径跑出去了");
-                    s.machine.net = new Fetch("http://127.0.0.1:1/x", "http://127.0.0.1:1/y", "http://127.0.0.1:1/z");
-                    s.quit();
-                    p = new PageApi(s.start());
-                    String off = Json.str(cars(p, "online"), "error", "");
-                    yes(off.contains("网"), "看不懂：" + off);
-                    s.quit();
-                }
+                Map<String, String> w = new HashMap<>();
+                Sim s = new Sim(tmp(), UiTests.SCREENS);
+                PageApi p = new PageApi(s.start());
+                String none = Json.str(cars(p, "online"), "error", "");
+                yes(none.contains("不能上网"), none);
+                s.machine.repo = path -> { String x = w.get(path); if (x == null) throw new IOException("网上没有找到"); return x; };
+                none = Json.str(cars(p, "online"), "error", "");
+                yes(none.contains("没有找到"), none);
+                w.put("cockpit/cars/index.json", Json.write(List.of(Json.map("id", "tank300-2024", "name", "坦克 300", "rev", 20270301, "models", List.of("noch sa8155_v35_p02")), Json.map("id", "../bad", "name", "坏的"), Json.map("id", CarShelf.FIRST, "name", "新的", "rev", 20270401))));
+                w.put("cockpit/cars/tank300-2024.json", Json.write(Json.map("format", 1, "id", "tank300-2024", "name", "坦克 300", "rev", 20270301)));
+                List<Object> l = Json.arr(cars(p, "online").get("list"));
+                eq(2, l.size());
+                eq(true, Json.obj(l.get(0)).get("fits"));
+                eq(0, Json.obj(l.get(0)).get("had"));
+                eq(s.app().car().rev, Json.obj(l.get(1)).get("had"));
+                eq("tank300-2024", cars(p, "fetch", "id", "tank300-2024").get("id"));
+                yes(ids(cars(p, "list")).contains("tank300-2024"), "没收下");
+                yes(cars(p, "fetch", "id", "../x").get("error") != null, "路径跑出去了");
+                s.quit();
             });
             g.test("换一份：车在走不让换；换了以后原来读到的都收回，日志重新接", () -> {
                 try (FakeQnx f = new FakeQnx(0, false)) {

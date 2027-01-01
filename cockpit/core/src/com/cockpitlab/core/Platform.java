@@ -6,11 +6,10 @@ import com.cockpitlab.core.cap.Tape;
 import com.cockpitlab.core.gfx.Gfx;
 import com.cockpitlab.core.guard.Guard;
 import com.cockpitlab.core.net.Tell;
-import com.cockpitlab.core.up.Fetch;
-import com.cockpitlab.core.up.Updater;
 
 import java.io.Closeable;
 import java.io.File;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
@@ -100,15 +99,12 @@ public interface Platform extends Guard.Clock {
     /** 能直接把日志发给作者。这个安装包没有收件地址时返回 null */
     default Tell tell() { return null; }
 
-    /** 去仓库取文件用的。不能上网的返回 null */
-    default Fetch net() { return null; }
+    /** 仓库里的一个文字文件，path 从仓库最外面算起。要上网，不能在界面线程上；取不到时，抛的话能直接给人看 */
+    default String repo(String path) throws IOException { throw new IOException("这里不能上网"); }
 
     /** 车机型号和系统版本，用来挑车型配置 */
     default String model() { return ""; }
     default String build() { return ""; }
-
-    /** 应用自己的更新。仿真器里没有，返回 null */
-    default Updater updates() { return null; }
 
     /** 装一个安装包。是本应用的新版就自己换上，别的打开系统安装界面，最后一步由人在车机屏幕上确认。返回给用户看的话 */
     String install(File apk) throws Exception;

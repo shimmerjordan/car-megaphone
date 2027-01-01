@@ -252,9 +252,7 @@ public final class Cockpit {
 
     /** 现在不能换新版的原因，能换就是 null */
     public String holdUpdate() {
-        if (Boolean.FALSE.equals(truth.parked(pf.up()))) return "停好车、挂 P 挡以后再换";
-        if (waking()) return WAKING;
-        return cap.busy() ? "正在采集，采完再换" : null;
+        return Boolean.FALSE.equals(truth.parked(pf.up())) ? "停好车、挂 P 挡后" : waking() ? "过几秒" : cap.busy() ? "采集结束后" : "";
     }
 
     /** 马上要重新启动。记下正在投哪几块，收回来，正常退出 */
@@ -1450,11 +1448,8 @@ public final class Cockpit {
         return Json.map("version", pf.version(), "name", hello().get("name"), "safeMode", guard.safeMode(), "findings", guard.findings(),
                 "demo", sig.isDemo(), "scene", demo.scene(), "parked", pk, "outs", outs, "screens", scr, "signals", vals,
                 "sources", srcs, "run", run, "theme", theme.id, "themes", th, "roots", files.roots(), "job", desk.state(), "seq", box.lastSeq(), "logError", box.writeError(),
-                "capture", cap.phase(), "web", web(), "media", media.list(), "looks", oldDraw() ? null : Looks.all(), "steerHeat", steerHeat.state(), "cams", cams.state(), "up", update());
+                "capture", cap.phase(), "web", web(), "media", media.list(), "looks", oldDraw() ? null : Looks.all(), "steerHeat", steerHeat.state(), "cams", cams.state());
     }
-
-    /** 应用更新到哪一步了，没有这个功能就是 null */
-    public Map<String, Object> update() { return pf.updates() == null ? null : pf.updates().state(); }
 
     /** 诊断报告。去掉配对信息；不含车架号、位置和序列号 */
     public Map<String, Object> report() {

@@ -1058,7 +1058,7 @@ final class LiveTests {
                     yes(c.truth.parked(c.pf.up()) == null, "歇着还知道车停没停");
                     c.rouse();
                     eq(false, c.truth.parked(c.pf.up()));
-                    eq("停好车、挂 P 挡以后再换", c.holdUpdate());
+                    eq("停好车、挂 P 挡后", c.holdUpdate());
                     yes(System.nanoTime() - from < 4_000_000_000L * SLOW, "醒得太慢");
                     await("门关着", 2000, () -> Long.valueOf(0).equals(c.live.get("dFL")));
                     // 手机看着，一直读；不看了又歇
@@ -1146,14 +1146,14 @@ final class LiveTests {
                     c.onUi(() -> { c.onForeground(); return null; });
                     c.feed(Sig.SPEED, 0, "定位", 5);
                     eq(null, c.truth.parked(c.pf.up()));
-                    eq("正在看车停好没有，过几秒再点", c.holdUpdate());
+                    eq("过几秒", c.holdUpdate());
                     eq("正在看车停好没有，过几秒再点", c.pose.levelNow());
                     await("连上了", 4000, () -> f.ran.get(f.ran.size() - 1).equals(MORE + " -W"));
                     c.feed(Sig.SPEED, 0, "定位", 5);
                     eq(null, c.truth.parked(c.pf.up()));
                     f.log("avasSvr.1753217", "slog", STOOD);
                     await("停好了", 3000, () -> Boolean.TRUE.equals(c.truth.parked(c.pf.up())));
-                    eq(null, c.holdUpdate());
+                    eq("", c.holdUpdate());
                     s.quit();
                 }
             });

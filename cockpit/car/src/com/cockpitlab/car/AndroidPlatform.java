@@ -42,6 +42,7 @@ import com.cockpitlab.droid.Pack;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -384,6 +385,7 @@ final class AndroidPlatform implements Platform {
     @Override public List<String> bus() { return EMULATOR ? Arrays.asList("10.0.2.2:18401") : null; }
     @Override public String model() { return Build.MODEL; }
     @Override public String build() { return Build.DISPLAY; }
+    @Override public String repo(String path) throws IOException { return App.host().repo(path); }
     @Override public Keys keys() { return new CarKeys(app.getPackageName()); }
     @Override public int adbPort() { return 5555; }
     @Override public void collect(Capture.Shelf s) { new Collect(app, this).all(s); }

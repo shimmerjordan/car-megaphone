@@ -13,6 +13,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -52,12 +53,10 @@ public final class SimPlatform implements Platform {
         public volatile List<String> bus = List.of();
         /** 假的适配服务，没有就是 null */
         public volatile Keys keys;
-        /** 去仓库取文件，只有测试里有 */
-        volatile com.cockpitlab.core.up.Fetch net;
+        /** 仓库里有哪些文件，只有测试里有 */
+        volatile Repo repo;
         /** 读到叫这个名字的参数时一直不回来 */
         volatile String stuck = "";
-        /** 应用自己的更新，只有测试里有 */
-        volatile com.cockpitlab.core.up.Updater updates;
         /** 正在录的时间线，虚拟车有变化就往里写 */
         volatile Tape tape;
         /** 一启动就去连实车数据 */
@@ -193,7 +192,6 @@ public final class SimPlatform implements Platform {
 
     @Override public com.cockpitlab.core.cam.Eyes eyes() { return eyes; }
 
-    @Override public com.cockpitlab.core.up.Updater updates() { return m.updates; }
     @Override public com.cockpitlab.core.net.Tell tell() { return m.tell; }
 
     @Override public String install(File apk) {
@@ -227,7 +225,8 @@ public final class SimPlatform implements Platform {
     @Override public String qnx() { return m.qnx == null ? "" : m.qnx; }
     @Override public String model() { return m.model; }
     @Override public String build() { return m.build; }
-    @Override public com.cockpitlab.core.up.Fetch net() { return m.net; }
+    interface Repo { String text(String path) throws IOException; }
+    @Override public String repo(String path) throws IOException { return m.repo == null ? com.cockpitlab.core.Platform.super.repo(path) : m.repo.text(path); }
     @Override public Keys keys() { return m.keys; }
     @Override public List<String> bus() { return m.bus; }
     @Override public int adbPort() { return m.adb; }

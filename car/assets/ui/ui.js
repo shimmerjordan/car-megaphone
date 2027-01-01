@@ -1131,7 +1131,7 @@ function updateSheet(ask) {
     if (st === 'get') return name + '正在下载 ' + esc(u.ver) + end + '<div class="prog"><i style="width:' + (u.done / all * 100).toFixed(1) + '%"></i></div><p class="para">' + mb(u.done) + ' / ' + mb(all) + '，关掉这一页也会继续</p>'
       + foot(btn('up:cancel', '取消下载'));
     if (st === 'swap') return name + esc(u.ver) + ' 已下载' + end + (S.talk.on || S.now || S.song || S.inside || S.mics || S.rec.state !== 'idle'
-      ? '<p class="para">当前操作结束后自动重启更新。</p>' + foot(btn('up:now', '立即更新', 'hi')) : '<p class="para">即将重启。</p>');
+      ? '<p class="para">当前操作结束后自动重启更新。</p>' + foot(btn('up:now', '立即更新', 'hi')) : '<p class="para">' + (u.hold ? esc(u.hold) + '自动重启更新。' : '即将重启。') + '</p>');
     if (st === 'bad') return '<p class="para">' + esc(u.why) + '。</p><p class="para">车机连不上 GitHub 时，可以用手机端「设置 → 软件更新」下载后传过来。</p>' + foot(btn(u.ver ? 'up:go' : 'up:check', '重试', 'hi'));
     if (st === 'ready' && u.sys) return name + esc(u.ver) + ' 已下载' + end + notes + '<p class="para">这一版要手动安装，设置和声音会保留。车机禁止安装时，存到 Download 后用沙发管家安装。</p>'
       + foot(btn('up:install', '安装', 'hi') + btn('up:keep', '存到 Download'));

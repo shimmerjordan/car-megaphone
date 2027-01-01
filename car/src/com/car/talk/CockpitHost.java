@@ -5,6 +5,7 @@ import android.content.Intent;
 
 import com.car.talk.link.AppVersion;
 import com.car.talk.link.Own;
+import com.car.talk.link.Update;
 import com.cockpitlab.car.Host;
 
 import java.io.File;
@@ -25,6 +26,7 @@ final class CockpitHost implements Host {
     @Override public int icon(Context x) { return Own.icon(x); }
     @Override public String version() { return AppVersion.TEXT; }
     @Override public int code() { return AppVersion.CODE; }
+    @Override public String repo(String path) throws IOException { return Update.repo(path); }
     @Override public Intent home(Context x) { return BoardActivity.cockpit(x); }
 
     @Override public void stuck(String why) {
