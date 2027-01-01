@@ -2,6 +2,10 @@ package com.cockpitlab.sim;
 
 import com.cockpitlab.core.Cockpit;
 import com.cockpitlab.core.cap.Qnx;
+import com.cockpitlab.core.car.CarFile;
+import com.cockpitlab.core.car.CarShelf;
+import com.cockpitlab.core.car.Rule;
+import com.cockpitlab.core.car.What;
 import com.cockpitlab.core.json.Json;
 import com.cockpitlab.core.net.Garage;
 import com.cockpitlab.core.net.PageApi;
@@ -49,7 +53,7 @@ final class LiveTests {
     private static String pro(String s) { return "Dec 29 18:31:07.260                    PRO.1654907                  PRO      0  broadcast " + s + " ;  "; }
     private static String clst(String s) { return "Dec 29 18:31:07.283                    CLST.471108                 CLST      0  [ADASCANSignalLogHandle][5427]ADAS CAN signale name: " + s; }
     private static String avm(String s) { return "Dec 29 18:31:06.120               vt_avm.380992..0                 slog      0  " + s; }
-    private static final String LESS = "slog2info -b PRO,CLST,GAUGE,HUD,SAFETY,vt_avm", MORE = LESS + ",avasSvr", AGAIN = "slog2info -b PRO",
+    private static final String LESS = "slog2info -b PRO,CLST,GAUGE,HUD,SAFETY,vt_avm,POWM", MORE = LESS + ",avasSvr", AGAIN = "slog2info -b PRO",
             STOOD = "[writeData][358][AVAS-OTHER]receive mode:2, gear:0, speed:0.000, speedValid:1, engineRuning:1, power mode:2, powermodValid:1";
     private static double speed(Sim s) { return s.app().truth.num(Sig.SPEED, s.app().pf.up()); }
     private static String door(int fl, int fr, int rl, int rr, int t) {
@@ -307,6 +311,25 @@ final class LiveTests {
                 eq(1.0, o.v.get("turn"));
                 p.feed("Dec 30 16:37:50.304                  SAFETY.340023               SAFETY      0  [setTTStatus][3460]SafetyApplication::setTTStatus, TT id = 38, StatusPre = 0, StatusCurr = 1", 4010, false, o);
                 eq(3.0, o.v.get("turn"));
+            });
+            g.test("小电瓶：仪表系统自己量的那个数，不信总线上没核对过的", () -> {
+                Logs p = new Logs();
+                Got o = new Got();
+                String t = "Jan 01 12:00:00.000                    POWM.421955                 POWM      0  [setVoltageValue][82]voltage value changed from ";
+                p.feed(t + "-1.000000 to 12.500000", 1000, false, o);
+                eq("{volt12=12.5}", o.v.toString());
+                p.feed(t + "12.240000 to 14.500000", 2000, false, o);
+                eq("{volt12=14.5}", o.v.toString());
+                // 半夜没电了也要看得到；不像话的不留
+                p.feed(t + "12.000000 to 9.800000", 3000, false, o);
+                eq("{volt12=9.8}", o.v.toString());
+                p.feed(t + "9.800000 to -1.000000", 4000, false, o);
+                eq("{}", o.v.toString());
+                // 别的程序也写“changed from … to …”，不归它
+                p.feed("Jan 01 12:00:00.000                    HUD.421955                 HUD      0  voltage value changed from 12.240000 to 14.500000", 5000, false, o);
+                eq("{}", o.v.toString());
+                CarFile f = Logs.car(CarShelf.FIRST);
+                for (Rule x : f.bus) if (x.what == What.volt12) yes(x.guess && Math.abs(x.num(11114) - 14.114) < .001, "总线上的小电瓶还没核对过");
             });
             g.test("转向灯：灯泡一亮一灭，还原成开着没有", () -> {
                 Logs p = new Logs();

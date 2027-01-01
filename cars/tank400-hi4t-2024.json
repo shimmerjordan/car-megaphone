@@ -4,7 +4,7 @@
   "name": "坦克 400 Hi4-T（2024 款）",
   "short": "坦克 400",
   "rev": 20270103,
-  "note": "按实车日志适配。车窗、引擎盖、小电瓶电压还没有找到信号。",
+  "note": "按实车日志适配。车窗、引擎盖还没有找到信号。",
   "models": ["noch sa8155_v35_p02"],
   "speaker": {"host": "193.18.1.200", "port": 23, "user": "root", "device": "0:4", "vol": 100, "frag": 768, "dir": "/usr/nfs_share/common/", "wake": 1000},
   "wheel": {"type": "gwm", "key": 1005},
@@ -54,7 +54,8 @@
     {"show": "左后胎压", "unit": "kPa", "prog": "CLST", "line": "ClusterBaseServer: RL: #, #, {v},"},
     {"show": "右后胎压", "unit": "kPa", "prog": "CLST", "line": "ClusterBaseServer: RR: #, #, {v},"},
     {"show": "电池电压", "unit": "V", "prog": "PRO", "line": "broadcast 7340033,0 {v} ;", "note": "PRO 输出整车信号，格式为 编号,分区 数值"},
-    {"show": "电池电流", "unit": "A", "prog": "PRO", "line": "broadcast 3997716,0 {v} ;", "note": "充电时是负的"}
+    {"show": "电池电流", "unit": "A", "prog": "PRO", "line": "broadcast 3997716,0 {v} ;", "note": "充电时是负的"},
+    {"show": "小电瓶电压", "unit": "V", "prog": "POWM", "line": "voltage value changed from # to {v}$", "note": "仪表系统量的 12 V 供电，变了才写。READY 以后是 13 到 14.6"}
   ],
   "signals": [
     {"topic": "lock", "key": "log:avasSvr slog # [signalAdapter][#]BCM#_DoorLockSts value:#@3", "on": "1", "off": "3", "from": "built", "car": "noch sa8155_v35_p02", "name": "坦克 400 Hi4-T 2024", "note": "1 已锁，3 未锁，实车日志确认"},

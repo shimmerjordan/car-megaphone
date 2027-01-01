@@ -3,14 +3,14 @@
   "id": "tank400-hi4t-2024",
   "name": "坦克 400 Hi4-T（2024 款）",
   "short": "坦克 400",
-  "rev": 20270101,
+  "rev": 20270102,
   "note": "按几台实车的日志、总线和适配服务的数据适配。还没核对过的只在“数据”页上显示。",
   "models": ["noch sa8155_v35_p02"],
   "builds": ["1553"],
   "link": {
     "log": "193.18.1.200:23",
     "bus": ["193.18.2.100:60001", "193.18.1.200:60001"],
-    "follow": ["PRO", "CLST", "GAUGE", "HUD", "SAFETY", "vt_avm"],
+    "follow": ["PRO", "CLST", "GAUGE", "HUD", "SAFETY", "vt_avm", "POWM"],
     "first": ["avasSvr"]
   },
   "car": {"shown": [1.03, 1.25], "steer": 17.3, "base": 2.85, "tyre": [1.9, 3.2], "top": 6000},
@@ -125,6 +125,8 @@
     {"what": "lowKwh", "prog": "PRO", "line": "broadcast 9306202,# {v}"},
     {"what": "outKwh", "prog": "PRO", "line": "broadcast 9306203,# {v}", "try": true, "note": "还没见过对外放电"},
 
+    {"what": "volt12", "prog": "POWM", "line": "voltage value changed from # to {v}$", "note": "仪表系统自己量的供电电压，和小电瓶接在一起。变了才写，一格约 0.06 伏。十来台车上都一样：没点火 11.7 到 12.5，READY 以后 13 到 14.6，开方向盘加热、空调马上低一格"},
+
     {"what": "chgState", "prog": "GAUGE", "line": "energyPre.ChargeStatus {v}", "bad": "255", "try": true},
     {"what": "chgPower", "prog": "GAUGE", "line": "energyPre.ChargePower {v}", "bad": "61438", "try": true, "note": "换算还不知道"},
     {"what": "chgAmp", "prog": "GAUGE", "line": "energyPre.ChargeCurrent {v}", "bad": "61438", "try": true, "note": "换算还不知道"},
@@ -218,7 +220,7 @@
     {"what": "soc", "at": "0x285", "bit": 31, "len": 8, "spare": true},
     {"what": "volt", "at": "0xbe", "bit": 15, "len": 12, "scale": 0.25, "min": 200, "max": 450, "spare": true},
     {"what": "amp", "at": "0xf1", "bit": 15, "len": 14, "scale": 0.2, "add": -1000, "min": -400, "max": 600, "spare": true},
-    {"what": "volt12", "at": "0x2bb", "bit": 71, "len": 14, "scale": 0.001, "try": true, "note": "一格是多少还不知道，先按千分之一伏算"},
+    {"what": "volt12", "at": "0x2bb", "bit": 71, "len": 14, "scale": 0.001, "add": 3, "spare": true, "try": true, "note": "车上叫 U_BATT，换算是猜的：直接按千分之一伏算，READY 时只有 11.1，日志里这时是 13 到 14.6；从 3 伏起算才对得上。还没和日志同时录到过"},
     {"what": "plug", "at": "0x2fa", "bit": 35, "len": 1, "spare": true, "try": true},
     {"what": "accel", "at": "0x245", "bit": 15, "len": 16, "scale": 0.00098, "add": -21.592, "min": -12, "max": 12, "spare": true},
     {"what": "accelY", "at": "0x245", "bit": 31, "len": 16, "scale": 0.00098, "add": -21.592, "min": -12, "max": 12, "try": true, "note": "左右哪边是正还不知道"},

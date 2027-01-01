@@ -59,7 +59,7 @@ public class FileCheck {
         check(t.id.equals(CarFile.FIRST) && t.brief.equals("坦克 400") && t.fits("noch sa8155_v35_p02") && !t.fits("别的") && t.rev > 20261200, "坦克 400：" + t.name + "，" + t.rules.size() + " 条规则");
         check(t.host.equals("193.18.1.200") && t.port == 23 && t.user.equals("root") && t.device.equals("0:4") && t.vol == 100 && t.frag == 768 && t.dir.equals("/usr/nfs_share/common/") && t.wake == 1000 && t.wheel == 1005 && !t.locked, "连接参数和以前写在代码里的一样");
         check(t.ask == LockRule.ASK && t.flash == LockRule.FLASH && t.dark == 1200 && t.hazard == 2500, "快慢也一样");
-        check(t.sources.equals("avasSvr,HMI,WARNING,PRO,GAUGE") && t.also.equals("CLST"), "要听的程序：" + t.sources + "，只拿来看的：" + t.also);
+        check(t.sources.equals("avasSvr,HMI,WARNING,PRO,GAUGE") && t.also.equals("CLST,POWM"), "要听的程序：" + t.sources + "，只拿来看的：" + t.also);
         check(t.past[0].equals("DoorLockSts|SysPowerMod|TGS_LEVER|lock cur=|AntitheftSts|OBC_ConnectSts|DoorSts|TrunkSts|65578") && t.past[1].equals("TurnLmpSts|AVAS-OTHER|seatWarn="), "旧日志里找的词：" + t.past[0] + " 和 " + t.past[1]);
         check(t.knows().toString().equals("[车门锁, 电源, 挡位, 转向灯, 车速, 安全带, 车门, 防盗, 充电枪, 后备箱, 电量]"), "不用识别就认得：" + t.knows());
         boolean all = true;
@@ -157,10 +157,11 @@ public class FileCheck {
         c.line(raw("CLST.77", "[BroadcastTPMS][667]ClusterBaseServer: FL: 1, 0, 276, 1, 0, 54, 0"), 5000);
         c.line(raw("HMI.9", "[AlwaysOnCtrl.cpp][1216] TC dte 510"), 6000);
         for (String x : new String[]{"7340033,0 348.250000", "3997716,0 -21.200000", "7012365,0 139", "9999999,0 5"}) c.line(raw("PRO.1634418", "broadcast " + x + " ;"), 6500);
+        c.line(raw("POWM.421955", "[setVoltageValue][82]voltage value changed from 12.240000 to 14.500000"), 6500);
         String shown = "";
         for (Object[] o : c.shown()) shown += o[0] + "=" + o[1] + o[2] + " ";
         check(shown.contains("左前胎压=276kPa") && shown.contains("充电功率=6kW") && shown.contains("续航=510km") && shown.contains("剩余充电时间=254小时") && shown.contains("右后胎压=kPa") && shown.contains("电池电压=348.25V 电池电流=-21.2A"), "只拿来看的：" + shown);
-        check(!shown.contains("小电瓶") && !shown.contains("13.9"), "PRO 7012365 是油箱里的油位，不能当小电瓶电压");
+        check(shown.contains("小电瓶电压=14.5V") && !shown.contains("13.9"), "小电瓶电压读仪表系统自己量的；PRO 7012365 是油箱里的油位，不能当它");
         check(CarFile.neat("0.500000", 1).equals("0.5") && CarFile.neat("100", 1).equals("100") && CarFile.neat("100", 0.1).equals("10") && CarFile.neat("-0.001", 1).equals("0") && CarFile.neat("300", 10).equals("3000"), "给人看的数最多两位小数");
         check(!c.line(raw("OTHER.9", "[signalAdapter][1]BCM3_DoorLockSts value:1"), 7000) && c.locked == null, "同样的字，别的程序打的不算");
         c.line(raw("avasSvr.1749122", "[signalAdapter][222]ESP_FD2_VehSpd value:0.000000"), 7100);
