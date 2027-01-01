@@ -215,6 +215,14 @@ test('自己往 HUD 上加哪个组件、哪种样式，没有数都是空着', 
   assert.deepEqual(wrong, []);
 });
 
+test('水温、油温：一行一个，窄了换短名字，变色和提醒跟着数走，没报的那样不写', () => {
+  const t = (fix, k = 'temp', w = 86, h = 48, skin = 'trail') => { drive(Object.assign({}, noNav, fix)); return draw({k, x: 0, y: 0, w, h}, {skin, c: ''}).said.sort((a, b) => Math.abs(a.y - b.y) > 9 ? a.y - b.y : a.x - b.x); }, col = (l, s) => l.filter(q => q.t.includes(s)).map(q => q.col)[0];
+  let l = t({coolant: 88, gearOil: 74}); assert.match(all(l), /水温.*88.*变速箱.*74/); for (const q of l) assert.ok(q.x >= -.5 && q.x + q.w <= 86.5, '出框了：' + q.t);
+  l = t({coolant: 108, gearOil: 127}); assert.match(all(l), /水温.*108.*油温.*127/); assert.equal(col(l, '108'), P2.HEAT[0].warn); assert.equal(col(l, '127'), P2.HEAT[0].bad);
+  assert.doesNotMatch(all(t({coolant: 88, gearOil: null})), /变速箱|油温|--/);
+  assert.match(all(t({coolant: 88}, 'status', 400, 28)), /续航.*水温 88°/); assert.match(all(t({coolant: 108}, 'status', 400, 28)), /^水温偏高 108°$/); assert.match(all(t({coolant: 115}, 'status', 400, 28)), /水温过高，靠边停车/);
+});
+
 test('让位、出来、换词的那一刻都会重画', () => {
   const key = p => Parts.all.power.key(Live.D, p, S), num = {s: 'num', rest: 'alert'};
   drive({cam: null}); const a = key(num), b = key({only: 'park'}); drive({cam: null, dT: 1}); assert.notEqual(key(num), a); assert.equal(key({only: 'park'}), b);

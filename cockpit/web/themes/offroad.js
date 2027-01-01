@@ -16,12 +16,12 @@
       for (const q of D.split ? [{id: 'rp'}, {id: 'el'}] : [{id: 'pw', neg: true}, {id: 'pw'}]) ring(g, A0, A1, q, ['#4b3417', '#1d4b39', '#5a231b']); P2.segs(g, R[0], R[1], 172, 181, A0, A1, 50, .8, (i, k) => k > .6 ? '#5a231b' : '#4b3417');
       for (const [a, b, n] of D.split ? [[A0, T1, 6], [A1, T2, 6]] : [[A0, A1, 7]]) { P2.ticks(g, L[0], L[1], 158, 169, a, b, n * 5, 1.4, 'rgba(255,255,255,.35)', 5); P2.ticks(g, L[0], L[1], 153, 169, a, b, n, 3, TX); } P2.ticks(g, R[0], R[1], 158, 169, A0, A1, 40, 1.4, 'rgba(255,255,255,.35)', 4); P2.ticks(g, R[0], R[1], 153, 169, A0, A1, 10, 3, TX);
       P2.marks(g, D, L[0], L[1], 139, 21, [TX, GR, RD]); P2.nums(g, R[0], R[1], 139, A0, A1, [0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200], 21, i => i > 5 ? '#ff8a72' : TX);
-      P2.t(g, D.split ? '充电' : D.pw.back, D.split ? 468 : 298, 490, 17, GR); if (D.split) { P2.t(g, '转速 rpm', 331, 401, 17, LT); g.fillStyle = 'rgba(255,255,255,.28)'; g.fillRect(382, 358, 1.5, 50); } P2.t(g, '车速', 1531, 503, 17, LT);
+      P2.t(g, D.split ? '充电' : D.pw.back, D.split ? 468 : 298, 490, 17, GR); if (D.split) { P2.t(g, '转速 rpm', 331, 401, 17, LT); g.fillStyle = 'rgba(255,255,255,.28)'; g.fillRect(382, 358, 1.5, 50); }
     },
     slow(g, D, S) {
       const dim = D.live ? 1 : .55, m = S.mapped;
       P2.t(g, D.gear ? D.gear + (D.gearN || '') : '--', 383, 317, 58, TX, {max: 150}); P2.t(g, [D.mode, D.four, D.hyb].filter(Boolean).join(' · ') || '--', 383, 504, 18, D.off ? OR : LT, {max: 124}); if (D.engOn) P2.icon(g, 'eng', 383, 270, 23, OR); else if (D.engOn === false) P2.icon(g, 'bolt', 383, 270, 21, GR);
-      P2.t(g, 'km/h', 1531, 385, 18, DM); P2.t(g, P2.n(D.odo) + ' km', 1531, 411, 18, TX, {max: 150}); P2.t(g, '本次 ' + P2.n(D.trip, 1), 1531, 432, 15, DM, {max: 130}); if (D.limit) P2.limit(g, D.limit, 1531, 276, 21);
+      P2.t(g, 'km/h', 1531, 385, 18, DM); P2.t(g, P2.n(D.odo) + ' km', 1531, 411, 18, TX, {max: 150}); P2.t(g, '本次 ' + P2.n(D.trip, 1), 1531, 432, 15, DM, {max: 130}); P2.temps(g, D.temps, 1531, 499, 22, {col: TX, dm: LT, small: 17, max: 190}); if (D.limit) P2.limit(g, D.limit, 1531, 276, 21);
       /* 窗口上沿：导航 */
       const n = S.nav(); g.save(); P2.poly(g, WIN); g.clip(); if (n && !m) { g.fillStyle = P2.lg(g, 0, 122, 0, 208, ['rgba(8,11,14,.82)', 'rgba(8,11,14,.6)', 'rgba(8,11,14,0)']); g.fillRect(602, 122, 712, 86); P2.arrow(g, n.icon, 806, 157, 42, OR); P2.t(g, P2.far(n), 840, 157, 32, TX, {a: 'l'}); P2.t(g, n.road, 952, 158, 25, TX, {a: 'l', max: 230}); }
       /* 窗口下沿：桥锁和模式，或者胎压 */

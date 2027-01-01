@@ -65,7 +65,7 @@
   /* 挤在一列里，一个数一行，单位都靠右对齐。宽的名字在最左边，窄的名字挨着数，放不下就换短的、不写 */
   function column(g, w, h, L, l) {
     const rh = h / l.length, flat = w >= 108, k = flat ? cl(rh * .56, 16, 20) : 16, nw = s => s ? wide(g, L, s, k) + 5 : 0, len = (q, z) => room(g, L, q, z).sum, most = z => Math.max(...l.map(q => nw(flat ? q.n : q.p) + len(q, z))); let z = cl(rh * .8, 18, 26); while (z > 18 && most(z) > w) z = Math.max(18, z - 1);
-    const x = flat ? w - 2 : Math.min(w, (w + most(z)) / 2); l.forEach((q, i) => { if (!known(q.v)) return; const y = rh * (i + .5), r = room(g, L, q, z), free = x - r.u - digits(g, L, q, z, r.d), s = (flat ? [q.n, q.s, q.t] : [q.s, q.t]).find(s => nw(s) <= free) || ''; if (flat && s) Z(g, L, s, 2, y + 1, k, q.c, {a: 'l'}); cell(g, L, q, x, y + z * .35, z, flat ? '' : s); });
+    const it = L.it ? z * .16 : 0, x = flat ? w - 2 - it : Math.min(w - it, (w + most(z)) / 2); l.forEach((q, i) => { if (!known(q.v)) return; const y = rh * (i + .5), r = room(g, L, q, z), free = x - r.u - digits(g, L, q, z, r.d), s = (flat ? [q.n, q.s, q.t] : [q.s, q.t]).find(s => nw(s) <= free) || ''; if (flat && s) Z(g, L, s, 2, y + 1, k, q.c, {a: 'l'}); cell(g, L, q, x, y + z * .35, z, flat ? '' : s); });
   }
   /* 横着排：高的名字写在数的上面，矮的只有一行。每格要多宽给多宽，照留的宽算，所以数变了、发动机停了、写上“回收”，别的格子都不挪 */
   function across(g, w, h, L, l) {
@@ -163,6 +163,9 @@
   }
   on('tyre', D => D.tyre.some(t => t.p != null), function (g, w, h, D, L, p) { quad(g, w, h, L, sty(this, p) === 'car', D.tyre.map(t => [t.p == null ? '' : t.p.toFixed(1), p.temp && t.t != null ? t.t + '°' : '', t.bad, t.hot])); });
   on('wheels', D => D.wheel.some(v => v != null), function (g, w, h, D, L, p) { quad(g, w, h, L, sty(this, p) === 'car', D.wheel.map(v => [v == null ? '' : num(v)])); });
+  /* 水温、变速箱油温：没报的那样不写 */
+  const heat = (D, L) => D.temps.filter(q => q.v != null).map((q, i) => one(q.name, q.t.replace(/[^\d.].*/, ''), q.t.replace(/^[\d.]+ ?/, ''), P2.heat(q, L.tx), q.hot ? '88' : '12.8', i, {t: q.s}));
+  on('temp', D => D.temps.some(q => q.v != null), (g, w, h, D, L) => { const l = heat(D, L); if (w < 200 && h >= 22 * l.length) column(g, w, h, L, l); else across(g, w, h, L, l); });
   /* 桥锁：车报过哪把就写哪把，锁上的是实心。LW 是一把占多宽 */
   const LW = 64, locks = (g, L, D, x, y, r) => D.locks.forEach((q, i, l) => { const X = x + (i - (l.length - 1) / 2) * LW; P2.rr(g, X - LW / 2 + 3, y - r, LW - 6, r * 2, r * .5); if (q[1]) { g.fillStyle = L.ac; g.fill(); } g.lineWidth = 1.5; g.strokeStyle = q[1] ? L.ac : L.dm; g.stroke(); Z(g, L, q[0], X, y + 1, 16, q[1] ? '#141008' : L.tx, {line: null}); });
   on('offroad', D => D.pitch != null || D.lockF || D.lockR, function (g, w, h, D, L, p, S) {
@@ -187,12 +190,12 @@
   on('clock', yes, function (g, w, h, D, L, p, S) { const s = sty(this, p), d = s === 'date' && h >= 46; if (s === 'hand') return this.draw(g, w, h, D, L, p, S); const k = d ? cl(h * .26, 16, 24) : 0, H = h - k * 1.2; T(g, L, D.clock, w / 2, H * .53, fit(g, L, '88:88', w * .96, H * .98), L.tx, glow(L, L.ac, 8)); if (d) Z(g, L, D.date, w / 2, h - k * .6, k, L.tx, {max: w}); });
   on('status', (D, p, S) => !p.hush || WHEN.alert(D, S), (g, w, h, D, L, p, S) => {
     const n = S.nav(), z = Math.max(18, Math.min(h * .72, w * .07)), join = (l, m) => trim(l, l => wide(g, L, l.join('   '), z) <= m).join('   '); if (D.warn.length) { const t = join(D.warn.slice(0, 3), w - h), x = (w - Math.min(w - h, wide(g, L, t, z)) - h * .9) / 2; P2.icon(g, 'warn', x + h * .36, h / 2 - 1, h * .76, L.bad); Z(g, L, t, x + h * .9, h / 2 + 1, z, L.bad, {a: 'l', max: w - h}); return; }
-    const e = n && n.eye && n.eye.d < 1000 ? n.eye : null; Z(g, L, join(e ? ['前面 ' + P2.dist(e.d) + ' ' + (EYE[e.k] || '拍照') + (e.v ? ' 限 ' + e.v : '')] : n && n.eta ? [n.eta + ' 到', n.lamps && '还有 ' + n.lamps + ' 个红绿灯'] : [D.range != null && '续航 ' + num(D.range) + ' km', D.out != null && '车外 ' + Math.round(D.out) + '°'], w), w / 2, h / 2 + 1, z, e ? L.a2 : L.tx, {max: w});
+    const e = n && n.eye && n.eye.d < 1000 ? n.eye : null, hi = D.temps.filter(q => q.lv === 'warn')[0], wt = D.water != null && '水温 ' + D.temps[0].t; Z(g, L, join(e ? ['前面 ' + P2.dist(e.d) + ' ' + (EYE[e.k] || '拍照') + (e.v ? ' 限 ' + e.v : '')] : hi ? [hi.name + '偏高 ' + hi.t] : n && n.eta ? [n.eta + ' 到', n.lamps && '还有 ' + n.lamps + ' 个红绿灯', wt] : [D.range != null && '续航 ' + num(D.range) + ' km', wt, D.out != null && '车外 ' + Math.round(D.out) + '°'], w), w / 2, h / 2 + 1, z, e ? L.a2 : hi ? P2.heat(hi) : L.tx, {max: w});
   });
   /* 够宽就名字在左、数在右，一行一个；窄的名字在上、数在下。先挑有数的，放不下的不写 */
   on('data', (D, p) => fields(p).some(k => known(FIELD[k][2](D))), function (g, w, h, D, L, p) {
-    const l = fields(p).map(k => [FIELD[k][0], FIELD[k][2](D), FIELD[k][1]]).filter(q => known(q[1])), c = Math.max(1, Math.floor(w / 130)), cw = w / c, flat = cw >= 108, n = Math.min(l.length, c * Math.max(1, Math.floor(h / (flat ? 23 : 37)))), rh = h / Math.ceil(n / c);
+    const l = fields(p).map(k => [FIELD[k][0], FIELD[k][2](D), FIELD[k][1], Parts.tint(D, k, L.tx)]).filter(q => known(q[1])), c = Math.max(1, Math.floor(w / 130)), cw = w / c, flat = cw >= 108, n = Math.min(l.length, c * Math.max(1, Math.floor(h / (flat ? 23 : 37)))), rh = h / Math.ceil(n / c);
     if (sty(this, p) === 'line') { const z = cl(h * .72, 18, 30), t = trim(l.map(q => q[1] + (q[2] ? ' ' + q[2] : '')), l => wide(g, L, l.join('    '), z) <= w).join('    '); say(g, L, t, w / 2, h / 2 + 1, z, L.tx, {max: w}); return; }
-    l.slice(0, n).forEach((q, i) => { const x = cw * (i % c), y = rh * Math.floor(i / c); if (flat) { const k = cl(rh * .5, 16, 22), m = Z(g, L, q[0], x + 2, y + rh / 2, k, L.tx, {a: 'l'}); let z = cl(rh * .74, 18, 32); while (z > 18 && line(g, L, val(q[1], q[2], z)) > cw - m - 12) z--; line(g, L, val(q[1], q[2], z), x + cw - 2, y + rh / 2 + z * .35, 'r'); return; } const k = cl(rh * .36, 16, 20); let z = cl(rh - k * 1.1, 18, 30); while (z > 18 && line(g, L, val(q[1], q[2], z)) > cw) z--; const y0 = y + (rh - k * 1.1 - z * .95) / 2; Z(g, L, q[0], x + cw / 2, y0 + k * .5, k, L.tx, {max: cw}); line(g, L, val(q[1], q[2], z), x + cw / 2, y0 + k * 1.1 + z * .85, 'c'); });
+    l.slice(0, n).forEach((q, i) => { const x = cw * (i % c), y = rh * Math.floor(i / c); if (flat) { const k = cl(rh * .5, 16, 22), m = Z(g, L, q[0], x + 2, y + rh / 2, k, L.tx, {a: 'l'}); let z = cl(rh * .74, 18, 32); while (z > 18 && line(g, L, val(q[1], q[2], z)) > cw - m - 12) z--; line(g, L, val(q[1], q[2], z, q[3]), x + cw - 2, y + rh / 2 + z * .35, 'r'); return; } const k = cl(rh * .36, 16, 20); let z = cl(rh - k * 1.1, 18, 30); while (z > 18 && line(g, L, val(q[1], q[2], z)) > cw) z--; const y0 = y + (rh - k * 1.1 - z * .95) / 2; Z(g, L, q[0], x + cw / 2, y0 + k * .5, k, L.tx, {max: cw}); line(g, L, val(q[1], q[2], z, q[3]), x + cw / 2, y0 + k * 1.1 + z * .85, 'c'); });
   });
 })();

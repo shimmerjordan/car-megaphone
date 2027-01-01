@@ -44,6 +44,7 @@
       else P2.t(g, '总续航 ' + P2.n(D.range) + ' km', x, Y, 23, GR, {a: 'l', max: 300, glow: [GR, 6]});
       P2.t(g, D.clock, 1222, Y, 40, GR, CR({a: 'r', glow: [GR, 8], max: 92})); if (other(D, n)) { P2.t(g, D.title, 1120, 601, 19, GR, {a: 'r', max: 200}); P2.t(g, D.artist, 1120, 623, 17, DIM, {a: 'r', max: 200}); } else { P2.t(g, (D.mode || '--') + ' ' + (D.hyb || '--'), 1120, 601, 21, GR, {a: 'r', max: 200}); P2.t(g, '本次 ' + P2.n(D.trip, 1) + '  ' + D.air, 1120, 623, 17, DIM, {a: 'r', max: 210}); }
       g.fillStyle = 'rgba(0,14,6,.30)'; for (let y = 588; y < 634; y += 3) g.fillRect(687, y, 546, 1);
+      thermo(g, D.temps[0], 1177); thermo(g, D.temps[1], 1239);
       if (!S.mapped) w.slice(0, 3).forEach((q, k) => paper(g, q, 684 + k * 74, 122, [-.018, .014, -.006][k]));
     },
     fast: [
@@ -67,6 +68,14 @@
   const pin = (g, c, a) => P2.needle(g, 'grP', c.x, c.y, a, 184, 40, 1, q => {
     P2.poly(q, [[-6, -120], [6, -120], [2, -181], [-2, -181]]); q.fillStyle = 'rgba(0,0,0,.38)'; q.save(); q.translate(4, 4); q.fill(); q.restore(); q.fillStyle = '#160c07'; q.fill(); P2.poly(q, [[-3.2, -146], [3.2, -146], [1.4, -181], [-1.4, -181]]); q.fillStyle = '#d0260f'; q.fill();
   });
+  /* 右边小窗前挂的温度计：象牙牌、铜边，液柱照温度高低 */
+  function thermo(g, q, x) {
+    g.drawImage(P2.spr('grT' + q.name, 1, 76, 196, c => {
+      c.translate(38, 8); c.shadowColor = 'rgba(0,0,0,.65)'; c.shadowBlur = 8; c.shadowOffsetY = 3; P2.rr(c, -29, 0, 58, 176, 7); c.fillStyle = P2.lg(c, -29, 0, 29, 176, ['#e9d5a4', '#d8bd84', '#b98f50']); c.fill(); c.shadowColor = 'transparent'; c.lineWidth = 3; c.strokeStyle = P2.lg(c, 0, 0, 0, 176, ['#f2c46a', '#8a5a1e', '#d99a3c']); c.stroke(); P2.t(c, q.name, 0, 17, 17, INK, {max: 50});
+      c.strokeStyle = 'rgba(36,21,9,.75)'; c.lineWidth = 1.4; c.beginPath(); for (let i = 0; i <= 8; i++) { const y = 36 + i * 11; c.moveTo(-9, y); c.lineTo(i % 4 ? -14 : -19, y); c.moveTo(9, y); c.lineTo(i % 4 ? 14 : 19, y); } c.stroke(); c.fillStyle = '#2a160a'; P2.rr(c, -6, 31, 12, 100, 6); c.fill(); c.beginPath(); c.arc(0, 133, 10, 0, TAU); c.fill();
+    }), x - 38, 238);
+    const c = P2.heat(q, '#c8441c'), h = q.v == null ? 0 : 6 + 88 * q.k; g.save(); g.translate(x, 246); if (q.v != null) { g.shadowColor = c; g.shadowBlur = q.lv ? 10 : 4; g.fillStyle = c; g.beginPath(); g.arc(0, 133, 7, 0, TAU); g.fill(); P2.rr(g, -3, 130 - h, 6, h, 3); g.fill(); g.shadowBlur = 0; g.fillStyle = 'rgba(255,255,255,.45)'; g.fillRect(-2, 132 - h, 1.5, Math.max(0, h - 4)); } P2.t(g, q.t, 2, 160, 24, P2.heat(q, INK, 1), IV); g.restore();
+  }
   /* 横着的羊皮纸条，毛边 */
   function sheet(q) {
     const r = i => { const v = Math.sin(i * 91.7) * 437.5; return v - Math.floor(v); }; q.beginPath(); for (let i = 0; i <= 40; i++) q.lineTo(6 + 508 * i / 40, 3 + r(i) * 2.4); for (let i = 1; i < 6; i++) q.lineTo(514 + (r(i + 50) - .5) * 8, 3 + 34 * i / 6); for (let i = 40; i >= 0; i--) q.lineTo(6 + 508 * i / 40, 37 - r(i + 60) * 2.4); for (let i = 5; i > 0; i--) q.lineTo(6 + (r(i + 110) - .5) * 8, 3 + 34 * i / 6); q.closePath();

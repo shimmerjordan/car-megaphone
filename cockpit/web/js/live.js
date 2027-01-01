@@ -122,6 +122,16 @@ const Live = (function () {
     else if (M.id === 'power') { M.on = E.on; M.v = D.pwrF; M.text = E.text; } else { M.on = O.on; M.v = outF; M.text = O.text; }
     if (!M.on) M.v = 0; M.p = lim(M.pos(M.v), -60, 150); M.k = lim(M.p / (M.p < 0 ? 60 : M.full), -1, 1);
   }
+  /* 水温、变速箱油温，各处都照这里画。t 是写出来的字，没有数就是 --；lv 平常是空的，cold 还没热起来，warn 偏高，bad 过热；k 是画成条时到几成；s 是窄地方用的短名字；hot 是这一样怕热，条上要画出偏高的地方。
+     退一档要多退两度，数在边上跳时颜色不来回变；变黄变红要稳住一秒半，坏数闪一下不算 */
+  const HEAT = [[50, 105, 112], [40, 110, 125]]; D.temps = [['水温', '水温'], ['变速箱', '油温']].map(q => ({name: q[0], s: q[1], v: null, t: '--', lv: '', k: 0, hot: 1, to: '', at: 0}));
+  function temps(t) {
+    [D.water, D.gearOil].forEach((v, i) => {
+      const q = D.temps[i], [c, h, x] = HEAT[i], n = v == null ? null : Math.round(v), up = q.lv === 'bad' ? 2 : q.lv === 'warn' ? 1 : 0, to = n == null ? '' : n >= x - (up > 1 ? 2 : 0) ? 'bad' : n >= h - (up ? 2 : 0) ? 'warn' : n < c + (q.lv === 'cold' ? 2 : 0) ? 'cold' : '';
+      q.v = n; q.t = n == null ? '--' : n + '°'; if (to !== q.to) { q.to = to; q.at = t; } if (to === '' || to === 'cold' || t - q.at > 1.5) q.lv = to;
+      q.k = n == null ? 0 : lim(n < c ? .25 * n / c : n < h ? .25 + .5 * (n - c) / (h - c) : n < x ? .75 + .13 * (n - h) / (x - h) : .88 + .12 * (n - x) / 13, 0, 1);
+    });
+  }
   /* 本次行程先用原厂行车电脑的，它还没报就用自己按总里程算的。用时只到分，秒从分钟跳的那一刻自己数 */
   const TM = {v: null, at: 0};
   function trip(o, now) {
@@ -173,7 +183,7 @@ const Live = (function () {
     D.soc = o('soc'); D.fuel = o('fuel'); D.ev = o('ev'); D.dte = o('dte'); if (D.dte == null) D.dte = o('range'); D.range = D.ev != null && D.dte != null ? D.ev + D.dte : D.dte != null ? D.dte : D.ev; D.odo = o('odo'); trip(o, now); D.faded = !D.live;
     /* 停着时原厂不再写轮速，车速是零就都是零 */
     for (let i = 0; i < 4; i++) { const w = g('w' + i); D.wheel[i] = w != null ? w : D.spd === 0 ? 0 : null; }
-    D.volt = g('volt'); D.amp = g('amp'); D.kwh = g('kwh'); D.out = g('outTemp'); D.cabin = g('cabin'); D.water = g('coolant'); D.gearOil = g('gearOil'); D.pedal = g('pedal'); D.pedalF = near(D.pedalF, D.pedal || 0, .06, dt); D.throttle = g('throttle'); D.torque = g('torque'); D.eng = g('eng'); spin(dt); D.engOn = D.eng != null ? D.eng > 0 && D.eng < 8 : D.rpm != null ? D.rpm > 300 : null;
+    D.volt = g('volt'); D.amp = g('amp'); D.kwh = g('kwh'); D.out = g('outTemp'); D.cabin = g('cabin'); D.water = g('coolant'); D.gearOil = g('gearOil'); temps(t); D.pedal = g('pedal'); D.pedalF = near(D.pedalF, D.pedal || 0, .06, dt); D.throttle = g('throttle'); D.torque = g('torque'); D.eng = g('eng'); spin(dt); D.engOn = D.eng != null ? D.eng > 0 && D.eng < 8 : D.rpm != null ? D.rpm > 300 : null;
     const hy = g('hyb'); D.hyb = hy == null ? null : HYB[hy] || null; const mo = g('mode'); D.modeId = mo; D.mode = mo == null ? null : MODES[mo] || null; D.four = FOUR[g('four')] || null; D.off = mo === 'mud' || mo === 'sand' || mo === 'all' || mo === 'low' || mo === 'rock';
     D.steerHeat = yes('steerHeat'); D.acOn = yes('acOn'); D.acFan = g('acFan'); D.acAuto = yes('acAuto'); D.acComp = yes('acComp'); D.acRearOn = yes('acRearOn'); D.acRearFan = g('acRearFan'); D.avmOn = yes('avmOn'); D.avmView = g('avmView'); D.evLamp = g('evLamp');
     meter(dt);
@@ -196,7 +206,7 @@ const Live = (function () {
     const N = D.nav; N.icon = g('navIcon'); N.dist = g('navDist'); N.road = g('navRoad'); N.cur = g('navCur'); N.left = g('navLeft'); N.time = g('navTime'); N.on = N.icon != null && N.dist != null; D.limit = g('limit'); if (!(D.limit > 0)) D.limit = null; N.cam = g('camDist'); D.over = D.limit && D.spd > D.limit;
     N.lanes = g('lanes'); N.then = N.on ? g('navNext') : null; N.exit = g('navExit'); N.round = g('navRound'); N.all = g('navAll'); N.lamps = g('navLamps'); N.eye = g('cam'); N.sapa = g('sapa'); N.tmc = g('tmc'); N.section = g('section'); lamp(g); song(g);
     const w = new Date(Date.now() + (me.skew || 0)); D.clock = ('0' + w.getHours()).slice(-2) + ':' + ('0' + w.getMinutes()).slice(-2); if (N.time != null) { const e = new Date(w.getTime() + N.time * 1000); N.eta = ('0' + e.getHours()).slice(-2) + ':' + ('0' + e.getMinutes()).slice(-2); } else N.eta = null; D.date = (w.getMonth() + 1) + '月' + w.getDate() + '日'; D.air = D.out != null ? Math.round(D.out) + ' °C' : D.cabin != null ? '车内 ' + Math.round(D.cabin) + '°' : D.date;
-    const W = D.warn; W.length = 0; const nm = {doorFL: '左前门', doorFR: '右前门', doorRL: '左后门', doorRR: '右后门', tail: '尾门', hood: '机盖'}; for (const x in nm) if (D.doors[x]) W.push(nm[x] + '未关');
+    const W = D.warn, stop = D.park ? '' : '，靠边停车'; W.length = 0; const hot = D.temps.filter(q => q.lv === 'bad'); if (hot.length) W.push((hot.length > 1 ? '水温、变速箱都过热' : hot[0] === D.temps[0] ? '水温过高' : '变速箱过热') + stop); const nm = {doorFL: '左前门', doorFR: '右前门', doorRL: '左后门', doorRR: '右后门', tail: '尾门', hood: '机盖'}; for (const x in nm) if (D.doors[x]) W.push(nm[x] + '未关');
     ['左前', '右前', '左后', '右后'].forEach((x, i) => { if (D.tyre[i].bad && D.live) W.push(x + '胎压 ' + D.tyre[i].p.toFixed(1)); }); if (D.soc != null && D.soc <= 10 && D.live) W.push('电量低'); if (D.fuel != null && D.fuel <= 10 && D.live) W.push('油量低'); if (D.unbelt && D.real > 5) W.push('安全带未系');
     D.demo = !!me.demoOn || g('demo') > 0; return D;
   };

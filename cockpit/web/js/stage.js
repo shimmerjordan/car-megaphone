@@ -162,10 +162,11 @@ function Stage(host, which, opt) {
   /* 转向提示：设置里没关，而且真的有导航数据。倒车时换成后方距离 */
   const back = {on: true, icon: 'rear', dist: 0, road: ''}, rear = () => { if (!D.revs || D.rear == null) return null; back.dist = D.rear / 100; back.road = D.rear < 50 ? '太近了' : '后方'; return back; };
   me.nav = () => rear() || (me.set.clusterNav !== 'off' && D.nav.on ? D.nav : null); const forParts = Object.create(me); forParts.nav = () => rear() || (D.nav.on ? D.nav : null); board.stage = forParts;
-  /* 取起来费事、现在又真的用得到的数：rpm pedal throttle torque steer tilt gps slow。主题和组件各自写明 need，没写到的车机就不用去取 */
+  /* 取起来费事、现在又真的用得到的数：rpm pedal throttle torque steer tilt gps slow。主题和组件各自写明 need，没写到的车机就不用去取。
+     slow 里有水温、变速箱油温：过热不管投着哪种画面都要提醒，所以总是要 */
   me.need = function () {
-    const s = {}, add = l => (l || []).forEach(k => { s[k] = 1; }), m = me.set.meter || 'auto', p = n => { add(typeof n.need === 'function' ? n.need(n.q || {}) : n.need); }, auto = m === 'auto' || m === 'rpm';
-    if (dials()) { p(th.photo ? SKINS[me.set.photoSkin] || SKINS.dial : th); s.rpm = 1; } if (me.box) add(['steer', 'tilt', 'slow']); if (wallOn) s.steer = 1; board.items.forEach(o => { p({need: o.d.need, q: o.q.p}); if (o.d.pw && auto) s.rpm = 1; }); return Object.keys(s);
+    const s = {slow: 1}, add = l => (l || []).forEach(k => { s[k] = 1; }), m = me.set.meter || 'auto', p = n => { add(typeof n.need === 'function' ? n.need(n.q || {}) : n.need); }, auto = m === 'auto' || m === 'rpm';
+    if (dials()) { p(th.photo ? SKINS[me.set.photoSkin] || SKINS.dial : th); s.rpm = 1; } if (me.box) add(['steer', 'tilt']); if (wallOn) s.steer = 1; board.items.forEach(o => { p({need: o.d.need, q: o.q.p}); if (o.d.pw && auto) s.rpm = 1; }); return Object.keys(s);
   };
 
   /* ---- 每一帧 */
