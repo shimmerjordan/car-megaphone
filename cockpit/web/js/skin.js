@@ -42,7 +42,7 @@ const K2 = {
 
 /* ---------------------------------------------------------------- 机甲框 */
 SKINS.armor = {
-  name: '机甲框', need: ['rpm', 'tilt'], window: {x: 622, y: 132, w: 676, h: 440}, pal: {tx: '#f3fbff', dm: '#a9cbdc', ac: '#7fe9ff', a2: '#ffab2e', ok: '#5cf0b0', fu: '#5cc8ff', rd: '#ff5442', bg: 'rgba(5,14,24,.78)'},
+  name: '机甲框', note: 598, need: ['rpm', 'tilt'], window: {x: 622, y: 132, w: 676, h: 440}, pal: {tx: '#f3fbff', dm: '#a9cbdc', ac: '#7fe9ff', a2: '#ffab2e', ok: '#5cf0b0', fu: '#5cc8ff', rd: '#ff5442', bg: 'rgba(5,14,24,.78)'},
   L: [206, 262, 398, 206], R: [1316, 262, 398, 206], H: [[1340, 361, 348, 12, 46, 4], [1340, 436, 348, 12, 46, 4]],
   box(g, c, x, y, w, h, k) { K2.cut(g, x, y, w, h, k, k * .5, k, k * .5); g.fillStyle = P2.lg(g, x, y, x, y + h, ['rgba(4,12,22,.86)', 'rgba(9,26,42,.72)']); g.fill(); g.lineWidth = 2; g.strokeStyle = P2.rgba(c.ac, .55); g.stroke(); g.beginPath(); g.moveTo(x, y + k + 16); g.lineTo(x, y + k); g.lineTo(x + k, y); g.lineTo(x + k + 40, y); g.lineWidth = 4; g.strokeStyle = c.tx; g.stroke(); },
   base(g, D, S, c) {
@@ -77,7 +77,7 @@ SKINS.armor = {
 
 /* ---------------------------------------------------------------- 红圈表 */
 SKINS.ring = {
-  name: '红圈表', need: ['rpm', 'tilt'], window: {x: 612, y: 132, w: 696, h: 440}, pal: {tx: '#ffffff', dm: 'rgba(255,255,255,.72)', ac: '#ff3b5c', a2: '#ff8a9c', ok: '#35e0a0', fu: '#58c4ff', rd: '#ff3a3a', bg: 'rgba(14,8,16,.80)'},
+  name: '红圈表', note: 598, need: ['rpm', 'tilt'], window: {x: 612, y: 132, w: 696, h: 440}, pal: {tx: '#ffffff', dm: 'rgba(255,255,255,.72)', ac: '#ff3b5c', a2: '#ff8a9c', ok: '#35e0a0', fu: '#58c4ff', rd: '#ff3a3a', bg: 'rgba(14,8,16,.80)'},
   C: [[383, 392], [1531, 392]], A0: -135, A1: 135, Z: K => K.split ? [[P2.elA(0), 135, '53,224,160']] : K.pw.id === 'rpm' ? [] : [[-135, P2.pwA(0), '53,224,160']],
   tag(g, c, x, y) { P2.poly(g, [[x + 13, y], [x + 138, y], [x + 125, y + 31], [x, y + 31]]); g.fillStyle = 'rgba(14,8,16,.82)'; g.fill(); g.fillStyle = c.ac; g.fillRect(x + 13, y - 1, 44, 2); },
   base(g, D, S, c) {
@@ -158,4 +158,4 @@ SKINS.arc = {
   }
 };
 /* 主题里用：把一套表和颜色拼成主题要的几个函数 */
-const skinned = (id, col) => { const k = SKINS[id], c = Object.assign({}, k.pal, col || {}); return {window: k.window, need: k.need, base: (g, D, S) => k.base(g, D, S, c), slow: (g, D, S) => k.slow(g, D, S, c), fast: k.fast(c)}; };
+const skinned = (id, col) => { const k = SKINS[id], c = Object.assign({}, k.pal, col || {}); return {window: k.window, need: k.need, note: k.note, base: (g, D, S) => k.base(g, D, S, c), slow: (g, D, S) => k.slow(g, D, S, c), fast: k.fast(c)}; };

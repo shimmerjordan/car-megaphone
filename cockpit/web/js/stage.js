@@ -172,9 +172,10 @@ function Stage(host, which, opt) {
   me.nav = () => rear() || (me.set.clusterNav !== 'off' && D.nav.on ? D.nav : null); const forParts = Object.create(me); forParts.nav = () => rear() || (D.nav.on ? D.nav : null); board.stage = forParts;
   /* 取起来费事、现在又真的用得到的数：rpm pedal throttle torque steer tilt gps slow。主题和组件各自写明 need，没写到的车机就不用去取。
      slow 里有水温、变速箱油温：过热不管投着哪种画面都要提醒，所以总是要 */
+  const gauge = () => th.photo ? SKINS[me.set.photoSkin] || SKINS.dial : th;
   me.need = function () {
     const s = {slow: 1}, add = l => (l || []).forEach(k => { s[k] = 1; }), m = me.set.meter || 'auto', p = n => { add(typeof n.need === 'function' ? n.need(n.q || {}) : n.need); }, auto = m === 'auto' || m === 'rpm';
-    if (dials()) { p(th.photo ? SKINS[me.set.photoSkin] || SKINS.dial : th); s.rpm = 1; } if (me.box) add(['steer', 'tilt']); board.items.forEach(o => { p({need: o.d.need, q: o.q.p}); if (o.d.pw && auto) s.rpm = 1; }); return Object.keys(s);
+    if (dials()) { p(gauge()); s.rpm = 1; } if (me.box) add(['steer', 'tilt']); board.items.forEach(o => { p({need: o.d.need, q: o.q.p}); if (o.d.pw && auto) s.rpm = 1; }); return Object.keys(s);
   };
 
   /* ---- 每一帧 */
@@ -188,10 +189,16 @@ function Stage(host, which, opt) {
     const was = me.draws, n = car ? car.drawn : 0, rough = me.rough = D.off && D.real < (me.rough ? 48 : 40); me.view = me.force || (D.gear === 'P' || D.gear == null || D.anyOpen && D.real < 4 ? 'park' : rough ? 'trail' : 'drive');
     /* 插上枪、停稳了，仪表换成充电画面；拔了、要走了马上换回来。什么时候算，看 live.js 的 charging */
     const c = !hud && !me.edit && !me.test && !odd && D.chg.on && me.set.charge !== false; if (c !== me.charging) { me.charging = c; swap = true; me.use(); }
-    look(t0); if (stale) still(); drive(t0); park3d(t0); if (dials()) { slow(t0); moves(); } if (fresh) page(); const b = run() | board.frame(D); label();
+    look(t0); if (stale) still(); drive(t0); park3d(t0); if (dials()) { slow(t0); moves(); } if (fresh) page(); const b = run() | board.frame(D); label(); remind(t0);
     if (b || me.draws !== was || car && car.drawn !== n || !moved) moved = t0; me.idle = t0 - moved > 3000;
     /* 亮起来的头一秒多：表走一个来回。写出来的数不跟着走。和充电画面换来换去时不走 */
     me.boot = opt.now || me.edit || !bootAt ? 1 : Math.min(1, (t0 - bootAt) / 1700); me.sweep = me.boot < 1 ? Math.sin(Math.PI * me.boot) : 0; if (veil) me.boot = 0; if (veil && (full() || t0 - veil > 4000)) { veil = 0; bootAt = swap ? t0 - 1700 : t0; swap = false; host.style.transition = 'opacity .3s'; light(); } busy += performance.now() - t0; done++;
+  }
+  /* 刚投上的头八秒，仪表底下写一行小字，过了就拿掉。平常在两排字中间，主题那里有东西的，自己用 note 说放多高 */
+  let note = null, noteAt = 0; function remind(t0) {
+    if (noteAt < 0 || hud || me.edit || opt.now || opt.quiet || !bootAt) return;
+    if (!note) { noteAt = t0; const c = cv('note', 376, 26), g = c.getContext('2d'); note = Soft.view(c); P2.rr(g, 0, 0, 376, 26, 8); g.fillStyle = 'rgba(8,12,16,.95)'; g.fill(); P2.t(g, '仅供参考，请以原车仪表为准', 188, 14, 17, '#e8edf2'); Object.assign(note.style, {left: '772px', zIndex: 60, transition: 'opacity .6s'}); put(note); }
+    const y = (dials() && gauge().note || 588) - 13 + 'px', ms = t0 - noteAt; if (note.style.top !== y) note.style.top = y; if (ms > 8000) note.style.opacity = '0'; if (ms > 8700) { host.removeChild(note); note = null; noteAt = -1; }
   }
   let old = false; /* 连不上车时，留着的油量、里程是旧的：整个画面暗下来 */
   function label() {

@@ -9,7 +9,7 @@
   /* 又有导航又有歌时，同一个位置六秒换一次；停着不换 */
   const other = (D, n) => n && D.title && D.real > 1 ? Math.floor(D.t / 6) % 2 : 0;
   Theme('grim', {
-    name: '黑堂', tip: '黄铜仪表和烛光圣堂', color: '#e0912f', window: {x: 640, y: 130, w: 640, h: 440}, frame: 'frame.webp',
+    note: 572, name: '黑堂', tip: '黄铜仪表和烛光圣堂', color: '#e0912f', window: {x: 640, y: 130, w: 640, h: 440}, frame: 'frame.webp',
     loop: 1, wall: {pic: 'wall.webp', over: 0},
     key: (D, S) => P2.key(D) + '|' + D.title + '|' + D.artist + '|' + D.nav.cur + '|' + P2.flash('grim', D.warn.join(), D.t) + '|' + other(D, S.nav()),
     /* 刻度、字都是刻在象牙盘上的，画一次 */

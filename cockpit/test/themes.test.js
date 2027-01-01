@@ -16,7 +16,7 @@ function pen() {
 }
 function element() { const g = pen(), e = {style: {}, dataset: {}, width: 300, height: 150, appendChild() {}, removeChild() {}, addEventListener() {}, getContext: k => k === '2d' ? g : null}; return e; }
 function fresh() {
-  const c = vm.createContext({performance: {now: () => clock}, console, document: {createElement: element, addEventListener() {}, fonts: {load() {}, check: () => true, addEventListener() {}}}, Image: function () {}, Path2D: function () { return new Proxy({}, {get: () => () => {}}); }, setTimeout() {}, location: {search: ''}}); c.window = c;
+  const c = vm.createContext({performance: {now: () => clock}, console, document: {createElement: element, addEventListener() {}, fonts: {load() {}, check: () => true, addEventListener() {}}}, Image: function () {}, ImageData: function (d, w, h) { Object.assign(this, {data: d, width: w, height: h}); }, Path2D: function () { return new Proxy({}, {get: () => () => {}}); }, setTimeout() {}, location: {search: ''}}); c.window = c;
   for (const f of ['soft', 'live', 'draw', 'media', 'skin', 'factory', 'parts', 'hudparts', 'templates', 'board', 'charge', 'stage'].map(f => 'js/' + f).concat(readdirSync(WEB + '/themes').map(f => 'themes/' + f.replace('.js', '')))) vm.runInContext(readFileSync(path.join(WEB, f + '.js'), 'utf8'), c, {filename: f + '.js'});
   return c;
 }
@@ -157,6 +157,17 @@ test('背景动起来：说能动的主题都有片子，头尾齐全、能边�
   let all = 0; for (const id in THEMES) { const th = THEMES[id], s = view({theme: id}), f = path.join(WEB, 'loop', id + '.mp4'); assert.equal(s.moving(), 2, id + ' 不会动'); const b = readFileSync(f); all += statSync(f).size; assert.equal(b.toString('latin1', 4, 8), 'ftyp', id); assert.ok(b.indexOf('moov') < b.indexOf('mdat'), id + ' 的目录不在前头'); assert.ok(b.includes('avc1'), id + ' 不是 H.264'); assert.ok(th.loop); }
   assert.ok(all <= 8 << 20, (all / 1048576).toFixed(2) + ' MB'); assert.equal(readdirSync(path.join(WEB, 'loop')).length, Object.keys(THEMES).length, '有没人用的片子');
 });
+
+/* ---- 刚投上时的那行小字 */
+test('刚投上的头八秒写一行“仅供参考”，过了就拿掉；换主题不再写，HUD、编辑、截图里没有', () => player(() => {
+  const T = '仅供参考，请以原车仪表为准', put = (o, which, opt) => { const l = [], h = element(); h.appendChild = v => { l.push(v); }; h.removeChild = v => { l.splice(l.indexOf(v), 1); }; const s = Stage(h, which || 'cluster', Object.assign({base: ''}, opt)); s.config(setting(o)); said = []; return [s, () => l.find(v => v.className === 'note'), () => said.filter(q => q[0] === T).length]; };
+  for (const [who, o] of ALL) {
+    run({}); const [s, note, n] = put(o); go(s, 1000); assert.ok(note(), who + ' 没写'); const y = parseInt(note().style.top); assert.ok(y > 500 && y < 620, who + ' 放在 ' + y); go(s, 6500); assert.ok(note() && note().style.opacity !== '0', who + ' 没写够八秒'); go(s, 2500); assert.equal(note(), undefined, who + ' 还留着'); assert.equal(n(), 1, who + ' 画了不止一次');
+  }
+  const [s, note] = put({theme: 'rouge'}); go(s, 10000); s.config(setting({theme: 'titan'})); go(s, 2000); assert.equal(note(), undefined, '换个主题又写了');
+  for (const q of [put({hud: 'clean'}, 'hud'), put({theme: 'rouge'}, 'cluster', {edit: true}), put({theme: 'rouge'}, 'cluster', {now: true}), put({theme: 'rouge'}, 'cluster', {quiet: true})]) { go(q[0], 3000); assert.equal(q[1](), undefined); assert.equal(q[2](), 0); }
+  const q = put({cluster: 'cinema'}); go(q[0], 1000); assert.equal(q[1]().style.top, '575px');
+}));
 
 /* ---- 没人看的、用不着的，都要让出来 */
 test('屏灭了什么都不做：不取数、不画，视频和摄像头收掉；亮了接着来', () => {

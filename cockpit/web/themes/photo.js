@@ -4,7 +4,7 @@
   const L = [383, 356], R = [1531, 356], A0 = -135, A1 = 135, T1 = P2.rpA(1), T2 = P2.elA(1), AC = '#7cd4ff', TX = '#ffffff', DM = 'rgba(255,255,255,.86)', GR = '#6fe3a4', RD = '#ff6a58';
   const spd = v => A0 + Math.min(200, v) / 200 * 270, green = c => c ? GR : TX, glass = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = 'rgba(8,12,18,.62)'; g.fill(); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.stroke(); };
   SKINS.dial = {
-    name: '圆表', window: {x: 612, y: 128, w: 690, h: 452}, pal: {},
+    name: '圆表', note: 590, window: {x: 612, y: 128, w: 690, h: 452}, pal: {},
     base(g, D) {
       g.fillStyle = P2.lg(g, 0, 0, 0, 150, ['rgba(0,0,0,.75)', 'rgba(0,0,0,.45)', 'rgba(0,0,0,0)']); g.fillRect(0, 0, 1920, 150); g.fillStyle = P2.lg(g, 0, 560, 0, 720, ['rgba(0,0,0,0)', 'rgba(0,0,0,.6)', 'rgba(0,0,0,.8)']); g.fillRect(0, 560, 1920, 160); for (const [x, y, r] of [[216, 568, 28], [1348, 128, 30], [1744, 268, 24], [1701, 521, 28]]) { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = 'rgba(0,0,0,.6)'; g.fill(); }
       glass(g, L[0], L[1], 200); glass(g, R[0], R[1], 200); for (const [c, n, k, b, a, e] of (D.split ? [[L, 30, 5, 6, A0, T1], [L, 30, 5, 6, A1, T2]] : [[L, 35, 5, 7, A0, A1]]).concat([[R, 40, 4, 10, A0, A1]])) { P2.arc(g, c[0], c[1], 184, a, e, 12, 'rgba(255,255,255,.14)', 'round'); P2.ticks(g, c[0], c[1], 164, 171, a, e, n, 1.4, 'rgba(255,255,255,.45)', k); P2.ticks(g, c[0], c[1], 160, 171, a, e, b, 3, TX); }

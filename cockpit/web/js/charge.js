@@ -116,7 +116,7 @@ const Charge = (function () {
     /* 常变的三个数各占一小块，别的字不用跟着重画 */
     const kwBox = wide ? [1180, 168, 404, 84] : [PL[0] + 90, PL[1] + 34, PL[2] - 100, 100], va = (i, n, k, u) => { const h = (PL[3] - 30) / 3, y = PL[1] + 30 + (i + .5) * h; return wide ? null : {box: [PL[0] + 90, y - 30, PL[2] - 100, 60], key: D => D.chg[k], draw(g, D) { K.rich(g, D.chg[k] + (D.chg[k] === '--' ? '' : ' ' + u), PL[0] + PL[2] - 24, y, 35, c.tx, {a: 'r', small: 23}); }}; };
     return {
-      id, need: [], wall: id === 'photo' ? (D, S) => Object.assign({}, THEMES.photo.wall(D, S), {fx: null}) : {pic: c.pic, over: 0},
+      id, note: 585, need: [], wall: id === 'photo' ? (D, S) => Object.assign({}, THEMES.photo.wall(D, S), {fx: null}) : {pic: c.pic, over: 0},
       base(g, D, S) {
         back(g, c, S.scene); if (wide) { bay(g, c); pipe(g, c, 236, BAY.x + 4, BAY.y + BAY.h / 2); return; } panel(g, c, PL); panel(g, c, PR); pipe(g, c, PL[0] + PL[2], c.s === 'pool' ? POOL[0] + 4 : BEAM[0] + 20, PIPE); (c.s === 'pool' ? pool : beam)(g, c);
         K.zh(g, '功率', PL[0] + 26, PL[1] + 30 + (PL[3] - 30) / 6, 23, c.dm, {a: 'l'}); K.zh(g, '电压', PL[0] + 26, PL[1] + 30 + (PL[3] - 30) / 2, 23, c.dm, {a: 'l'}); K.zh(g, '电流', PL[0] + 26, PL[1] + 30 + (PL[3] - 30) * 5 / 6, 23, c.dm, {a: 'l'});
