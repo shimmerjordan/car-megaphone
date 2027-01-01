@@ -93,6 +93,14 @@ final class Sources implements LocationListener, SensorEventListener {
 
     private static final String SILENT = "没有权限，系统也不再询问。到系统设置里允许，或者卸载重装";
 
+    /** 权限可能在别处给了、收回了，都重新看一遍 */
+    void permissions() {
+        if (!started) return;
+        gps();
+        c.refreshShared();
+        files();
+    }
+
     /** 权限弹窗有了结果 */
     void permission(int code, boolean answered) {
         if (answered) app.platform().answered(code == ASK_LOCATION ? Manifest.permission.ACCESS_FINE_LOCATION

@@ -85,8 +85,8 @@ public final class Gate {
 
     public static void blind(IBinder to, final String slot) { tell(to, BLIND, p -> p.writeString(slot)); }
 
-    /** 收回画面、退出。它走了以后这个 Binder 就断了 */
-    public static void leave(IBinder to, final String why) { tell(to, LEAVE, p -> p.writeString(why)); }
+    /** 收回画面、退出。它走了以后这个 Binder 就断了。again：马上还会有一份新的起来，记下正在投的那几块，让它接着投 */
+    public static void leave(IBinder to, final String why, final boolean again) { tell(to, LEAVE, p -> { p.writeString(why); p.writeInt(again ? 1 : 0); }); }
 
     /** 座舱说的话，在 Binder 线程上 */
     public abstract static class Ear extends android.os.Binder {

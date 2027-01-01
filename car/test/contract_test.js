@@ -11,7 +11,7 @@ const LINK = path.join(ROOT, '../shared/src/com/car/talk/link'), link = {};
 fs.readdirSync(LINK).forEach(f => { link[f.replace('.java', '')] = fs.readFileSync(path.join(LINK, f), 'utf8'); });
 java.Update = link.Update;
 java.Backdrop = link.Backdrop;
-const ui = read('assets/ui/ui.js'), back = read('assets/ui/back.js'), learn = read('assets/ui/learn.js'), mind = read('assets/ui/mind.js'), jig = read('assets/ui/jig.js'), home = read('assets/ui/home.js'), guide = read('assets/ui/guide.js'), auto = read('assets/ui/auto.js'), credit = read('assets/ui/credit.js'), song = read('assets/ui/song.js'), rev = read('assets/ui/rev.js'), dash = read('assets/ui/dash.js'), voice = read('assets/ui/voice.js'), guard = read('assets/ui/guard.js'), morph = read('assets/ui/morph.js'), every = learn + mind + auto + home + guide + credit + jig + song + dash + rev + ui + voice + guard + morph, css = read('assets/ui/ui.css') + read('assets/ui/dash.css'), phone = read('assets/ui/upload.html'), manifest = read('AndroidManifest.xml');
+const ui = read('assets/ui/ui.js'), back = read('assets/ui/back.js'), learn = read('assets/ui/learn.js'), mind = read('assets/ui/mind.js'), jig = read('assets/ui/jig.js'), home = read('assets/ui/home.js'), guide = read('assets/ui/guide.js'), auto = read('assets/ui/auto.js'), credit = read('assets/ui/credit.js'), song = read('assets/ui/song.js'), rev = read('assets/ui/rev.js'), dash = read('assets/ui/dash.js'), voice = read('assets/ui/voice.js'), guard = read('assets/ui/guard.js'), morph = read('assets/ui/morph.js'), perm = read('assets/ui/perm.js'), cockpit = read('assets/ui/cockpit.js'), every = learn + mind + auto + home + guide + credit + jig + song + dash + rev + ui + voice + guard + morph + perm + cockpit, css = read('assets/ui/ui.css') + read('assets/ui/dash.css'), phone = read('assets/ui/upload.html'), manifest = read('AndroidManifest.xml');
 
 let bad = 0;
 function check(ok, name, detail) {
@@ -26,10 +26,11 @@ const win = {location: {search: ''}, __SAY: JSON.parse(read('assets/say/index.js
 win.window = win;
 vm.runInNewContext(read('test/mock_host.js'), win);
 const mock = win.__mock.api;
-const names = [].concat(...((rev + ui).match(/\bapi\([^,)]+/g) || []).map(s => all(/'([a-z]+(?:[/_][a-z]+)*)'/g, s)), ...every.match(/\bsong(?:Api|Set)\([^,)]+/g).map(s => all(/'(\w+)'/g, s).map(x => 'music/' + x))), used = [...new Set(names)].filter(n => n !== 'rec'), native = all(/case "\/api\/([\w/]+)"/g, java.TalkHost);
+const names = [].concat(...((rev + perm + cockpit + ui).match(/\bapi\([^,)]+/g) || []).map(s => all(/'([a-z]+(?:[/_][a-z]+)*)'/g, s)), ...every.match(/\bsong(?:Api|Set)\([^,)]+/g).map(s => all(/'(\w+)'/g, s).map(x => 'music/' + x))), used = [...new Set(names)].filter(n => n !== 'rec'), native = all(/case "\/api\/([\w/]+)"/g, java.TalkHost);
 check(!lack(used, native).length, '页面用到的接口原生都有', lack(used, native).join(' ') || used.length + ' 个');
 /* music/align：1.10.1 以前的手机端还会调 */
 const KEPT = ['log', 'music/align'];
+if (/path: '\/api\/cockpit'/.test(cockpit)) used.push('cockpit');
 check(!lack(native, used.concat(KEPT)).length, '原生没有多余的接口', lack(native, used.concat(KEPT)).join(' '));
 check(!lack(used, Object.keys(mock)).length, '假接口都有', lack(used, Object.keys(mock)).join(' '));
 const phoneUsed = all(/(\/(?:del_song|del|dl|api\/list|app\.apk))\b/g, phone).concat(all(/data-to="(\w+)"/g, phone).map(x => '/' + x));
@@ -39,7 +40,7 @@ console.log('== 字段');
 mock['music/play']({id: 'm1'});
 mock.play({ref: 'lib:s1'});
 const data = {
-  S: [mock.state(), ['TalkHost', 'RecShout', 'PhoneLink', 'BallTalk', 'Backdrop', 'Morph']],
+  S: [mock.state(), ['TalkHost', 'RecShout', 'PhoneLink', 'BallTalk', 'Backdrop', 'Morph', 'CockpitLink']],
   U: [mock.setup(), ['TalkHost', 'ChannelConfig', 'ChannelStore', 'UsbSpeaker', 'FactorySound', 'Iccoa', 'PhoneLink', 'Update', 'Tune']],
   M: [mock.music({}).play, ['MusicEngine', 'MusicLib', 'TalkHost']],
   K: [mock.music({}).sing, ['Sing', 'SingIn']],
@@ -52,7 +53,7 @@ check(mock.scene().scene.list.length === sceneKeys.length && mock.scene().scene.
 /* 假接口故意不给的：只有出过问题的车上才有 */
 const RARE = {U: ['factory'], S: ['at']};      // S.at 是页面自己记的收到时间
 const topics = all(/new Topic\((?:"(\w+)"|SignalMatch)/g, java.Topic).filter(Boolean).concat(all(/String (?:LOCK|BELT|REVERSE) = "(\w+)"/g, java.SignalMatch), all(/\b(?:BELT|REVERSE) = "(\w+)"/g, java.SignalMatch), all(/\bpart\("(\w+)"/g, java.Topic));
-const shows = song + ui;
+const shows = song + cockpit + ui;
 Object.keys(data).forEach(k => {
   const [o, files] = data[k], src = files.map(f => java[f] || '').join('\n'), put = all(/put\("(\w+)"/g, src);
   const names = [];
@@ -145,7 +146,7 @@ check(String(accept) === String([any, any + ',.lrc,application/octet-stream,text
 
 console.log('== 背景取景');
 check(back === fs.readFileSync(path.join(ROOT, '../phone/assets/ui/back.js'), 'utf8'), '车机端和手机端用的是同一份');
-check(/<script src="back\.js"><\/script>\s*<script src="jig\.js"><\/script>\s*<script src="ui\.js">/.test(read('assets/ui/index.html')), '页面先装取景、长按排一排，再装界面');
+check(/<script src="back\.js"><\/script>\s*<script src="jig\.js"><\/script>\s*<script src="perm\.js"><\/script>\s*<script src="cockpit\.js"><\/script>\s*<script src="ui\.js">/.test(read('assets/ui/index.html')), '页面先装取景、长按排一排，再装界面');
 const Fit = vm.runInNewContext(back + ';Fit', {}), table = read('test/fit.txt').split(/\r?\n/).filter(l => l && l[0] !== '#').map(l => l.split(' ').map(Number));
 check(['back-dark.webp', 'back-light.webp'].every(f => ['assets/ui/', '../phone/assets/ui/'].every(d => { try { return fs.statSync(path.join(ROOT, d + f)).size < 200000; } catch (e) { return false; } })) && link.Backdrop.includes('"ui/back-" + (dark ? "dark" : "light") + ".webp"'), '自带的背景白天、夜里各一张，两边都有');
 const off = table.filter(v => { const p = Fit.place(...v.slice(0, 7)); return Fit.gap(p, v[2], v[3]) !== !!v[11] || p.some((x, i) => Math.abs(x - v[7 + i]) > 0.11); });
@@ -198,13 +199,13 @@ check(/playOnDevice\([\s\S]*seq != cabinSeq \|\| SAND\.equals\(mode\)/.test(usbT
   /for \(int off[^}]*cancel\.isCancelled\(\)[^}]*s\.write\(part\)/.test(java.UsbSpeaker), 'USB 测试音播放中能随时停止，进入演练模式也停止');
 
 console.log('== 页面');
-const twin = require('../../tools/dups.js')({back, learn, mind, auto, home, guide, guard, morph, credit, jig, song, dash, rev, ui});
+const twin = require('../../tools/dups.js')({back, learn, mind, auto, home, guide, guard, morph, credit, jig, song, dash, rev, perm, cockpit, ui});
 check(!twin.length, '动作和函数没有重名，不会一个顶掉另一个', twin.join(' '));
 const what = s => (s.match(/var WHAT = (\[[^\]]+\])/) || [])[1];
 check(what(ui) && what(ui) === what(ph), '上报问题，两边列的是同样几种', what(ui));
 check(/Mind\.noId\(s\.toString\(\)\)/.test(java.Diag) && java.Diag.includes('!Mind.whose(n, v)') && /private void put\(String s\) \{[^}]*Mind\.noId\(s\)/.test(java.BlackBox) && /Mind\.noId\(s\.toString\(\)\)/.test(fs.readFileSync(path.join(ROOT, '../phone/src/com/car/talk/phone/Report.java'), 'utf8')), '进日志包的检查结果、黑匣子，都先抹掉蓝牙地址和车架号，账号和车牌不收');
 check(jig.includes("'scene/set', {deck: d}") && java.Scenes.includes('optJSONObject("deck")') && !java.TalkHost.slice(java.TalkHost.indexOf('Set<String> kept()')).slice(0, 900).includes('scene_deck'), '场景里的声音怎么排，车机会存；恢复默认设置时还原');
-const DoBody = ui.slice(ui.indexOf('var Do = {')) + mind.slice(mind.indexOf('var MindDo = {')) + auto.slice(auto.indexOf('var AutoDo = {')) + song.slice(song.indexOf('var SongDo = {')) + rev.slice(rev.indexOf('var RevDo = {')) + voice.slice(voice.indexOf('var VoiceDo = {')) + guard.slice(guard.indexOf('var GuardDo = {')) + morph.slice(morph.indexOf('var MorphDo = {')), acts = all(/data-do="(\w+)/g, every).concat(all(/\bbtn\('(\w+)/g, every), all(/\b(?:seg|sw)\('(\w+)[':]/g, every));
+const DoBody = ui.slice(ui.indexOf('var Do = {')) + mind.slice(mind.indexOf('var MindDo = {')) + auto.slice(auto.indexOf('var AutoDo = {')) + song.slice(song.indexOf('var SongDo = {')) + rev.slice(rev.indexOf('var RevDo = {')) + voice.slice(voice.indexOf('var VoiceDo = {')) + guard.slice(guard.indexOf('var GuardDo = {')) + morph.slice(morph.indexOf('var MorphDo = {')) + perm.slice(perm.indexOf('var PermDo = {')) + cockpit.slice(cockpit.indexOf('var DeckDo = {')), acts = all(/data-do="(\w+)/g, every).concat(all(/\bbtn\('(\w+)/g, every), all(/\b(?:seg|sw)\('(\w+)[':]/g, every));
 const noAct = acts.filter(a => !new RegExp("(?:^|[\\s,{])'?" + a + "'?\\s*:").test(DoBody));
 check(!noAct.length, '每个按钮都有动作', noAct.join(' ') || acts.length + ' 种');
 const icons = all(/\b(\w+): 'M/g, ui), want = all(/\bsvg\('(\w+)'\)/g, every);

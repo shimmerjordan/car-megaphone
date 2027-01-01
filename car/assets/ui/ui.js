@@ -91,6 +91,9 @@ var ICON = {
   radio: 'M18.600 1.300l1 2.200L10 7.500h10a2 2 0 0 1 2 2V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9.500a2 2 0 0 1 1.300-1.870zM8.200 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM14.500 11.500h5v2.200h-5zM14.500 16.300h5v2.200h-5z',
   info: 'M12 1.500a10.500 10.500 0 1 0 0 21 10.500 10.500 0 0 0 0-21zM10.700 6h2.600v2.600h-2.600zM10.700 10.500h2.600V18h-2.600z',
   help: 'M12 1.500a10.500 10.500 0 1 0 0 21 10.500 10.500 0 0 0 0-21zM12 5.400a3.900 3.900 0 0 1 2.300 7c-.600.400-1 .800-1 1.400v.700h-2.600v-1c0-1.400.800-2.300 2-3a1.400 1.400 0 1 0-2.100-1.200H8.100A3.900 3.900 0 0 1 12 5.400zM10.700 16h2.600v2.600h-2.600z',
+  panel: 'M2.500 3.500h19v17h-19zM5 6v12h6V6zM13.500 6v4.700H19V6zM13.500 13.200V18H19v-4.800z',
+  hud: 'M3.500 3h17L23 14.500H1zM5.500 5.400L4.100 12.100h15.800L18.500 5.400zM8 17h8v1.500H8zM6 20h12v1.500H6z',
+  eye: 'M12 4.500c5 0 9 3.300 11 7.500-2 4.200-6 7.500-11 7.500S3 16.200 1 12c2-4.200 6-7.500 11-7.500zm0 2.400c-3.500 0-6.500 2-8.300 5.100 1.800 3.100 4.800 5.100 8.300 5.100s6.500-2 8.300-5.100C18.500 8.900 15.500 6.900 12 6.900zM12 8.700a3.300 3.300 0 1 1 0 6.600 3.300 3.300 0 0 1 0-6.600z',
   past: 'M12 1.500a10.500 10.500 0 1 0 0 21 10.500 10.500 0 0 0 0-21zm0 2.500a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM10.800 6.500h2.400v4.900l3.700 2.300-1.300 2.100-4.800-3z',
   chat: 'M2.500 3h19v14H12l-5.500 5v-5h-4zM6 6.800v2.200h12V6.800zM6 11v2.200h8V11z',
   rev: 'M12 3a10.500 10.500 0 0 1 9.100 15.700l-2.200-1.300a8 8 0 1 0-13.800 0l-2.200 1.300A10.500 10.500 0 0 1 12 3zM16.600 7.400l1.500 1.500-4 4.700a2.500 2.500 0 1 1-2-2zM8 18.500h8V21H8z',
@@ -149,7 +152,7 @@ function closeSheet() {
   return true;
 }
 var onClose = null;
-window.goBack = function () { return closeSheet() || guideBack() || jigEnd() || bigClose() || revWide(false); };
+window.goBack = function () { return closeSheet() || deckBack() || guideBack() || jigEnd() || bigClose() || revWide(false); };
 
 // ------------------------------------------------------------------ 音波
 
@@ -217,7 +220,7 @@ function tinyWave(a) {
 
 // ------------------------------------------------------------------ 各页
 
-var V = {rev: RevPage};
+var V = {rev: RevPage, deck: DeckPage};
 /** 距离上次拉状态过了多久：计时、进度都靠它往前推 */
 function since() { return Date.now() - S.at; }
 
@@ -700,7 +703,7 @@ function bookSheet() {
 
 /* U 设置页的全部；UP 软件更新，弹窗也要用 */
 var U = null, UP = null, page = 'about', NEW = '<em class="new">新</em>';
-var PAGES = [['about', '致谢', 'heart'], ['ball', '悬浮球与按键', 'ball'], ['voice', '音量和音质', 'mic'], ['phone', '手机', 'phone'], ['horn', '车外喇叭', 'horn'], ['key', '方向盘按键', 'wheel'], ['cars', '车型配置', 'car'], ['look', '外观和背景', 'pic'], ['mind', 'AI 助手', 'chat'], ['faq', '常见问题', 'help'], ['bug', '上报问题', 'info'], ['gen', '通用', 'sun']];
+var PAGES = [['about', '致谢', 'heart'], ['ball', '悬浮球与按键', 'ball'], ['voice', '音量和音质', 'mic'], ['phone', '手机', 'phone'], ['horn', '车外喇叭', 'horn'], ['key', '方向盘按键', 'wheel'], ['cars', '车型配置', 'car'], ['deck', '仪表盘', 'rev'], ['perm', '权限', 'lock'], ['look', '外观和背景', 'pic'], ['mind', 'AI 助手', 'chat'], ['faq', '常见问题', 'help'], ['bug', '上报问题', 'info'], ['gen', '通用', 'sun']];
 
 function pullSetup() {
   return api('setup').then(function (d) {
@@ -721,13 +724,14 @@ V.setup = {
   timer: function () { pullSetup(); if (page === 'mind') mindPull(); },
   paint: function () {
     if (!U || !$('.detail')) return;
-    /* 方向盘按键归入悬浮球与按键。 */
-    put($('.list'), PAGES.filter(function (p) { return p[0] !== 'key' && (p[0] !== 'bug' || U.tell); }).map(function (p) {
-      return '<button class="item ' + (p[0] === (page === 'key' ? 'ball' : page) ? 'cur' : '') + '" data-do="page:' + p[0] + '"><div class="ic">' + svg(p[2]) + '</div><div class="t">' + p[1] + '</div>' + (p[0] === 'gen' && S.news ? NEW : '') + '</button>';
+    /* 方向盘按键归入悬浮球与按键，权限归入通用 */
+    var home = {key: 'ball', perm: 'gen'}[page] || page;
+    put($('.list'), PAGES.filter(function (p) { return p[0] !== 'key' && p[0] !== 'perm' && (p[0] !== 'bug' || U.tell); }).map(function (p) {
+      return '<button class="item ' + (p[0] === home ? 'cur' : '') + '" data-do="page:' + p[0] + '"><div class="ic">' + svg(p[2]) + '</div><div class="t">' + p[1] + '</div>' + (p[0] === 'gen' && S.news ? NEW : '') + '</button>';
     }).join(''));
     var mind = page === 'mind' && MD, on = mind && MD.on, run = on && MD.busy === 'ask';
     put($('.detail .top'), '<div><h1>' + PAGES.filter(function (p) { return p[0] === page; })[0][1] + '</h1>' + (on ? '<p class="cut">' + esc(mindName()) + '</p>' : '') + '</div>'
-      + (page === 'key' ? btn('page:ball', '返回') : '')
+      + (home !== page ? btn('page:' + home, '返回') : '')
       + (on ? (MD.turns.length ? btn('mindClear', '清空') : '') + btn('mindSet', '设置') : ''));
     if (!drag) (page === 'mind' ? mindStick : put)($('.detail .scroll'), P[page]());
     put($('.detail > .foot'), on ? run ? btn('mindStop', '停止', 'hi', 'stop') : btn('mindType', '提问', 'hi', 'type') : mind ? btn('mindSet', '在车机上填写', 'hi', 'edit') : '');
@@ -749,17 +753,17 @@ function short(n) { return n.length > 3 ? n.slice(0, Math.ceil(n.length / 2)) + 
 
 var P = {
   ball: function () {
-    var b = U.ball;
+    var b = U.ball, deck = deckOn();
     return line('方向盘按键', U.model.wheel ? '长按语音键喊话' : '当前车型暂不支持', btn('page:key', '查看'))
-      + line('显示悬浮球', '按住喊话。声浪响起时，点红色悬浮球立即关闭声浪', sw('set.ball', b.on))
-      + (b.on && !b.allowed ? line('缺少悬浮窗权限', '', btn('overlay', '去允许', 'hi')) : '')
+      + line('显示悬浮球', deck ? '仪表盘打开时一直显示' : '按住喊话。声浪响起时，点红色悬浮球立即关闭声浪', deck ? '' : sw('set.ball', b.on))
+      + ((b.on || deck) && !b.allowed ? line('缺少悬浮窗权限', '', btn('overlay', '去允许', 'hi')) : '')
       + '<div class="tune"><div class="try">' + ballView(b) + '</div><div>' + seg('set.ball_form', b.form, [['one', '单个球'], ['duo', '带两句'], ['card', '卡片']])
       + seg('set.ball_sz', b.size, [['s', '小'], ['m', '中'], ['l', '大']]) + lvl('ball_op', '闲置时的深浅', b.op) + '</div></div>'
       + (b.form === 'one' ? '' : line('旁边的句子', '用首页的前' + (b.form === 'duo' ? '两' : '四') + '句', btn('goPick', '选择')))
       + line('球面图片', b.pic ? '自己的图片' : '默认话筒图标', btn('ballPic', b.pic ? '更换' : '选图片'))
       + line('点一下', '按住始终是喊话', seg('set.ball_tap', b.tap, [['open', '打开界面'], ['talk', '直接开麦']]))
       + line('双击', '直接播放一段声音', btn('dbl', b.dbl_name || '未设置'))
-      + line('开机自动显示', '有的车机还要在「应用启动管理」里允许自启动', sw('set.autostart', U.autostart));
+      + line('开机自动显示', '有的车机还要在「应用启动管理」里允许自启动', deck ? '' : sw('set.autostart', U.autostart));
   },
   voice: function () {
     return '<div class="vols">' + lvl('talk', '喊话、行车语', S.vol.talk) + lvl('sfx', '音效', S.vol.sfx) + lvl('scene', '场景音', S.vol.scene) + '</div>'
@@ -834,6 +838,8 @@ var P = {
     if (!MD.on) return mindIntro() + '<p class="para">建议在手机端「设置 → AI 助手」填写，再传到车机。</p>' + mindShare();
     return MD.turns.length || MD.busy === 'ask' ? mindTalk() : mindQuick() + mindShare() + mindNote();
   },
+  deck: deckSet,
+  perm: permPage,
   faq: function () { return faqView(U.tell ? 'page:bug' : ''); },
   /* 点一个就发，车机上不用打字。想多说几句，在手机端报 */
   bug: function () {
@@ -854,6 +860,7 @@ var P = {
       + line('允许其他软件触发', '广播 com.car.talk.PLAY，参数 name 或 scene', sw('set.ext_play', U.ext_play))
       + line('恢复默认设置', '不删除录音、音效和已配对的手机', btn('reset', '恢复'))
       + line('使用引导', '', btn('guideOpen', '查看'))
+      + line('系统权限', '开着的功能要用哪些', btn('page:perm', '查看'))
       + line('完全退出', '停止所有功能，不留后台', btn('quit', '退出'))
       + line('紧急恢复原厂', '乱响、卡住、停不下来时使用', btn('quit:factory', '恢复'));
   },
@@ -1495,7 +1502,7 @@ function morphNote() { return '账号较长，建议在手机端「设置 → �
 /* 车机上没有浏览器 */
 function morphWeb() { return ''; }
 function morphLine() { var n = morphName(); return line('变声', n ? '正在用：' + esc(n) : '松手播出时，换成另一种声音', btn('morph', n ? '更换' : '设置')); }
-Object.assign(Do, MindDo, AutoDo, SongDo, RevDo, VoiceDo, GuardDo, MorphDo);
+Object.assign(Do, MindDo, AutoDo, SongDo, RevDo, VoiceDo, GuardDo, MorphDo, PermDo, DeckDo);
 
 /* ---- AI 助手，车机这一头。共用的在 mind.js ---- */
 
@@ -1671,6 +1678,7 @@ function refresh() {
     /* 先看使用声明，再是引导，最后才问更新 */
     if (noticeFirst(s.noticed, press || drag || s.talk.on || s.now || s.rec.state === 'rec')) return;
     if (!s.guided && !GD.on && !guided) guideOpen(); else guideDraw();
+    if (deckFirst() || permFirst()) return;
     popUp();
   });
 }
@@ -1678,6 +1686,7 @@ window.refresh = refresh;
 
 function paint() {
   var names = {talk: ['喊话', 'mic'], sound: ['声音', 'sound'], song: ['唱歌', 'song'], rev: ['声浪', 'rev'], scene: ['场景', 'scene'], setup: ['设置', 'setup']};
+  deckRail();
   Object.keys(names).forEach(function (k) {
     var b = $('[data-tab=' + k + ']');
     b.className = k === tab ? 'cur' : '';
@@ -1692,13 +1701,17 @@ function paint() {
 }
 
 function go(t) {
+  if (t.slice(0, 5) === 'deck:') return deckGo(t.slice(5));
   if (tab !== t) at('tab:' + t);
   if (/^(update|move)$/.test(sheetKind)) closeSheet();
   jigEnd();
   bigClose();
   if (tab === 'rev' && t !== 'rev') revLeave();
+  var was = tab;
   tab = t;
   edit = '';
+  if (was === 'deck' && t !== 'deck') V.deck.leave();
+  if (was !== 'deck' && t === 'deck') DK.talk = was;
   V[t].open();
   paint();
 }
@@ -1711,7 +1724,7 @@ function frame() {
   var moving = false, now = Date.now();
   try {
     /* 声浪页每帧已有 H.rev，把 H.live 降到约 7Hz，减少手机/车机 WebView 同步 JNI 争抢 */
-    if (tab !== 'rev' || now - liveAt >= 150) {
+    if (tab !== 'rev' && tab !== 'deck' || now - liveAt >= 150) {
       liveAt = now;
       var r = H.live(seq).split('|'), n = +r[0];
       if (r[1]) wave.push.apply(wave, r[1].split(',').map(Number));

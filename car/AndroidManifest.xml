@@ -86,9 +86,8 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
-        <!-- 座舱 开始 -->
-        <!-- 设置里开了「仪表盘」才会起来，都在自己的进程里，卡了、崩了碍不着喊话。
-             这一段不算进外壳的编号（见 tools/pack.py）：不开的人照旧自己换新版，开的时候才请他重新安装一次 -->
+        <!-- 座舱。设置里开了「仪表盘」才会起来，都在自己的进程里，卡了、崩了碍不着喊话。
+             com.cockpitlab 的这几样不算进外壳的编号（见 tools/pack.py）：不开的人照旧自己换新版，开的时候才请他重新安装一次 -->
         <service android:name="com.cockpitlab.car.CockpitService" android:exported="false" android:process=":cockpit" />
         <!-- 每块副屏的画面单独一个进程，哪个卡住都不影响别的 -->
         <service android:name="com.cockpitlab.car.OutService$Cluster" android:exported="false" android:process=":cluster" />
@@ -127,7 +126,6 @@
             </intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/steer_heat" />
         </service>
-        <!-- 座舱 结束 -->
 
         <!-- 方向盘语音键长按：车机系统发的广播 -->
         <receiver android:name=".VrKeyReceiver" android:exported="true">

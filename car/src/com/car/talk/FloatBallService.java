@@ -49,6 +49,8 @@ import org.json.JSONArray;
  *
  * 三种样子：单个球；球的上下各带一句；卡片（球旁边四句）。句子就是首页最前面的几句，点一下就播。
  * 三种都画在同一个窗口里，拖哪里都能挪。
+ *
+ * 打开了仪表盘，球就一直在：除了喊话的界面自己在前面的时候，哪里都看得到它。
  */
 public class FloatBallService extends Service {
 
@@ -76,6 +78,8 @@ public class FloatBallService extends Service {
     /** 三种样子：one 单个球 / duo 带两句 / card 卡片 */
     private String form = "one";
     private float idleAlpha = 1;
+    /** 座舱在前面时，球站在另一个地方，另外记着；那时屏幕左边有一列标签，这是它的宽，不压着它。-1 = 座舱不在前面 */
+    private int edge = -1;
     /** 旁边的句子和它们的位置 */
     private final RectF[] spots = new RectF[4];
     private final String[] refs = new String[4], names = new String[4];
@@ -122,21 +126,23 @@ public class FloatBallService extends Service {
             redraw();
         }
         boolean boot = intent != null && intent.getBooleanExtra("boot", false);
-        boolean ball = sp.getBoolean("ball", true) && (!boot || sp.getBoolean("autostart", false));
+        boolean ball = wanted() && (!boot || sp.getBoolean("autostart", false) || CockpitLink.get(this).on());
         boolean scenes = Scenes.get(this).anyOn();
         if (scenes) Scenes.get(this).start();
         boolean phone = PhoneLink.wanted(this), key = VrKeyReceiver.isEnabled(this);
         PhoneLink.get(this).sync();
         /* 刚开机时桌面还没铺好，立刻加悬浮窗偶尔会失败；场景音不等它 */
         if (ball && orb == null && canDraw(this)) {
-            if (boot) ui.postDelayed(new Runnable() { @Override public void run() { if (orb == null && sp.getBoolean("ball", true)) addBall(); } }, 1500);
+            if (boot) ui.postDelayed(new Runnable() { @Override public void run() { if (orb == null && wanted()) addBall(); } }, 1500);
             else addBall();
         }
-        if (!sp.getBoolean("ball", true)) removeBall();
+        if (!wanted()) removeBall();
         if (!ball && !scenes && !phone && !key && !Howl.playing()) { stopForeground(true); stopSelf(); }
         else TalkHost.get(this).standby();
         return START_STICKY;
     }
+
+    private boolean wanted() { return sp.getBoolean("ball", true) || CockpitLink.get(this).on(); }
 
     @Override public void onDestroy() {
         if (instance == this) instance = null;
@@ -220,11 +226,7 @@ public class FloatBallService extends Service {
         Orb o = new Orb(this);
         o.setOnTouchListener(touch = new Touch());
         lp = overlay(winW, winH);
-        SharedPreferences pos = getSharedPreferences("cartalk_ball_pos", MODE_PRIVATE);
-        boolean known = pos.getInt("screen_w", 0) == screenW() && pos.getInt("screen_h", 0) == screenH();
-        lp.x = known ? pos.getInt("x", 0) : 0;            // 头一次放左边，离主驾的手最近
-        lp.y = known ? pos.getInt("y", 0) : (screenH() - winH) / 2;
-        clampToEdge();
+        spot();
         try {
             wm.addView(o, lp);
         } catch (Exception e) {
@@ -233,7 +235,7 @@ public class FloatBallService extends Service {
         }
         orb = o;
         running = true;
-        o.setVisibility(BoardActivity.isForeground() ? View.GONE : View.VISIBLE);
+        o.setVisibility(BoardActivity.talking() ? View.GONE : View.VISIBLE);
         redraw();
         Log.w(TAG, "悬浮球已显示，直径 " + disc + "px");
     }
@@ -249,11 +251,23 @@ public class FloatBallService extends Service {
         orb = null;
     }
 
+    /** 上次拖到哪里就还在哪里 */
+    private void spot() {
+        SharedPreferences pos = getSharedPreferences("cartalk_ball_pos", MODE_PRIVATE);
+        boolean known = pos.getInt("screen_w", 0) == screenW() && pos.getInt("screen_h", 0) == screenH(), deck = (edge = BoardActivity.edge()) >= 0;
+        String k = deck ? "deck_" : "";
+        /* 头一次放左边，离主驾的手最近；座舱左边是标签，先放右下 */
+        lp.x = known ? pos.getInt(k + "x", deck ? screenW() : 0) : deck ? screenW() : 0;
+        int y = deck ? screenH() - winH : (screenH() - winH) / 2;
+        lp.y = known ? pos.getInt(k + "y", y) : y;
+        clampToEdge();
+    }
+
     private void clampToEdge() {
         /* 喊话键离屏幕边 12 像素，外圈可以伸出去；卡片有底板，整块离边 12 像素 */
         boolean card = "card".equals(form) && words > 0;
         int side = card ? 12 : Math.round(12 - (winW - disc) / 2f), end = card || words > 0 ? 12 : side;
-        lp.x = lp.x + winW / 2 > screenW() / 2 ? screenW() - winW - side : side;
+        lp.x = lp.x + winW / 2 > screenW() / 2 ? screenW() - winW - side : Math.max(0, edge) + side;
         lp.y = Math.max(end, Math.min(lp.y, screenH() - winH - end));
     }
 
@@ -282,12 +296,14 @@ public class FloatBallService extends Service {
         });
     }
 
-    /** 界面开着时球收起来，退到后台再出现 */
-    static void setBallVisible(final boolean show) {
+    /** 喊话的界面开着时球收起来，退到后台、换到座舱再出现 */
+    static void follow() {
         final FloatBallService s = instance;
         if (s != null) s.ui.post(new Runnable() {
             @Override public void run() {
                 if (s.orb == null) return;
+                boolean show = !BoardActivity.talking();
+                if (show && s.edge != BoardActivity.edge()) { s.spot(); s.place(); }
                 if (!show && s.touch != null) s.touch.gone();
                 s.orb.setVisibility(show ? View.VISIBLE : View.GONE);
                 if (show) s.redraw(); else s.closePanel();
@@ -569,7 +585,8 @@ public class FloatBallService extends Service {
         private void dropped() {
             clampToEdge();
             place();
-            getSharedPreferences("cartalk_ball_pos", MODE_PRIVATE).edit().putInt("x", lp.x).putInt("y", lp.y)
+            String k = edge >= 0 ? "deck_" : "";
+            getSharedPreferences("cartalk_ball_pos", MODE_PRIVATE).edit().putInt(k + "x", lp.x).putInt(k + "y", lp.y)
                     .putInt("screen_w", screenW()).putInt("screen_h", screenH()).apply();
         }
     }
@@ -588,8 +605,7 @@ public class FloatBallService extends Service {
         if ("talk".equals(sp.getString("ball_tap", "open"))) {
             if (h.recMode()) beginHold(); else h.talk(BallTalk.LATCH, "ball");
         } else {
-            startActivity(new Intent(this, BoardActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            startActivity(BoardActivity.home(this));
         }
     }
 

@@ -8,6 +8,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
@@ -28,6 +29,9 @@ import com.car.talk.link.Log;
 import com.car.talk.link.Own;
 import com.car.talk.link.Update;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -37,7 +41,7 @@ import java.util.List;
  * 页面走一个虚拟的 https 地址，由 TalkHost.serve() 从安装包里取文件；其它地址一律不放行，
  * 所以带原生接口的这个 WebView 不会加载任何外来内容。
  * 背景铺在 WebView 下面（见 Backdrop），WebView 自己是透明的；用户说了不用背景时，WebView 才有底色。
- * MV 的画面夹在中间（见 Stage），大屏打开时才有。
+ * MV 的画面夹在中间（见 Stage），大屏打开时才有。再上面一层是座舱的摄像头画面（见 EyeLayer），看影像时才有。
  */
 public class BoardActivity extends Activity {
     private static final String TAG = "BoardActivity";
@@ -45,13 +49,27 @@ public class BoardActivity extends Activity {
 
     private WebView web;
     private View under, film;
+    private EyeLayer eyes;
     private TalkHost host;
     private static volatile boolean foreground;
+    /** 在看座舱那一边；它的页面把背景整个盖住了 */
+    private static volatile boolean deck, cover;
+    /** 座舱左边那一列标签有多宽 */
+    private static volatile int edge;
     /** 界面是否在最前面 */
     static boolean isForeground() { return foreground; }
+    /** 喊话的界面在最前面：上面什么按钮都有，不用悬浮球 */
+    static boolean talking() { return foreground && !deck; }
+    /** 座舱在最前面时，它左边那一列有多宽；不在前面是 -1 */
+    static int edge() { return foreground && deck ? edge : -1; }
 
     /** 打开就到座舱那一边 */
     static Intent cockpit(Context c) { return new Intent(c, BoardActivity.class).putExtra("side", "cockpit").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); }
+    /** 悬浮球上点一下：在看座舱就换到喊话那一边，别的时候打开界面，上次在哪边还在哪边 */
+    static Intent home(Context c) {
+        Intent i = new Intent(c, BoardActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        return foreground && deck ? i.putExtra("side", "talk") : i;
+    }
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -80,7 +98,7 @@ public class BoardActivity extends Activity {
         });
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                return host.serve(r.getUrl().toString());
+                return host.serve(r.getUrl().toString(), r.getRequestHeaders());
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
         });
@@ -88,14 +106,17 @@ public class BoardActivity extends Activity {
         host.back.dark(host.dark());
         all.addView(under = host.back.view(this));
         all.addView(film = Stage.get().view(this, host));
+        all.addView(eyes = new EyeLayer(this, host.deck));
         all.addView(web);
         applyTheme();
         setContentView(all);
         host.attach(this);
         /* 换安装包后个别车机仍会显示旧页面：清缓存，并让地址每次启动都不同 */
         web.clearCache(true);
+        deck = cover = false;                           // 新的页面从喊话那一边开始，到了座舱它会说
+        String side = getIntent().getStringExtra("side");
         web.loadUrl(Own.BASE + "ui/index.html?v=" + AppVersion.CODE + "." + android.os.Process.myPid()
-                + "&dark=" + (host.dark() ? 1 : 0) + "&bg=" + (host.back.on() ? 1 : 0));
+                + "&dark=" + (host.dark() ? 1 : 0) + "&bg=" + (host.back.on() ? 1 : 0) + (side == null ? "" : "&side=" + Uri.encode(side)));
         AdbGuard.ensureAdbOn(this);
     }
 
@@ -107,10 +128,10 @@ public class BoardActivity extends Activity {
                 boolean dark = host.dark();
                 int bg = dark ? 0xFF101214 : 0xFFE9EBEE;
                 host.back.dark(dark);
-                web.setBackgroundColor(host.back.on() || host.staged() ? 0 : bg);
+                web.setBackgroundColor(host.back.on() || host.staged() || deck ? 0 : bg);
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
                 getWindow().setStatusBarColor(bg);
-                getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+                bars();
             }
         });
     }
@@ -119,6 +140,49 @@ public class BoardActivity extends Activity {
         super.onConfigurationChanged(c);
         applyTheme();
         evalJs("window.refresh && refresh()");
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        String side = i.getStringExtra("side");
+        if (side != null) evalJs("window.goSide && goSide(" + JSONObject.quote(side) + ")");
+    }
+
+    // ---------------------------------------------------------------- 座舱那一边
+
+    /** 页面换了边。left = 左边那一列有多宽，悬浮球不压着它；over = 座舱的页面把背景整个盖住了，背景的视频就先停着 */
+    void side(final boolean yes, final boolean over, final int left) {
+        runOnUiThread(new Runnable() { @Override public void run() {
+            deck = yes;
+            cover = yes && over;
+            edge = left;
+            if (!yes) { eyes.clear(); full(false); }
+            if (!foreground) return;
+            host.deck.front(yes);
+            host.back.seen(!cover);
+            FloatBallService.follow();
+            applyTheme();
+        } });
+    }
+
+    /** 整屏：系统的状态栏和底栏都收起来，从屏幕边上划一下临时出来 */
+    void full(final boolean yes) {
+        runOnUiThread(new Runnable() { @Override public void run() { whole = yes; bars(); } });
+    }
+    private boolean whole;
+    private void bars() {
+        int light = host.dark() ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(whole ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION : light);
+    }
+
+    void eyes(final JSONArray want) {
+        runOnUiThread(new Runnable() { @Override public void run() { if (web != null) eyes.set(deck ? want : new JSONArray()); } });
+    }
+
+    /** 座舱起来了、没了 */
+    void deckChanged() {
+        runOnUiThread(new Runnable() { @Override public void run() { if (web != null && host.deck.up()) eyes.again(); } });
     }
 
     void evalJs(final String js) {
@@ -142,6 +206,17 @@ public class BoardActivity extends Activity {
     /** 用户在页面上点了「去允许」 */
     void requestPermission() {
         runOnUiThread(new Runnable() { @Override public void run() { tapped = true; askPermissions(); } });
+    }
+
+    /** 去给一项权限，见 {@link Perms}：能弹窗问的就弹窗，不能的带去系统设置里那一页 */
+    void ask(final String id) {
+        runOnUiThread(new Runnable() { @Override public void run() {
+            String[] p = Perms.ask(id);
+            if (p != null) { tapped = true; requestPermissions(p, REQ_PERM); return; }
+            sent = true;
+            String why = Perms.page(BoardActivity.this, id);
+            if (why != null) host.notice(why);
+        } });
     }
 
     void askPedals() {
@@ -168,7 +243,9 @@ public class BoardActivity extends Activity {
         super.onRequestPermissionsResult(code, perms, grants);
         VehicleMonitor.retry();
         AutoPlay.get(this).locate();
+        evalJs("window.permPull && permPull()");
         evalJs("window.refresh && refresh()");
+        host.deck.perms();
         checkStore();
         /* 选过「不再询问」后系统不再弹窗，点了没反应；带去应用信息页，在那里打开 */
         boolean shut = false;
@@ -212,7 +289,7 @@ public class BoardActivity extends Activity {
         super.onStart();
         if (!sent) host.update().open();
         sent = false;
-        host.back.seen(true);
+        host.back.seen(!cover);
         Stage.get().seen(true);
     }
 
@@ -235,10 +312,13 @@ public class BoardActivity extends Activity {
         web.postDelayed(eye, 3000);
         checkStore();
         /* 回到前台（如退出 360 环视或休眠唤醒）时若动态背景曾因解码器忙停掉，自动重置重试并拉起 */
-        host.back.seen(true);
+        host.back.seen(!cover);
+        host.deck.front(deck);
         /* 从系统的悬浮窗授权页回来时，球在这里补上 */
         host.applyBall();
-        FloatBallService.setBallVisible(false);
+        FloatBallService.follow();
+        host.deck.perms();
+        evalJs("window.permPull && permPull()");
         evalJs("window.refresh && refresh()");
     }
 
@@ -246,7 +326,8 @@ public class BoardActivity extends Activity {
         foreground = false;
         web.removeCallbacks(eye);
         host.away();
-        FloatBallService.setBallVisible(true);
+        host.deck.front(false);
+        FloatBallService.follow();
         super.onPause();
     }
 
@@ -294,6 +375,7 @@ public class BoardActivity extends Activity {
 
     @Override protected void onDestroy() {
         host.detach(this);
+        deck = cover = false;
         host.back.drop(under);
         Stage.get().drop(film);
         if (stuck != null) stuck.dismiss();

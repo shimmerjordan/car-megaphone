@@ -66,8 +66,10 @@ final class Rescue {
                     Log.did("软件", what);
                     mark(app, factory, never);
                     sleep(300);                 // 手机上点的，先让那句「好」发出去
+                    final Thread deck = spawn("rescue-deck", new Runnable() { @Override public void run() { CockpitLink.get(app).leave("完全退出", false); } });
                     final Thread soft = spawn("rescue-soft", new Runnable() { @Override public void run() { soft(app); } });
                     await(spawn("rescue-car", new Runnable() { @Override public void run() { car(app, factory, soft); } }), factory ? BACK_MS : CAR_MS);
+                    await(deck, SOFT_MS);
                     mark(app, factory, never);  // 收拾的时候别处可能又写了设置
                     leave(app);
                 } catch (Throwable t) { Log.w(TAG, "没收拾完: " + t); }
@@ -84,6 +86,7 @@ final class Rescue {
             Set<String> keep = TalkHost.kept();
             for (String k : sp.getAll().keySet()) if (!keep.contains(k)) e.remove(k);
             for (String k : Scenes.KEYS) e.putBoolean("scene_on_" + k, false);
+            e.putBoolean("cockpit", false);
             e.putBoolean("scene_v2", true).putBoolean("scene_v3", true).putBoolean("scene_v4", true).putBoolean("scene_v5", true).putBoolean("ball", false);
         }
         e.putString(KEY, never ? ALWAYS : ONCE).commit();

@@ -58,7 +58,7 @@ public final class CockpitService extends Service {
     @Override public int onStartCommand(Intent i, int flags, int id) {
         if (over) return START_NOT_STICKY;
         String a = i == null ? null : i.getAction();
-        if (QUIT.equals(a)) { finish("用户点了停止"); return START_NOT_STICKY; }
+        if (QUIT.equals(a)) { finish("用户点了停止", false); return START_NOT_STICKY; }
         // 没有带话的，是系统把被收走的服务重新拉了起来，画面也要跟着回来
         boolean back = i == null && c.autoEnabled(), swap = SWAP.equals(a);
         if ((AUTO.equals(a) || swap || back) && !autoPending) {
@@ -87,18 +87,19 @@ public final class CockpitService extends Service {
             String t = cap ? "正在采集" : !who.isEmpty() ? who + " 正在看摄像头" : live ? "正在投屏" : phone ? "手机连着" : eyes ? "小窗开着" : "待机";
             if (!t.equals(shown)) { shown = t; getSystemService(NotificationManager.class).notify(NOTE, note(t)); }
             idle = live || phone || eyes || seen || app.platform().activity != null || autoPending || cap ? 0 : idle + 1;
-            if (idle >= 6) finish("没事可做"); else h.postDelayed(this, 5000);
+            if (idle >= 6) finish("没事可做", false); else h.postDelayed(this, 5000);
         }
     };
 
     /** 收回画面、停掉摄像头，再结束自己这个进程：内存一点不留。副屏要刷干净再走，不然最后一帧会留在上面 */
-    private void finish(String why) {
+    private void finish(String why, boolean again) {
         if (over) return;
         over = true;
         h.removeCallbacksAndMessages(null);
         final AndroidPlatform p = app.platform();
         c.box.info("退出", why);
         if (p.activity != null) p.activity.finish();
+        if (again) c.handOver();
         app.shutdown();
         final long until = SystemClock.uptimeMillis() + 3000;
         h.post(new Runnable() {
@@ -171,7 +172,7 @@ public final class CockpitService extends Service {
                     return true;
                 }
                 case Gate.BLIND: { final String slot = d.readString(); h.post(() -> { if (!over) app.platform().eyes().lose("center/" + slot); }); return true; }
-                default: { final String why = d.readString(); h.post(() -> finish(why)); return true; }
+                default: { final String why = d.readString(); final boolean again = d.readInt() != 0; h.post(() -> finish(why, again)); return true; }
             }
         }
     };

@@ -28,7 +28,7 @@ import java.util.HashMap;
  * 显示我们自己那几页的浏览器。所有请求都在这里回答：安装包里的网页、车主导入的车模和图片。
  * 别的地址一律回“没有”，所以它碰不到网络。
  */
-final class Pages {
+public final class Pages {
     /** .invalid 是保留的后缀，永远解析不出地址 */
     static final String AT = "https://cockpit.invalid/";
 
@@ -82,6 +82,16 @@ final class Pages {
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { host.gone(d.didCrash()); return true; }
         });
         return w;
+    }
+
+    /** 座舱的页面嵌在鸣野的界面里，在主进程，那边没有核心：只给安装包里的网页、车主放进来的图片和车模。没有的返回 null */
+    public static WebResourceResponse front(Context app, String path, java.util.Map<String, String> head) {
+        try {
+            if (path.contains("..")) return null;
+            if (path.startsWith("/web/")) return Part.answer(PageFiles.type(path), Pack.open(path.substring(1)), 0, -1, false);
+            File f = PageFiles.find(new File(app.getFilesDir(), "cockpit"), path);
+            return f == null ? null : Part.answer(PageFiles.type(path), f, head);
+        } catch (java.io.IOException e) { return null; }
     }
 
     private static WebResourceResponse serve(Context app, WebResourceRequest q) {

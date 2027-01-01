@@ -1,10 +1,29 @@
 /*
  * 在电脑浏览器里看界面：node test/preview_server.js [端口]，打开 http://127.0.0.1:8099/
+ * 座舱那几页从 cockpit/web 里拿。环境变量 SIM 指向开着的座舱仿真器（python cockpit/tools/build.py sim，http://127.0.0.1:端口）时，那几页里的数据和操作都是真的走一遍。
  * 环境变量 FONT 指向一个思源黑体 Regular 时，用它代替电脑自带的黑体，看到的字和安卓车机一样。
  */
 const http = require('http'), fs = require('fs'), path = require('path');
 const UI = path.join(__dirname, '..', 'assets', 'ui'), port = +process.argv[2] || 8099;
 const MIME = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'application/javascript', '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp'};
+/** 座舱的网页，和要转给仿真器的 */
+const WEB = path.join(__dirname, '../../cockpit/web'), SIM = process.env.SIM || '';
+function deck(f, q, r) {
+  if (f.startsWith('/web/')) {
+    const p = path.join(WEB, f.slice(5));
+    if (!p.startsWith(WEB) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { r.writeHead(404); r.end(); return true; }
+    r.writeHead(200, {'Content-Type': MIME[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-store'});
+    fs.createReadStream(p).pipe(r);
+    return true;
+  }
+  if (!/^\/(call|live|photo|wrap|cover|media\/.*|cars\/.*)$/.test(f)) return false;
+  if (!SIM) { r.writeHead(404); r.end(); return true; }
+  const to = http.request(SIM + q.url, {method: q.method, headers: q.headers}, a => { r.writeHead(a.statusCode, a.headers); a.pipe(r); });
+  to.on('error', () => { r.writeHead(502); r.end(); });
+  r.on('close', () => to.destroy());
+  q.pipe(to);
+  return true;
+}
 /** 全部发动机，从 Engines.java 里读出来，和 Howl.java 给页面的一样 */
 function cars() {
   const src = fs.readFileSync(path.join(UI, '../../src/com/car/talk/Engines.java'), 'utf8'), group = {}, out = [];
@@ -31,6 +50,7 @@ function phone(f, q, r) {
 }
 http.createServer((q, r) => {
   let f = decodeURIComponent(q.url.split('?')[0]);
+  if (deck(f, q, r)) return;
   if (['/api/list', '/up', '/up_song', '/del', '/del_song'].includes(f)) return phone(f, q, r);
   if (f === '/phone' || f === '/get') f = '/upload.html';
   if (f === '/app.apk') { r.writeHead(200, {'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename=car-megaphone-phone-1.9.0.apk'}); r.end('apk'); return; }
@@ -39,7 +59,7 @@ http.createServer((q, r) => {
   if (!own && !p.startsWith(UI) || !fs.existsSync(p)) { r.writeHead(404); r.end(); return; }
   let b = fs.readFileSync(p);
   if (f === '/dash.html') b = Buffer.from(String(b).replace('/*ENGINES*/', 'var CARS=' + cars()));
-  if (f === '/index.html') b = Buffer.from(String(b).replace('<script src="ui.js">', '<script>window.__SAY=' + fs.readFileSync(path.join(UI, '../say/index.json')) + ';window.__RADIO=' + fs.readFileSync(path.join(UI, '../radio.json')) + ';window.__VOICES=' + JSON.stringify(JSON.parse(fs.readFileSync(path.join(UI, '../voices.json'))).list) + ';window.__CARS=' + cars() + '</script><script src="mock_host.js"></script><script src="ui.js">'));
+  if (f === '/index.html') b = Buffer.from(String(b).replace('<script src="ui.js">', '<script>window.__SIM=' + !!SIM + ';window.__SAY=' + fs.readFileSync(path.join(UI, '../say/index.json')) + ';window.__RADIO=' + fs.readFileSync(path.join(UI, '../radio.json')) + ';window.__VOICES=' + JSON.stringify(JSON.parse(fs.readFileSync(path.join(UI, '../voices.json'))).list) + ';window.__CARS=' + cars() + '</script><script src="mock_host.js"></script><script src="ui.js">'));
   if (f === '/ui.css' && process.env.FONT) b = Buffer.from('@font-face{font-family:SYS;src:url(/sys.otf)}' + String(b).replace(/"Noto Sans CJK SC"|sans-serif/g, 'SYS,$&'));
   r.writeHead(200, {'Content-Type': MIME[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-store'});
   r.end(b);

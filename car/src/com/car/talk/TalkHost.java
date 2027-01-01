@@ -81,6 +81,8 @@ public class TalkHost {
     final Backdrop back;
     /** AI 助手 */
     private final Mind mind;
+    /** 仪表盘，在另外的进程里 */
+    final CockpitLink deck;
     private volatile BoardActivity ui;
     private volatile String mode = QNX;
 
@@ -132,6 +134,14 @@ public class TalkHost {
         back = new Backdrop(app, "bg", false, true, new Backdrop.Ear() {
             @Override public void changed() { BoardActivity a = ui; if (a != null) a.applyTheme(); repaint(); }
             @Override public boolean busy() { return BallTalk.CURRENT != null || rec.recording() || howl.on(); }
+        });
+        deck = CockpitLink.get(app);
+        deck.ear(new CockpitLink.Ear() {
+            @Override public void changed() { BoardActivity a = ui; if (a != null) a.deckChanged(); repaint(); }
+            @Override public void eye(String slot, String text) {
+                BoardActivity a = ui;
+                if (a != null) a.evalJs("window.deckEye && deckEye(" + JSONObject.quote(slot) + "," + JSONObject.quote(text) + ")");
+            }
         });
         mind = new Mind(new File(app.getNoBackupFilesDir(), "mind.json"), PhoneLink.get(app).id(), new Mind.Ear() {
             @Override public void changed() { repaint(); }
@@ -692,6 +702,17 @@ public class TalkHost {
     @JavascriptInterface
     public String rev(int gas, int brake) { return howl.touch(gas, brake); }
 
+    /** 座舱的页面来拿新数据。after 是它已经有了的那一号，没有新的就是空的；绝不等座舱，见 {@link CockpitLink#pull} */
+    @JavascriptInterface
+    public String pull(double after) { return deck.pull((long) after); }
+
+    /** 座舱的页面要哪几格摄像头，见 {@link EyeLayer#set} */
+    @JavascriptInterface
+    public void eyes(String json) {
+        BoardActivity a = ui;
+        try { if (a != null) a.eyes(new JSONArray(json)); } catch (org.json.JSONException e) { Log.w(TAG, "看不懂要哪几格摄像头: " + e); }
+    }
+
     /** 手机调的接口：和页面用的是同一套，慢的也在这个线程里做完再返回 */
     JSONObject rpc(String path, JSONObject body) {
         inline.set(true);
@@ -714,7 +735,7 @@ public class TalkHost {
     }
 
     /** 定时来拉的不记，别的都记一笔，排查时好对时间。内容只记下面这几样：打的字、密码、文件路径都不写进去 */
-    private static final java.util.List<String> POLL = java.util.Arrays.asList("/api/state", "/api/setup", "/api/scene", "/api/music", "/api/say", "/api/files", "/api/log", "/api/takes", "/api/bg", "/api/at", "/api/music/lyrics", "/api/stage"),
+    private static final java.util.List<String> POLL = java.util.Arrays.asList("/api/state", "/api/setup", "/api/scene", "/api/music", "/api/say", "/api/files", "/api/log", "/api/takes", "/api/bg", "/api/at", "/api/music/lyrics", "/api/stage", "/api/cockpit"),
             /* 打的字、密钥、位置都在里面，只记是哪一种操作；光是来看看的不记 */
             SHY = java.util.Arrays.asList("/api/mind", "/api/book", "/api/cars", "/api/auto", "/api/morph"),
             TELL = java.util.Arrays.asList("/api/settings", "/api/volume", "/api/play", "/api/stop", "/api/shout_mode", "/api/fx", "/api/hd", "/api/talk/start", "/api/talk/stop",
@@ -911,8 +932,13 @@ public class TalkHost {
 
             /* ---- 设置 ---- */
             case "/api/settings": return sync(settings(b));
+            /* 开着的功能要哪些系统权限。skip = 这几项先不给，下次打开不再提 */
+            case "/api/perms":
+                if (b.has("skip")) sp.edit().putString("perm_skip", b.optString("skip")).apply();
+                return sync(ok().put("list", Perms.list(app)).put("skip", sp.getString("perm_skip", "")));
             case "/api/permission":
-                if (ui != null && b.optBoolean("pedals")) ui.askPedals();
+                if (ui != null && b.has("id")) ui.ask(b.optString("id"));
+                else if (ui != null && b.optBoolean("pedals")) ui.askPedals();
                 else if (ui != null) ui.requestPermission();
                 return sync(ok());
             case "/api/update": return b.optString("op").equals("keep") ? async(new Task() { @Override public JSONObject run() throws Exception { return keepApk(update.ready()); } }, id) : sync(update(b));
@@ -969,6 +995,9 @@ public class TalkHost {
             }, id);
             case "/api/bg/set": back.set(b); return sync(ok().put("bg", back.json()));
             case "/api/bg/clear": back.clear(b.optBoolean("own")); return sync(ok().put("bg", back.json()));
+            /* 座舱的核心在别的进程，办事都要等它回话 */
+            case "/api/cockpit": return async(new Task() { @Override public JSONObject run() throws Exception { return new JSONObject(deck.call(b.toString())); } }, id);
+            case "/api/deck": return b.optString("op").equals("apps") ? async(new Task() { @Override public JSONObject run() throws Exception { return ok().put("apps", AppList.list(app)); } }, id) : sync(deck(b));
             case "/api/reset": reset(); return sync(ok());
             case "/api/quit": return sync(Rescue.ask(app, b));
             case "/api/factory/restore": factory.restore(); return sync(ok());
@@ -1236,6 +1265,7 @@ public class TalkHost {
     // ---------------------------------------------------------------- 背景
 
     private volatile String[] shelf = new String[0];
+    private static final String DECK = Own.BASE.substring(0, Own.BASE.indexOf("assets/"));
 
     /** U 盘和车机里能当背景的图片、视频，新的在前。每个带一张小图，页面用到才去做 */
     private JSONObject backs() throws Exception {
@@ -1262,9 +1292,15 @@ public class TalkHost {
     }
 
     /** 页面要的图：背景的小图、挑背景时的缩略图。别的从安装包里取 */
-    WebResourceResponse serve(String url) {
+    WebResourceResponse serve(String url, java.util.Map<String, String> head) {
         WebResourceResponse r = back.serve(url);
         if (r != null) return r;
+        /* 座舱的页面嵌在这个界面里，它的网页和图片在网站最外面那一层，不在 assets/ 下 */
+        if (url.startsWith(DECK) && !url.startsWith(Own.BASE)) {
+            String path = Uri.parse(url).getPath();
+            r = path.startsWith("/icon/") ? AppList.icon(app, path.substring(6)) : com.cockpitlab.car.Pages.front(app, path, head);
+            return r == null ? Own.serve("") : r;
+        }
         String at = Own.BASE + "shelf/";
         if (!url.startsWith(at)) return Own.serve(url);
         try {
@@ -1287,8 +1323,20 @@ public class TalkHost {
     private final Again.Host swap = new Again.Host() {
         @Override public boolean busy() {
             return BallTalk.isLive() || rec.state() != RecShout.IDLE || ExtPlayer.get().current() != null || music.playing() || howl.on() || cabinKey.length() > 0 || Morph.busy()
-                    || Scenes.get(app).speaking().length() > 0 || AutoPlay.get(app).title().length() > 0 || moving.get() > 0 || mind.busy() || Sing.get(app).count() > 0 || SystemClock.elapsedRealtime() - acted < 4000;
+                    || Scenes.get(app).speaking().length() > 0 || AutoPlay.get(app).title().length() > 0 || moving.get() > 0 || mind.busy() || Sing.get(app).count() > 0 || SystemClock.elapsedRealtime() - acted < 4000 || held();
         }
+        /** 仪表正投着、车在走：换版本会黑一下，等停好再换。座舱要隔着进程问，先问着，下次来看答案 */
+        private volatile String hold = "还没问过";
+        private volatile boolean asking;
+        private boolean held() {
+            if (!deck.up()) return false;
+            if (!asking) {
+                asking = true;
+                new Thread(new Runnable() { @Override public void run() { hold = deck.hold(); asking = false; } }, "cockpit-hold").start();
+            }
+            return hold.length() > 0;
+        }
+        @Override public void before() { deck.swap(); }
         @Override public Activity ui() { return BoardActivity.isForeground() ? ui : null; }
     };
 
@@ -1362,7 +1410,7 @@ public class TalkHost {
     /** 恢复默认设置时要留着的：识别好的信号，和量出来的、记下来的这些，都不是用户调的 */
     static java.util.Set<String> kept() {
         java.util.Set<String> keep = new java.util.HashSet<String>(CarState.kept());
-        java.util.Collections.addAll(keep, "seeded", "adopted", "vol_v2_migrated", "scene_v2", "scene_v3", "scene_v4", "scene_v5", "lock_turned", "log_heard", "log_prnd", "saw_off", "boot_seen", "low_seen",
+        java.util.Collections.addAll(keep, "cockpit", "cockpit_read", "cockpit_read_at", "cockpit_swap", "cockpit_side", "seeded", "adopted", "vol_v2_migrated", "scene_v2", "scene_v3", "scene_v4", "scene_v5", "lock_turned", "log_heard", "log_prnd", "saw_off", "boot_seen", "low_seen",
                 "music_last", "music_lag_auto", "music_lag_phone", "music_lead_extra", "aec_delay", "factory_back", "mic_voice", "wake_ms", "wake_hiss", "wake_said", "vol_6", "vol_7", "guided", "noticed", "flow_ok", "sing_room", "rev_room", "voices_from");
         java.util.Collections.addAll(keep, Cars.KEYS);
         java.util.Collections.addAll(keep, ChannelStore.KEYS);
@@ -1573,6 +1621,7 @@ public class TalkHost {
         o.put("takes", Takes.get(app).size());
         o.put("bg", back.brief());
         o.put("phone", PhoneLink.get(app).json());
+        o.put("deck", deckJson());
         o.put("notice", new JSONObject().put("seq", noticeSeq).put("text", noticeText).put("warn", noticeWarn));
         o.put("mic", granted(android.Manifest.permission.RECORD_AUDIO));
         o.put("store", granted(android.Manifest.permission.READ_EXTERNAL_STORAGE));
@@ -1682,6 +1731,40 @@ public class TalkHost {
     private boolean granted(String perm) {
         return app.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
+
+    // ---------------------------------------------------------------- 仪表盘
+
+    private JSONObject deckJson() throws Exception {
+        return deck.json().put("read", sp.getInt("cockpit_read", 0) >= COCKPIT_TERMS).put("side", sp.getBoolean("cockpit_side", false)).put("ver", AppVersion.CODE);
+    }
+
+    /** op: turn 开、关 / side 在看哪一边，cover = 页面把背景整个盖住了 / full 整屏、退出整屏 / apps 车机里的软件，open 打开一个 */
+    private JSONObject deck(JSONObject b) throws Exception {
+        boolean yes = b.optBoolean("on");
+        BoardActivity a = inline.get() != null ? null : ui;
+        switch (b.optString("op")) {
+            case "turn":
+                if (yes && !b.optBoolean("sure") && sp.getInt("cockpit_read", 0) < COCKPIT_TERMS) return errObj("要先看完说明");
+                if (b.optBoolean("sure")) sp.edit().putInt("cockpit_read", COCKPIT_TERMS).putLong("cockpit_read_at", System.currentTimeMillis()).commit();
+                deck.turn(yes);
+                applyBall();
+                break;
+            case "side":
+                if (a == null) break;
+                a.side(yes, b.optBoolean("cover"), b.optInt("edge"));
+                if (sp.getBoolean("cockpit_side", false) != yes) sp.edit().putBoolean("cockpit_side", yes).apply();          // 下次打开还在这一边
+                break;
+            case "full": if (a != null) a.full(yes); break;
+            case "open": {
+                String why = AppList.open(app, b.optString("id"));
+                if (why != null) return errObj(why);
+                break;
+            }
+        }
+        return ok().put("deck", deckJson());
+    }
+    /** 仪表盘的使用说明改过几次。改了，已经开着的人也要再看一遍 */
+    private static final int COCKPIT_TERMS = 1;
 
     // ---------------------------------------------------------------- 系统
 

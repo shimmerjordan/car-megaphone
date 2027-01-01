@@ -1,0 +1,366 @@
+package com.car.talk;
+
+import android.app.ActivityManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Process;
+import android.os.SystemClock;
+import android.view.Surface;
+
+import com.car.talk.link.AppVersion;
+import com.car.talk.link.Log;
+import com.car.talk.link.Own;
+import com.cockpitlab.car.CockpitService;
+import com.cockpitlab.car.Gate;
+import com.cockpitlab.droid.Pack;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * 「仪表盘」在主进程里的这一头：开没开、叫它起来、和它说话。
+ *
+ * 座舱的核心在 :cockpit 进程里（com.cockpitlab.car.CockpitService），副屏的画面在 :cluster 和 :hud。
+ * 它们卡死、崩了都碍不着喊话，所以这里有一条规矩：主线程和网页等着回话的线程上，绝不等座舱。
+ * 关着时这里什么都不连，一个线程也没有，那几个进程也不存在。
+ */
+final class CockpitLink implements ServiceConnection {
+    private static final String TAG = "座舱", ON = "cockpit", SWAP_AT = "cockpit_swap";
+    /** 清单里要有这几样。装着的那份清单还是旧的，就得请用户重新安装一次，见 tools/pack.py */
+    private static final List<String> NEED = Arrays.asList("com.cockpitlab.car.CockpitService", "com.cockpitlab.car.OutService$Cluster", "com.cockpitlab.car.OutService$Hud",
+            "com.cockpitlab.car.ToolsActivity", "com.cockpitlab.car.MediaListener", "com.cockpitlab.car.SteerHeatService");
+    /** 平时关着，用到时才打开的：一打开系统就会一直连着它 */
+    static final String SONG = "com.cockpitlab.car.MediaListener", HEAT = "com.cockpitlab.car.SteerHeatService";
+    /** 叫它起来最多等多久；让它走最多等多久，还不走就直接结束 */
+    private static final long UP_MS = 9000, LEAVE_MS = 5000;
+    /** 换版本以后这么久以内重新起来，才接着投原来那几块屏 */
+    private static final long SWAP_MS = 3 * 60000;
+
+    interface Ear {
+        /** 连上了、断了 */
+        void changed();
+        /** 网页里 slot 那一格摄像头为什么没有画面，空的是有了 */
+        void eye(String slot, String text);
+    }
+
+    private static CockpitLink one;
+    static synchronized CockpitLink get(Context c) {
+        if (one == null) one = new CockpitLink(c.getApplicationContext());
+        return one;
+    }
+
+    private final Context app;
+    private final SharedPreferences sp;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private volatile Ear ear;
+    private String can;
+    private boolean bound;
+    /** 连着的；gate 是认过、版本也对的，不然是 null */
+    private volatile IBinder raw, gate;
+    private volatile boolean front, leaving;
+    /** 连着几次没起来、版本不对 */
+    private int falls;
+    private long fellAt;
+
+    private CockpitLink(Context c) {
+        app = c;
+        sp = c.getSharedPreferences("cartalk", Context.MODE_PRIVATE);
+        Pack.from(new Pack.Source() { @Override public InputStream open(String path) throws IOException { return Own.open("cockpit/" + path); } });
+    }
+
+    void ear(Ear e) { ear = e; }
+
+    // ---------------------------------------------------------------- 开关
+
+    /** 这台车机能不能用。空 = 能；os = 系统低于安卓 9；again = 装着的安装包是以前的，要重新安装一次 */
+    synchronized String can() {
+        if (can != null) return can;
+        if (Build.VERSION.SDK_INT < 28) return can = "os";
+        Set<String> have = new HashSet<String>();
+        try {
+            PackageInfo i = app.getPackageManager().getPackageInfo(app.getPackageName(), PackageManager.GET_SERVICES | PackageManager.GET_ACTIVITIES | PackageManager.MATCH_DISABLED_COMPONENTS);
+            for (ServiceInfo s : i.services == null ? new ServiceInfo[0] : i.services) have.add(s.name);
+            for (ActivityInfo a : i.activities == null ? new ActivityInfo[0] : i.activities) have.add(a.name);
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) { Log.w(TAG, "看不到装着的清单: " + e); }
+        return can = have.containsAll(NEED) ? "" : "again";
+    }
+
+    /** 用户要开着。装着的安装包太旧时，重新安装以后才真的开 */
+    boolean wanted() { return sp.getBoolean(ON, false); }
+    boolean on() { return wanted() && can().isEmpty(); }
+    /** 正在跑，能说上话 */
+    boolean up() { return gate != null; }
+
+    void turn(boolean yes) {
+        if (yes == wanted()) return;
+        sp.edit().putBoolean(ON, yes).commit();
+        Log.did("软件", yes ? "打开了仪表盘" : "关掉了仪表盘");
+        if (yes) { falls = 0; wake(""); return; }
+        front = false;
+        new Thread(new Runnable() { @Override public void run() {
+            leave("关掉了仪表盘", false);
+            allow(SONG, false);
+            allow(HEAT, false);
+            unbind();
+        } }, "cockpit-off").start();
+    }
+
+    /** 读歌名、方向盘加热要系统一直连着一个服务，不用的时候在系统里也看不见它 */
+    void allow(String name, boolean yes) {
+        if (!can().isEmpty()) return;
+        try {
+            app.getPackageManager().setComponentEnabledSetting(new ComponentName(app.getPackageName(), name),
+                    yes ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP);
+        } catch (RuntimeException e) { Log.w(TAG, name + " 开关不了: " + e); }
+    }
+
+    // ---------------------------------------------------------------- 起来、退出
+
+    /** 主进程起来了。刚开机、刚换好新版的，照原来的样子接着投；别的时候只看它是不是还在跑 */
+    void boot(boolean boot, boolean replaced) {
+        if (!on()) return;
+        boolean swap = replaced || Math.abs(System.currentTimeMillis() - sp.getLong(SWAP_AT, 0)) < SWAP_MS;
+        if (sp.contains(SWAP_AT)) sp.edit().remove(SWAP_AT).apply();
+        if (boot) wake(CockpitService.AUTO); else if (swap) wake(CockpitService.SWAP); else bind();
+    }
+
+    /** 叫它起来，马上返回。action 空的是不带话 */
+    void wake(final String action) {
+        if (!on()) return;
+        main.post(new Runnable() { @Override public void run() {
+            if (!on() || leaving) return;
+            bind();
+            try { CockpitService.wake(app, action.isEmpty() ? null : action); }
+            catch (RuntimeException e) { Log.w(TAG, "叫不起来: " + e); }
+        } });
+    }
+
+    /** 0：只在它跑着的时候连着，不会把它拉起来，也不拦着它自己退出 */
+    private synchronized void bind() {
+        if (bound) return;
+        try { bound = app.bindService(new Intent(app, CockpitService.class), this, 0); }
+        catch (RuntimeException e) { Log.w(TAG, "连不上: " + e); }
+    }
+
+    private synchronized void unbind() {
+        if (!bound) return;
+        bound = false;
+        try { app.unbindService(this); } catch (RuntimeException ignore) { }
+        raw = gate = null;
+    }
+
+    @Override public void onServiceConnected(ComponentName n, final IBinder b) {
+        raw = b;
+        new Thread(new Runnable() { @Override public void run() { meet(b); } }, "cockpit-hello").start();
+    }
+
+    /** 认一下。不是同一版的（它跑着旧版，主进程已经换了新版）请它走，再叫一个新的起来 */
+    private void meet(IBinder b) {
+        int v = Gate.hello(b, voice, AppVersion.CODE);
+        if (v == 0) return;
+        if (v != AppVersion.CODE) {
+            Log.w(TAG, "它跑着 " + v + "，这边是 " + AppVersion.CODE);
+            if (fell()) return;
+            leave("换成同一版", true);
+            wake(CockpitService.SWAP);
+            return;
+        }
+        synchronized (this) {
+            if (raw != b) return;
+            gate = b;
+            notifyAll();
+        }
+        Log.i(TAG, "起来了");
+        if (front) { Gate.front(b, true); pump(); }
+        say();
+    }
+
+    /** 它没了：自己退出的、崩了、被系统收走的都到这里 */
+    @Override public void onServiceDisconnected(ComponentName n) {
+        raw = gate = null;
+        String why = last();
+        Log.w(TAG, "座舱的进程没了" + (why.isEmpty() ? "" : "：" + why));
+        if (front && !leaving && !fell()) main.postDelayed(new Runnable() { @Override public void run() { if (front) wake(""); } }, 1500);
+        say();
+    }
+
+    /** 五分钟里没了三次，就先不再自己叫它，等人来点 */
+    private synchronized boolean fell() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - fellAt > 300000) falls = 0;
+        fellAt = now;
+        if (++falls > 3) { Log.w(TAG, "连着没起来，先不叫了"); return true; }
+        return false;
+    }
+
+    /** 座舱自己结束以前留的话，见 CockpitHost */
+    private String last() {
+        File f = CockpitHost.last(app);
+        if (!f.isFile()) return "";
+        byte[] b = new byte[2000];
+        try (InputStream in = new FileInputStream(f)) { int n = in.read(b); return n <= 0 ? "" : new String(b, 0, n, "UTF-8"); }
+        catch (IOException e) { return ""; }
+        finally { f.delete(); }
+    }
+
+    private void say() { Ear e = ear; if (e != null) e.changed(); }
+
+    /**
+     * 让它收回画面退出，等它走干净；卡住了就直接结束它。关掉功能、换版本、完全退出之前用，不能在主线程上。
+     * @param again 马上还会有新的一份接着跑：记下正在投的那几块
+     */
+    void leave(String why, boolean again) {
+        IBinder b = raw;
+        if (b != null && b.isBinderAlive()) {
+            leaving = true;
+            try {
+                Gate.leave(b, why, again);
+                for (long end = SystemClock.elapsedRealtime() + LEAVE_MS; b.isBinderAlive() && SystemClock.elapsedRealtime() < end; ) SystemClock.sleep(40);
+            } finally { leaving = false; }
+        }
+        end();
+    }
+
+    /** 座舱的几个进程，还在的都结束掉。系统会收走它们的画面，原车的就回来了 */
+    private void end() {
+        if (Build.VERSION.SDK_INT < 28) return;
+        List<ActivityManager.RunningAppProcessInfo> l = ((ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE)).getRunningAppProcesses();
+        if (l == null) return;
+        for (ActivityManager.RunningAppProcessInfo p : l)
+            if (p.pid != Process.myPid() && p.processName.matches(java.util.regex.Pattern.quote(app.getPackageName()) + ":(cockpit|cluster|hud)")) {
+                Log.w(TAG, p.processName + " 没有自己退出，结束它");
+                Process.killProcess(p.pid);
+            }
+    }
+
+    /** 主进程要重新启动，换上新版：座舱先记下正在投什么，收拾好退出。不能在主线程上 */
+    void swap() {
+        if (!on() || raw == null) return;
+        sp.edit().putLong(SWAP_AT, System.currentTimeMillis()).commit();
+        leave("换上新版", true);
+    }
+
+    /** 座舱现在不让换版本的原因（正在开车、正在采集），能换就是空的。不在跑也是空的。会等，不能在主线程上 */
+    String hold() {
+        IBinder b = gate;
+        String s = b == null ? null : Gate.call(b, "{\"act\":\"hold\"}");
+        try { return s == null ? "" : new JSONObject(s).optString("why"); } catch (JSONException e) { return ""; }
+    }
+
+    // ---------------------------------------------------------------- 说话
+
+    private final Gate.Ear voice = new Gate.Ear() {
+        @Override protected void eye(String slot, String text) { Ear e = ear; if (e != null) e.eye(slot, text); }
+        /** 它的日志自己登录去读 */
+        @Override protected void want(List<String> programs) { }
+    };
+
+    /** 办一件事：一句 JSON 进，一句 JSON 出。没起来就叫起来，会等，不能在主线程上 */
+    String call(String json) {
+        IBinder b = reach();
+        String s = b == null ? null : Gate.call(b, json);
+        if (s != null) return s;
+        return "{\"error\":\"" + (!wanted() ? "仪表盘没有打开" : !can().isEmpty() ? "要重新安装一次才能用" : b == null ? "座舱还没启动好，再试一次" : "座舱刚才断开了，再试一次") + "\"}";
+    }
+
+    /** 系统权限可能刚给过：座舱在另一个进程里，叫它重新看一遍 */
+    void perms() {
+        final IBinder b = gate;
+        if (b != null) new Thread(new Runnable() { @Override public void run() { Gate.call(b, "{\"act\":\"perms\"}"); } }, "cockpit-perms").start();
+    }
+
+    private IBinder reach() {
+        IBinder b = gate;
+        if (b != null || !on()) return b;
+        wake("");
+        long end = SystemClock.elapsedRealtime() + UP_MS;
+        synchronized (this) {
+            for (long left; gate == null && (left = end - SystemClock.elapsedRealtime()) > 0; )
+                try { wait(left); } catch (InterruptedException e) { return null; }
+            return gate;
+        }
+    }
+
+    /** 座舱的页面在不在前面。在前面就叫它起来 */
+    void front(boolean yes) {
+        if (yes && !on()) return;
+        if (front == yes) return;
+        front = yes;
+        IBinder b = gate;
+        if (b != null) Gate.front(b, yes);
+        if (!yes) return;
+        synchronized (this) { falls = 0; }
+        if (b == null) wake(""); else pump();
+    }
+
+    /** 把网页里那一格的摄像头画到 s 上；s 空的是不要了 */
+    void eye(String slot, String seat, String view, Surface s, int w, int h) {
+        IBinder b = gate;
+        if (b == null) return;
+        if (s == null) Gate.blind(b, slot); else Gate.eye(b, slot, seat, view, s, w, h);
+    }
+
+    // ---------------------------------------------------------------- 数据
+
+    private final Object box = new Object();
+    /** 网页要的是 after 以后变了的；got 是替它取好的 */
+    private long after = -1, askedAt;
+    private String got;
+    private Thread pump;
+
+    /**
+     * 网页来拿新数据，没有就是空的。网页等着这句话，所以绝不在这里等座舱：另有一条线程先取好放着。
+     */
+    String pull(long from) {
+        synchronized (box) {
+            askedAt = SystemClock.elapsedRealtime();
+            if (from != after) { after = from; got = null; }
+            String s = got;
+            got = null;
+            return s == null ? "" : s;
+        }
+    }
+
+    /** 替网页取数据，一秒最多二十次。网页不来拿了、座舱没了就停 */
+    private synchronized void pump() {
+        if (pump != null && pump.isAlive()) return;
+        pump = new Thread(new Runnable() {
+            @Override public void run() {
+                for (IBinder b; front && (b = gate) != null; SystemClock.sleep(50)) {
+                    long from;
+                    synchronized (box) {
+                        if (got != null || SystemClock.elapsedRealtime() - askedAt > 2000) continue;
+                        from = after;
+                    }
+                    String s = Gate.pull(b, from);
+                    if (s != null && !s.isEmpty()) synchronized (box) { if (from == after) got = s; }
+                }
+            }
+        }, "cockpit-pull");
+        pump.setDaemon(true);
+        pump.start();
+    }
+
+    /** 给界面看的 */
+    JSONObject json() throws JSONException { return new JSONObject().put("on", on()).put("want", wanted()).put("can", can()).put("up", up()); }
+}

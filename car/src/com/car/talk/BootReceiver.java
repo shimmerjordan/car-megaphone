@@ -27,10 +27,12 @@ public class BootReceiver extends BroadcastReceiver {
         if (boot) CarState.ahead(app);
         TalkHost.get(app);          // 用过的安装包在这里清掉
         if (boot) TalkHost.link();
+        /* 投仪表的不急，座舱自己会等车机稳定了再投 */
+        CockpitLink.get(app).boot(boot, !boot);
         /* 有的系统每次重启都关掉 USB 调试，而方向盘键的「松开」要靠它 */
         AdbGuard.ensureAdbOn(app);
         if (!app.getSharedPreferences("cartalk", Context.MODE_PRIVATE).getBoolean("autostart", false)
-                && !Scenes.get(app).anyOn() && !PhoneLink.known(app) && !VrKeyReceiver.isEnabled(app)) return;
+                && !Scenes.get(app).anyOn() && !PhoneLink.known(app) && !VrKeyReceiver.isEnabled(app) && !CockpitLink.get(app).on()) return;
         try { app.startForegroundService(new Intent(app, FloatBallService.class).putExtra("boot", boot)); }
         catch (Exception e) { Log.w("BootReceiver", "开机启动失败: " + e); }
     }

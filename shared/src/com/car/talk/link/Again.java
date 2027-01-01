@@ -21,6 +21,8 @@ public final class Again extends Activity {
         boolean busy();
         /** 正在前面的界面，没有就是 null */
         Activity ui();
+        /** 就要重启了，先收拾一下。不在主线程上，可以等 */
+        default void before() { }
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -36,6 +38,9 @@ public final class Again extends Activity {
     }
 
     public static void now(final Host h) {
+        new Thread(new Runnable() { @Override public void run() { h.before(); go(h); } }, "again").start();
+    }
+    private static void go(final Host h) {
         MAIN.post(new Runnable() {
             @Override public void run() {
                 Activity a = h.ui();

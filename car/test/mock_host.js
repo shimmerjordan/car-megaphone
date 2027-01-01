@@ -23,6 +23,17 @@
     set: {debug: false, cabin_fix: false, ball: true, ball_sz: 'm', ball_tap: 'open', ball_dbl: '', ball_form: 'one', ball_op: 10, ball_pic: '', hd: 0, say_who: 'f', ext_play: false, autostart: true, nr: false, vb: false, vrkey: true, music_on: false, out_most: 30, out_sum: 180},
     noticed: !q.get('notice'), guided: !q.get('guide'), said: {rev: false, song: false}, up: {on: false, keep: false}, store: q.get('store') !== '0', seq: 0, wave: []
   };
+  /* 仪表盘。?deck=1 开着、again 要重新安装、os 系统太旧；?side=1 上次在座舱那一边；?lack=mic,overlay 缺的权限 */
+  var dk = q.get('deck') || '', lack = (q.get('lack') || '').split(',').filter(Boolean), deck = {want: dk === '1' || dk === 'again', can: dk === 'os' || dk === 'again' ? dk : '', read: dk === '1', side: q.has('side'), ver: 1, full: false, eyes: [], calls: []};
+  function deckJson() { var on = deck.want && !deck.can; return {on: on, want: deck.want, can: deck.can, up: on, read: deck.read, side: deck.side, ver: deck.ver}; }
+  /* 接着仿真器时，数据从它那里来，攒着等网页来拿 */
+  var stream = null, mail = [];
+  function pull(after) {
+    if (!window.__SIM) return '';
+    if (!stream || after <= 0 && stream.used) { if (stream) stream.close(); mail = []; stream = new EventSource('/live?after=0'); stream.onmessage = function (e) { mail.push(e.data); if (mail.length > 200) mail.shift(); }; }
+    if (after > 0) stream.used = true;
+    return mail.shift() || '';
+  }
   /*
    * 音色，规矩和 Voices.java、VoiceShop.java 一样：没有的点了就去下，下好换上。正在用的是 d.set.say_who。
    * 地址里 ?voice=cq-f 正在用哪个，?voices=0 一个都没有、all 全都有，不写就是有三个；?net=0 下不了
@@ -227,7 +238,7 @@
       morph: morph.brief(), debug: d.set.debug, guard: guard(), cabin: d.cabin, inside: d.inside || (auto.now ? auto.now.title : ''), news: up.skip || up.fell ? '' : up.ver, ask: up.ask, move: !!up.move, linkReason: d.linkReason || '', song: d.music.playing, music: d.set.music_on, sing: true, ktv: true, mics: d.sing.mics.length, rev: {on: W.state > 0, out: W.state > 0 && W.out, follow: W.mode === 3, name: motor().name}, vol: Object.assign({scene: scene.level}, d.vol), sounds: sounds, notice: d.notice, mic: q.get('mic') !== '0', store: d.store, sandbox: d.sandbox || !!d.noext, noext: !!d.noext, link: d.noext ? '' : d.link, theme: d.theme,
       home: d.home, say: d.set.say_who + ' ' + VOX.filter(function (x) { return have[x.id]; }).length, quick: d.quick.split(',').filter(find).map(function (r) { var x = find(r); return {ref: r, name: x.name, text: x.text}; }),
       phone: {on: d.phone.on, peer: d.phone.peer, open: d.phone.open, ask: d.phone.ask}, takes: takes.length, bg: {on: back.on, seq: backSeq, frame: back.frame},
-      noticed: d.noticed, guided: d.guided, said: d.said, wrong: q.get('wrong') === '1', ai: mind.m.on, dark: d.theme !== 'light'};
+      noticed: d.noticed, guided: d.guided, said: d.said, wrong: q.get('wrong') === '1', ai: mind.m.on, deck: deckJson(), dark: d.theme !== 'light'};
   }
   /* 车型配置，规矩和 Cars.java 一样。?car=stock 用着「其他车型」的，?car=tank300-2025 坦克 300，车外喇叭还没适配，?fits=0 认不出是哪款车 */
   function file(id, name, more) { return Object.assign({id: id, name: name, author: '', note: '', rev: 20261228, built: false, fits: false, knows: [], speaker: '193.18.1.200:23', locked: false, wheel: true}, more); }
@@ -566,7 +577,20 @@
         usb: d.usb,
         upload: api.upload({on: d.up.on}), auto: true};
     },
-    permission: function () { d.store = true; scene.list.forEach(function (x) { if (x.sig === 'ask') { x.sig = 'ok'; x.sig_text = '能读取电量，当前 63%'; } }); }, 'overlay/grant': function () { },
+    deck: function (b) {
+      if (b.op === 'turn') { if (b.on && !b.sure && !deck.read) return err('要先看完说明'); if (b.sure) deck.read = true; deck.want = b.on; }
+      if (b.op === 'side') { deck.side = b.on; deck.cover = b.cover; deck.edge = b.edge; }
+      if (b.op === 'full') deck.full = b.on;
+      if (b.op === 'open') deck.opened = b.id;
+      return {deck: deckJson(), apps: b.op === 'apps' ? [['com.a', '高德地图'], ['com.b', '网易云音乐'], ['com.c', '微信']].map(function (x) { return {id: x[0], name: x[1], icon: '/icon/' + x[0]}; }) : undefined};
+    },
+    cockpit: function (b) { deck.calls.push(b); return deck.answer ? deck.answer(b) : {error: '座舱还没启动好，再试一次'}; },
+    perms: function (b) {
+      if ('skip' in b) d.permSkip = b.skip;
+      function one(id, name, why, must) { return {id: id, name: name, why: why, ok: lack.indexOf(id) < 0, must: must}; }
+      return {skip: d.permSkip || '', list: [one('mic', '麦克风', '喊话、录音', true), one('store', '存储', '自己的音效、图片和歌', true), one('overlay', '悬浮窗', '悬浮球', true)].concat(deckJson().on ? [one('place', '定位', '方向、海拔。位置只在车机里用', false), one('song', '通知使用权', '显示正在放的歌。只读歌名，不看通知', false)] : [])};
+    },
+    permission: function (b) { if (b && b.id) { lack = lack.filter(function (x) { return x !== b.id; }); setTimeout(function () { window.permPull(); }, 50); return; }  d.store = true; scene.list.forEach(function (x) { if (x.sig === 'ask') { x.sig = 'ok'; x.sig_text = '能读取电量，当前 63%'; } }); }, 'overlay/grant': function () { },
     'channel/probe': function () { return {results: [{host: '193.18.1.200', port: 23, state: 'root', hint: ''}]}; },
     'channel/set': function () { }, 'channel/reset': function () { },
     usb: function (b) {
@@ -628,10 +652,16 @@
   };
   d.noext = T300 || T500;
   var SLOW = ['rec/stop', 'sound/builtins', 'tts', 'files', 'import', 'channel/probe', 'diag', 'report', 'bg/list', 'bg/pick', 'mind?look', 'cars?online', 'cars?fetch', 'cars?files', 'auto?find', 'auto?here', 'morph?save', 'morph?hear'], QR = '';
-  window.__mock = {d: d, W: W, api: api, morph: morph, fakeMorph: fakeMorph, scene: scene, auto: auto, of: function (k) { return scene.list.filter(function (x) { return x.key === k; })[0]; }, book: book, mind: mind, fakeMind: fakeMind, fakeShop: fakeShop, gotVoice: gotVoice, voices: voices, have: have, back: function () { return back; }, shelf: SHELF, backOf: backOf, ownBack: ownBack, join: join, take: function (from, ago, dur) { takes.unshift({id: 't' + now() + (ago || ''), at: now() - (ago || 0) * 60000, dur: dur || 2400, from: from, name: '', wave: envelope(64, 4)}); takes.length = Math.min(10, takes.length); }, say: say, qr: function (s) { QR = s; }};
+  window.__mock = {d: d, deck: deck, W: W, api: api, morph: morph, fakeMorph: fakeMorph, scene: scene, auto: auto, of: function (k) { return scene.list.filter(function (x) { return x.key === k; })[0]; }, book: book, mind: mind, fakeMind: fakeMind, fakeShop: fakeShop, gotVoice: gotVoice, voices: voices, have: have, back: function () { return back; }, shelf: SHELF, backOf: backOf, ownBack: ownBack, join: join, take: function (from, ago, dur) { takes.unshift({id: 't' + now() + (ago || ''), at: now() - (ago || 0) * 60000, dur: dur || 2400, from: from, name: '', wave: envelope(64, 4)}); takes.length = Math.min(10, takes.length); }, say: say, qr: function (s) { QR = s; }};
   window.CarTalkHost = {
+    pull: pull,
+    eyes: function (s) { deck.eyes = JSON.parse(s); },
     call: function (s) {
       var r = JSON.parse(s), f = api[r.path.replace('/api/', '')];
+      if (r.path === '/api/cockpit' && window.__SIM) {
+        fetch('/call', {method: 'POST', body: JSON.stringify(r.body)}).then(function (a) { return a.text(); }).then(function (t) { window.__carTalkResolve(r.id, t); });
+        return JSON.stringify({sync: false, id: r.id});
+      }
       if (!f) throw new Error('没有这个接口 ' + r.path);
       var out = Object.assign({ok: true}, f(r.body) || {});
       if (SLOW.indexOf(r.path.replace('/api/', '')) < 0 && SLOW.indexOf(r.path.replace('/api/', '') + '?' + (r.body || {}).op) < 0) return JSON.stringify({sync: true, data: out});

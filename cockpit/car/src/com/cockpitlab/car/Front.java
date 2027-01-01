@@ -59,6 +59,10 @@ final class Front {
                 try { media(pick(m, true)); } finally { done = -1; }
                 return Json.map("ok", true, "media", c.media.list());
             case "tools": c.pf.tools(true); return Json.map("ok", true);
+            // 系统权限可能刚在鸣野那边给过
+            case "perms": return c.onUi(() -> { app.sources().permissions(); return Json.map("ok", true); });
+            // 现在能不能换新版：在开车、在采集就先不换
+            case "hold": return c.onUi(() -> Json.map("why", c.holdUpdate()));
             default: return null;
         }
     }

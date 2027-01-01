@@ -8,7 +8,7 @@
 清单里除了版本号、注释和开机广播的先后（android:priority），改了任何一个字编号都会变，因为系统只认装着的那份清单。
 开机广播的先后不算：旧外壳照样跑得了新版，只是开机时还按老次序轮到它，重新安装一次才会提前。
 LATER 里的权限也不算：没有它们照样跑，软件自己会看装着的那份有没有，用到时再请用户重新安装一次。
-「座舱 开始」到「座舱 结束」之间的也不算：不开仪表盘功能的人用不着，照旧自己换新版；开的时候软件会看装着的那份有没有。
+座舱（com.cockpitlab.…）的组件也不算：不开仪表盘功能的人用不着，照旧自己换新版；开的时候软件会看装着的那份有没有。
 外壳那几个类（shared/…/link 里的 Shell、Runs、Again）改得和旧版对不上时，把 PROTOCOL 加一。
 
 上报用的地址和凭证（assets/tell）不写在源码里。shared/tell.txt 是加密过的，只有正式签名密钥打得开；放进安装包时换成
@@ -33,8 +33,8 @@ TOP = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 
 
 def shell(manifest):
-    s = re.sub(r'<!-- 座舱 开始 -->.*?<!-- 座舱 结束 -->', '', manifest, flags=re.S)
-    s = re.sub(r'<!--.*?-->', '', s, flags=re.S)
+    s = re.sub(r'<!--.*?-->', '', manifest, flags=re.S)
+    s = re.sub(r'<(\w+)\s+android:name="com\.cockpitlab\.[^"]*"(?:[^>]*/>|[^>]*>.*?</\1>)', '', s, flags=re.S)
     s = re.sub(r'\sandroid:(versionCode|versionName|priority)="[^"]*"', '', s)
     # 可选踏板读数和定位一样，旧壳可用原功能，只有系统安装并授权后才读踏板。
     s = re.sub(r'<uses-permission android:name="android\.car\.permission\.READ_CAR_PEDALS"\s*/>', '', s)

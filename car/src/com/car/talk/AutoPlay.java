@@ -80,7 +80,8 @@ final class AutoPlay {
         for (AutoRule a : rules) if (a.on) return true;
         return false;
     }
-    private boolean places() {
+    /** 有开着的「到达地点」，要用定位 */
+    boolean places() {
         for (AutoRule a : rules) if (a.on && AutoRule.PLACE.equals(a.when)) return true;
         return false;
     }
