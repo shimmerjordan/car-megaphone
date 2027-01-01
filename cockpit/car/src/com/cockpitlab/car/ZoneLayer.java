@@ -14,7 +14,7 @@ import android.widget.FrameLayout;
 final class ZoneLayer extends FrameLayout {
     /** 越大越靠上，和网页里组件的次序一致 */
     private int z;
-    private float edge;
+    private float edge, solid = 1;
     private boolean across, down;
     private final Paint mask = new Paint();
     private Shader wide, tall;
@@ -26,8 +26,10 @@ final class ZoneLayer extends FrameLayout {
 
     /** opacity 0–100，feather 是短边的百分之几（0–50），sides：lr 只淡左右，tb 只淡上下，空的四边都淡 */
     void look(float opacity, float feather, String sides) {
-        setAlpha(Math.max(0, Math.min(100, opacity)) / 100f);
         edge = Math.max(0, Math.min(50, feather)) / 100f;
+        solid = Math.max(0, Math.min(100, opacity)) / 100f;
+        // 要淡边的，透明度自己在 dispatchDraw 里算：交给系统的话，画面、遮罩、图层各淡一遍，五成只剩一成多
+        setAlpha(edge > 0 ? 1 : solid);
         across = !"tb".equals(sides);
         down = !"lr".equals(sides);
         shade(getWidth(), getHeight());
@@ -71,7 +73,7 @@ final class ZoneLayer extends FrameLayout {
 
     @Override protected void dispatchDraw(Canvas canvas) {
         if (wide == null && tall == null) { super.dispatchDraw(canvas); return; }
-        int w = getWidth(), h = getHeight(), count = canvas.saveLayer(0, 0, w, h, null);
+        int w = getWidth(), h = getHeight(), count = canvas.saveLayerAlpha(0, 0, w, h, Math.round(solid * 255));
         super.dispatchDraw(canvas);
         for (Shader s : new Shader[]{wide, tall}) if (s != null) { mask.setShader(s); canvas.drawRect(0, 0, w, h, mask); }
         canvas.restoreToCount(count);
