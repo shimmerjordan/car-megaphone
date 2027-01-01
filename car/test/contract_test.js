@@ -182,7 +182,7 @@ check(java.TalkHost.includes('music.usbChanged()') && /stopFollowing\([\s\S]*dro
   /void stopFollowing\([^}]*if \(m\.song\)[^}]*remove\(m\)/.test(java.Sing), '拔卡先摘除跟唱麦再停歌，独立车内麦保留');
 const routing = java.Sing.slice(java.Sing.indexOf('private void route('), java.Sing.indexOf('private static final class Road'));
 check(/card\.lost\([^{]*\{\s*closeUsb\(\);\s*stopFollowing\([\s\S]*?continue;[\s\S]*?m\.far = m\.song && wide/.test(routing), '没放歌时拔卡也先关跟唱麦，再换路');
-check(/void farUsb\(\)[\s\S]*new Fuse\.Stream\(Fuse\.USB\)[\s\S]*sound\.ring\(/.test(java.Howl) &&
+check(/class Card extends Way[\s\S]*new Fuse\.Stream\(Fuse\.USB\)[\s\S]*sound\.ring\(/.test(java.Howl) &&
   /usbVoice = new Fuse\.Stream\(Fuse\.USB\)[\s\S]*!usbSong && voice\) usbVoice\.ring\(/.test(java.Sing), 'USB 声浪和独唱按写入队列累计响声时长');
 check(/u != null\) send\(u, c\.pcm\)/.test(java.BallTalk) && /void send\(UsbSpeaker\.Stream u[^}]*Fuse\.USB\.blocked\(now\)\) return;[^}]*card\.ring\([^}]*u\.write\(pcm\)/.test(java.BallTalk) &&
   /ExtPlayer\.get\(\)\.other\(j, Fuse\.USB, src,/.test(java.TalkHost), 'USB 喊话和整段的声音都计时');
@@ -233,10 +233,13 @@ const fakeRev = Object.keys(mock.rev({list: true}).rev), motors = [...java.Engin
 check(howlSet.length > 12 && !lack(howlSet, fakeRev).length && !lack(fakeRev, howlSet).length && !lack(revOf, howlSet).length, '声浪的设置和现状，三处一样', [...lack(howlSet, fakeRev), ...lack(fakeRev, howlSet), ...lack(revOf, howlSet)].join(' ') || howlSet.length + ' 项');
 const reads = [...new Set(all(/R\.reads\.(\w+)/g, rev).concat(all(/\br\.(\w+)/g, rev.slice(rev.indexOf('function revReads()'), rev.indexOf('function revSay()')))))].sort(), tells = java.Howl.slice(java.Howl.indexOf('JSONObject reads('), java.Howl.indexOf('void shift(')) + java.Drive.slice(java.Drive.indexOf('JSONObject json()'));
 check(reads.length === 8 && Object.keys(mock.rev({}).rev.reads).sort().join() === reads.join() && !lack(reads, all(/\bput\("(\w+)"/g, tells)).length, '车上读得到哪些、从哪读的，三处一样', reads.join(' '));
+const hset = java.Howl.slice(java.Howl.indexOf('private synchronized String set('), java.Howl.indexOf('private void apply()')), hlook = java.Howl.slice(java.Howl.indexOf('private boolean look()'), java.Howl.indexOf('private synchronized boolean quit()'));
+check(/if \(wide && !out\) \{\s*if \(!b\.optBoolean\("sure"\)\)[\s\S]*?if \(!parked\(m\)\) return[\s\S]*?refuseOpen\(/.test(hset) && /!parked\(mode\)[^\n]*inside\(/.test(hlook) && /boolean parked\(int m\) \{ return !TalkHost\.get\(app\)\.driving\(\)/.test(java.Howl) && /w\.fuse\.fullOpen\(/.test(java.Howl) && /if \(full\(w\.fuse\)\) return/.test(java.Howl), '声浪放到车外（两边也一样）：确认过、停着、没响到上限才放，开走和到上限就停');
 const asks = all(/hornSheet\('(\w+)'/g, ui + rev), flags = java.TalkHost.slice(java.TalkHost.indexOf('String[] flags'), java.TalkHost.indexOf('String[] flags') + 200);
 check(asks.length === 2 && Object.keys(mock.state().said).sort().join() === asks.sort().join() && asks.every(k => flags.includes('"said_' + k + '"') && java.TalkHost.includes('.put("' + k + '", sp.getBoolean("said_' + k + '"')), '「下次不再提示」都记得住', asks.join(' '));
 const revSets = vm.runInNewContext('(' + rev.match(/var REV_SET = (\[[^;]+\]);/)[1] + ')'), most = k => +java.Howl.match(new RegExp('\\b' + k + ' = in\\(b\\.optInt\\("' + k + '", ' + k + '\\), (\\d+)\\)'))[1];
-check(revSets.length === 5 && revSets.every(s => s[2].length === most(s[0]) + 1), '音效的每一档，原生都认', revSets.map(s => s[1] + ' ' + s[2].length).join('，'));
+revSets.push(vm.runInNewContext('(' + rev.match(/var REV_GAP = (\[[^;]+\]);/)[1] + ')'));
+check(revSets.length === 6 && revSets.every(s => s[2].length === most(s[0]) + 1), '音效的每一档，原生都认', revSets.map(s => s[1] + ' ' + s[2].length).join('，'));
 check(all(/op: '(\w+)'/g, rev).every(o => java.Howl.includes('op.equals("' + o + '")')) && motors.length === 48 && new Set(motors).size === 48, '发动机 ' + motors.length + ' 台，编号不重复；启动、熄火、换挡都有人接');
 /* 每套仪表：脚本、小样、图都在，没有多余的图，也不太大 */
 const looks = vm.runInNewContext('(' + dash.match(/var LOOKS = (\[[\s\S]*?\n?\]);/)[1] + ')'), dir = path.join(ROOT, 'assets/ui/dash'), lying = fs.readdirSync(dir), seen = new Set(['OFL.txt']);

@@ -2,6 +2,7 @@ package com.car.talk;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTimestamp;
@@ -17,14 +18,15 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.concurrent.ArrayBlockingQueue;
 
 /**
  * 声浪：一台假想的发动机，踩多少油门响多少。声音由 {@link Roar} 现算，仪表看的也是它的转速。
  *   车里：直接给车内音响（{@link LocalSpeaker#open}），可按车机需要启用兼容模式，默认可以和歌一起放；
- *   车外：换成喇叭放得出的样子（{@link Horn}），走低延迟那条路（{@link Flow}），晚半秒左右。
- * 一次只响一边。屏幕上的油门要停着车才能用，开着车只能跟着真的车速走，也只在车里响。
+ *   车外：原车的喇叭走低延迟那条路（{@link Far}），晚半秒左右；接了 USB 声卡的直接给声卡（{@link Card}）；
+ *   两边：算一份，放车内的那条线程顺手送一份到车外。车内的存着晚点放（{@link Later}），和车外同时响。
+ * 车外要停着车、确认过才放，响到上限、车一开走就停；两边一起放的，那时车内接着放。
+ * 屏幕上的油门要停着车才能用，开着车只能跟着真的车速走。
  */
 final class Howl {
     private static final String TAG = "Howl", KEY = "rev";
@@ -49,10 +51,12 @@ final class Howl {
     private final PowerManager pm;
     private volatile Roar roar;
     private volatile Thread player;
-    private volatile boolean out, stopping, usbLoud;
+    /** 车外也响；车外响着的时候车内也响 */
+    private volatile boolean out, both, stopping;
     static boolean playing() { Howl h = I; return h != null && h.on(); }
     private volatile long touched, still;
-    private volatile Far road;
+    /** 车外正用着的那一路；最近一次用的，可能还没断干净 */
+    private volatile Way road, last;
     /** 有人在说话、在打电话，先不出声 */
     private volatile boolean hush;
     private int room;
@@ -61,7 +65,7 @@ final class Howl {
 
     // ---- 设置
     private volatile String car = Engines.FIRST, look = "";
-    private volatile int mode = Revs.AUTO, eager = 1, pipe = 1, pops = 1, turbo = 1, echo = 0, vol = 7, volOut = 5;
+    private volatile int mode = Revs.AUTO, eager = 1, pipe = 1, pops = 1, turbo = 1, echo = 0, vol = 7, volOut = 5, gap = 2;
     /** 跟随行车时，真发动机转着就照它的转速 */
     private volatile boolean copy;
 
@@ -88,12 +92,13 @@ final class Howl {
         echo = in(o.optInt("echo"), 2);
         vol = in(o.optInt("vol", 7), 10);
         volOut = in(o.optInt("volOut", 5), 10);
+        gap = in(o.optInt("gap", 2), 4);
         copy = o.optBoolean("copy");
     }
     private static int in(int v, int most) { return Math.max(0, Math.min(most, v)); }
 
     private JSONObject set() throws JSONException {
-        return new JSONObject().put("car", car).put("look", look).put("mode", mode).put("eager", eager).put("pipe", pipe).put("pops", pops).put("turbo", turbo).put("echo", echo).put("vol", vol).put("volOut", volOut).put("copy", copy);
+        return new JSONObject().put("car", car).put("look", look).put("mode", mode).put("eager", eager).put("pipe", pipe).put("pops", pops).put("turbo", turbo).put("echo", echo).put("vol", vol).put("volOut", volOut).put("gap", gap).put("copy", copy);
     }
 
     /** 记下来。v 是给 load 看的：1.10.2 没有这一项；用 commit 避免刚切仪表立刻断电丢失 */
@@ -105,7 +110,7 @@ final class Howl {
     /** 正在车外响 */
     boolean outside() { return player != null && out; }
     /** 车外已经接通，正往外放 */
-    boolean loud() { Far f = road; return outside() && (usbLoud || f != null && f.talk != null); }
+    boolean loud() { Way w = road; return outside() && w != null && w.ready; }
     boolean follow() { return mode == Revs.FOLLOW; }
     String title() { return Engines.of(car).name; }
 
@@ -116,7 +121,7 @@ final class Howl {
         else if (op.equals("stop")) { if (follow()) emergency(); else stop(); }
         else if (op.equals("follow")) {
             if (b.optBoolean("on")) {
-                why = set(new JSONObject().put("mode", Revs.FOLLOW).put("out", false));
+                why = set(new JSONObject().put("mode", Revs.FOLLOW));
                 if (why.isEmpty()) why = start();
                 if (!why.isEmpty() && !on()) mode = Revs.AUTO;
             } else if (follow()) emergency();
@@ -131,9 +136,9 @@ final class Howl {
     }
 
     JSONObject json() throws JSONException {
-        Far f = road;
+        Way w = road;
         CarState c = Scenes.get(app).car();
-        return set().put("on", on()).put("out", out).put("name", title()).put("lag", f == null ? 0 : f.late()).put("ready", f == null || f.talk != null).put("testing", f != null && f.talk == null && MusicEngine.get(app).trying())
+        return set().put("on", on()).put("out", out).put("both", both).put("name", title()).put("lag", w == null ? 0 : w.late() > 0 ? w.late() : 1200).put("ready", w == null || w.ready).put("testing", w != null && !w.ready && MusicEngine.get(app).trying())
                 .put("speed", c.pace() >= 0).put("locked", TalkHost.get(app).driving()).put("reads", reads(c));
     }
     /** 跟随行车时正读到哪几样，页面上写出来 */
@@ -197,19 +202,19 @@ final class Howl {
     }
 
     private synchronized String set(JSONObject b) throws JSONException {
-        boolean wide = b.optBoolean("out", out);
+        boolean wide = b.optBoolean("out", out), two = wide && b.optBoolean("both", both);
         int m = in(b.optInt("mode", mode), 3);
-        if (b.has("mode") && m == Revs.FOLLOW) {
-            if (Scenes.get(app).car().pace() < 0) return "这款车读不到实时车速";
-            if (!b.has("out")) wide = false;
-        }
-        if (m == Revs.FOLLOW && out) wide = false;              // 车外响着的时候改成跟随行车：换回车内
+        if (b.has("mode") && m == Revs.FOLLOW && Scenes.get(app).car().pace() < 0) return "这款车读不到实时车速";
         if (wide || b.has("mode")) Scenes.get(app).start();     // 场景全关着的话，还没在听车的信号，不知道是不是在开
+        if (m == Revs.FOLLOW && wide && !two) {
+            if (b.optBoolean("out")) return "「跟随行车」时车内也要响，请选「两边」";
+            wide = false;              // 只在车外响着的时候改成跟随行车：换回车内
+        }
+        if (wide && out && !parked(m)) wide = two = false;
         if (wide && !out) {
             if (!b.optBoolean("sure")) return "车外播放可能损伤喇叭，需要确认后打开";
             if (TalkHost.isSandbox()) return TalkHost.muted();
-            if (TalkHost.get(app).driving()) return "停车后才能在车外播放";
-            if (m == Revs.FOLLOW) return "「跟随行车」只能在车内播放";
+            if (!parked(m)) return m == Revs.FOLLOW ? "挂 P 挡后才能在车外播放" : "停车后才能在车外播放";
             String no = UsbSpeaker.fuse().refuseOpen(Fuse.now());
             if (no.length() > 0) return no;
         }
@@ -218,12 +223,7 @@ final class Howl {
         car = Engines.of(b.optString("car", car)).id;
         if (b.has("look") && !look.equals(b.optString("look"))) drawn();
         look = b.optString("look", look);
-        /* 切换为跟车时先停掉车外队列，不能把下一次行车读数送到车外。 */
-        if (m == Revs.FOLLOW && out) {
-            out = false;
-            Far f = road;
-            if (f != null) f.discard();
-        }
+        if (!wide) shut();          // 先停车外再改别的，不能把行车读数送到车外
         if (mode != m) still = SystemClock.elapsedRealtime();
         mode = m;
         if (on()) track(follow());
@@ -234,8 +234,10 @@ final class Howl {
         echo = in(b.optInt("echo", echo), 2);
         vol = in(b.optInt("vol", vol), 10);
         volOut = in(b.optInt("volOut", volOut), 10);
+        gap = in(b.optInt("gap", gap), 4);
         copy = b.optBoolean("copy", copy);
         keep();
+        both = two;          // 先定要不要车内，再放开车外：反过来车内会断一下
         out = wide;
         if (out && player == null) MusicEngine.get(app).warm();          // 低延迟先试着，点火时多半试好了
         Roar r = roar;
@@ -274,12 +276,11 @@ final class Howl {
         if (mode == Revs.FOLLOW && Scenes.get(app).car().pace() < 0) return "这款车读不到实时车速";
         if (mode != Revs.FOLLOW && TalkHost.get(app).driving()) return DRIVING;
         if (out) {
-            if (TalkHost.isSandbox()) out = false;
+            if (TalkHost.isSandbox() || mode == Revs.FOLLOW && !(both && parked(mode))) shut();
             String no = out ? UsbSpeaker.fuse().refuseOpen(Fuse.now()) : "";
             if (no.length() > 0) return no;
         }
-        if (mode == Revs.FOLLOW) out = false;
-        if (player == null) { looked = ended = 0; hush = false; }
+        if (player == null) { looked = ended = sank = 0; hush = false; }
         touched = still = SystemClock.elapsedRealtime();
         Roar r = roar;
         if (r == null || player == null || !r.m.id.equals(car)) roar = r = new Roar(Engines.of(car));
@@ -290,7 +291,7 @@ final class Howl {
             Thread t = new Thread(new Runnable() { @Override public void run() { play(); } }, "howl");
             player = t;
             t.start();
-            Log.did("声浪", title() + (out ? "，车外" : "，车内"));
+            Log.did("声浪", title() + (!out ? "，车内" : both ? "，两边" : "，车外"));
         }
         TalkHost.get(app).applyBall();
         TalkHost.get(app).watch();
@@ -317,19 +318,47 @@ final class Howl {
             mode = Revs.AUTO;
             track(false);
         }
-        Far f = road;
-        if (f != null) f.discard();
+        Way w = road;
+        if (w != null) w.end(true);
+    }
+
+    /** 车外不放了。先关车外再改 both，反过来会有一瞬间成了只放车外，车内要断一下 */
+    private synchronized void shut() {
+        out = false;
+        both = false;
+        Way w = road;
+        if (w != null) w.end(true);
     }
 
     private boolean running() { return player == Thread.currentThread() && !stopping; }
 
+    /** 车外能响：没在开车。跟随行车的还要挂着 P 挡，不然等红灯时挂空挡踩油门也会响；读不到挡位的看车速 */
+    private boolean parked(int m) { return !TalkHost.get(app).driving() && (m != Revs.FOLLOW || Scenes.get(app).car().prnd() < 2); }
+
+    /** 两边一起放时只停车外，车内接着放。@param why 为什么停，给人看；空的不用说 */
+    private void inside(String why) {
+        synchronized (this) {
+            if (!out || !both) return;
+            shut();
+        }
+        Log.did("声浪", "车外停了，车内接着放");
+        if (why.length() > 0) TalkHost.get(app).warn(why);
+    }
+
     /** 车外要放别的了，马上把喇叭让出来 */
     static void free() {
         Howl h = I;
-        if (h == null || !h.outside()) return;
+        if (h == null) return;
         Thread t = h.player;
-        h.emergency();
-        if (t != null && t != Thread.currentThread()) try { t.join(3000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        if (h.outside()) {
+            if (h.both) h.inside("");
+            else {
+                h.emergency();
+                if (t != null && t != Thread.currentThread()) try { t.join(3000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }
+        }
+        Way w = h.last;
+        if (w != null) w.gone(3000);
     }
 
     // ---------------------------------------------------------------- 一直算，一直放
@@ -344,17 +373,24 @@ final class Howl {
         now = was = null;
         level = 0;
         try {
-            while (running()) if (out) far(); else near();
+            while (running()) if (out && !both) far(); else near();
         } catch (Exception e) {
             Log.w(TAG, "声浪放不了: " + e);
             if (player == Thread.currentThread()) TalkHost.get(app).notice(TalkHost.plain(e, "声浪放不出来，请重试"));
         } finally {
             drawn();
+            Way w = road;
+            if (w != null) {
+                if (!w.over) w.end(true);
+                w.gone(6000);
+            }
             synchronized (this) {
                 if (player == Thread.currentThread()) {
                     track(false);
                     if (follow()) mode = Revs.AUTO;
-                    out = stopping = hush = false;
+                    out = false;
+                    both = stopping = hush = false;
+                    road = null;
                     player = null;
                 }
             }
@@ -362,8 +398,8 @@ final class Howl {
         }
     }
 
-    /** 下一小段，PART 个采样 */
-    private void part(float[] l, float[] r, double gain) {
+    /** 下一小段，PART 个采样，还没乘音量 */
+    private void part(float[] l, float[] r) {
         Roar x = roar;
         if (now != x) { was = now; now = x; fade = 0; }
         Revs v = x.revs;
@@ -384,7 +420,7 @@ final class Howl {
             fade += PART / (RATE * 0.12);
             if (fade >= 1) was = null;
         }
-        double to = hush ? 0 : gain;
+        double to = hush ? 0 : 1;
         for (int i = 0; i < PART; i++) {
             level += (to - level) * 0.0008;
             l[i] *= level;
@@ -392,7 +428,10 @@ final class Howl {
         }
     }
 
-    private long looked, ended;
+    /** 上次看是什么时候；什么时候熄的火；转速最后一次还没掉到底 */
+    private long looked, ended, sank;
+    /** 车内的晚这么多毫秒放，熄火以后要等它放完 */
+    private int tail;
 
     /** 每四分之一秒看一眼：该不该停。@return false = 放完了 */
     private boolean look() {
@@ -403,9 +442,12 @@ final class Howl {
         CarState c = Scenes.get(app).car();
         Revs v = roar.revs;
         hush = h.micBusy() || am.getMode() != AudioManager.MODE_NORMAL;
+        /* 车外只在停着的时候放。总线上的挡位、车速来得早，也看一眼 */
+        if (out && both && (!parked(mode) || mode == Revs.FOLLOW && (v.road > 3 || v.lever > 1))) inside(mode == Revs.FOLLOW ? "开车了，车外已停，车内接着放" : "");
         if (v.off()) {
             if (ended == 0) ended = t;
-            return v.rpm > 1 || t - ended < 700 || !quit();
+            if (v.rpm > 1) sank = t;
+            return t - ended < 700 || t - sank <= tail || !quit();
         }
         ended = 0;
         if (mode == Revs.FOLLOW && (c.ignition() == 1 || !pm.isInteractive() && c.ignition() < 0)) stop();          // 车断电了，别让车机一直醒着
@@ -444,29 +486,49 @@ final class Howl {
         }
     }
 
+    /** 车内。两边一起放时，车外那一份也从这里送 */
     private void near() throws IOException {
         float[] l = new float[PART], r = new float[PART];
         short[] b = new short[PART * 2];
-        int under = 0, bad = 0, first = room, late = -1, peak = 0, silent = 0;
+        int under = 0, bad = 0, first = room, late = -1, own = -1, peak = 0, silent = 0, moved = 0, lost = 0;
+        double gain = SingFx.song(vol);
+        Later later = null;
         reopen = false;
+        compat = CabinAudio.compatible();
         long wrote = 0;
         String way = null;
         AudioTimestamp ts = new AudioTimestamp();
         AudioTrack t = speaker();
         try {
-            while (running() && !out && !reopen) {
+            while (cabin()) {
                 if (!look()) break;
                 if (CabinAudio.lost() && !roar.revs.off()) stop("其他应用接管了车内音响，声浪已关闭");
-                part(l, r, SingFx.song(vol));
+                part(l, r);
+                Way w = beside();
+                if (w != null) {
+                    w.put(l, r, volOut, false);
+                    if (later == null) later = new Later();
+                    int ms = w.late(), my = own < 0 ? t.getBufferSizeInFrames() * 1000 / RATE + 20 : own;
+                    if (ms > 0) { later.aim(ms + gap() - my); lost = 0; }
+                    else if (++lost > 3000 / 5) later.live();          // 车外换下一段时有一会儿量不到；一直量不到的是对不齐，车内就不等了
+                    if (Math.abs(later.ms() - moved) > 5) Log.w(TAG, "两边一起放：车外晚 " + ms + " 毫秒，车内自己晚 " + my + "，再往后挪 " + (moved = later.ms()));
+                } else if (later != null) {
+                    later.live();
+                    if (!later.on()) { later = null; moved = 0; }
+                }
+                if (later != null) later.pass(l, r, PART);
+                tail = later == null ? 0 : later.ms();
                 if (hush) silent++;
+                double to = hush ? 0 : SingFx.song(vol);
                 for (int i = 0; i < PART; i++) {
-                    b[i * 2] = (short) (l[i] * 32000);
-                    b[i * 2 + 1] = (short) (r[i] * 32000);
+                    gain += (to - gain) * 0.0008;
+                    b[i * 2] = (short) (l[i] * gain * 32000);
+                    b[i * 2 + 1] = (short) (r[i] * gain * 32000);
                     peak = Math.max(peak, Math.max(Math.abs(b[i * 2]), Math.abs(b[i * 2 + 1])));
                 }
                 int off = 0;
                 long wait = 0;
-                while (off < b.length && running() && !out && !reopen) {
+                while (off < b.length && cabin()) {
                     int n = t.write(b, off, b.length - off, AudioTrack.WRITE_NON_BLOCKING);
                     if (n < 0) break;
                     if (n == 0) {
@@ -477,17 +539,18 @@ final class Howl {
                         SystemClock.sleep(2);
                     } else { off += n; wait = 0; }
                 }
-                if (!running() || out || reopen) break;
+                if (!cabin()) break;
                 if (off < b.length) {              // 换了输出设备之类的，重开一个
                     if (++bad > 5) throw new IOException("车内音响打不开");
                     CabinAudio.detach(t);
                     t.release();
                     t = null;
-                    if (!running() || out || reopen) break;
+                    if (!cabin()) break;
                     SystemClock.sleep(100);
-                    if (!running() || out || reopen) break;
+                    if (!cabin()) break;
                     t = speaker();
                     wrote = under = 0;
+                    own = -1;
                     way = null;
                     continue;
                 }
@@ -497,7 +560,9 @@ final class Howl {
                 if (!CabinAudio.compatible() && more > 0 && wrote > RATE / 2) t.setBufferSizeInFrames(room = Math.min(t.getBufferCapacityInFrames(), t.getBufferSizeInFrames() + RATE / 100 * Math.min(4, more)));
                 under += more;
                 if (way == null) way = LocalSpeaker.exit(t, "声浪");
-                late = Math.max(late, LocalSpeaker.late(t, ts, wrote));
+                int ms = LocalSpeaker.late(t, ts, wrote);
+                if (ms >= 0) own = ms;
+                late = Math.max(late, ms);
             }
         } finally {
             if (t != null) {
@@ -515,7 +580,38 @@ final class Howl {
         }
     }
 
+    private boolean compat;
+    /** 还是放车内的样子，不用换一种放法、重新打开 */
+    private boolean cabin() { return running() && (!out || both) && !reopen && compat == CabinAudio.compatible(); }
+    /** 耳朵听着两边没对齐，自己挪的：往前是负的 */
+    private int gap() { return (gap - 2) * GAP_MS; }
+
     // ---------------------------------------------------------------- 车外
+
+    /** 车外那一路：该有的接上，不该有的放手。接通要等几秒，不在这里等。@return 没有是 null */
+    private Way way() {
+        Way w = road;
+        if (!out) {
+            if (w != null) w.end(true);
+            return road = null;
+        }
+        if (w == null) synchronized (this) {
+            AudioDeviceInfo usb = UsbSpeaker.activeDevice();
+            if (out && !stopping) road = last = w = usb != null ? new Card(TalkHost.get(app), usb, last) : new Far(TalkHost.get(app), MusicEngine.get(app), last);
+            if (w != null) w.go();
+        }
+        return w;
+    }
+
+    /** 两边一起放时的车外那一路。它到头了、断了、换到演练模式了，就只剩车内 */
+    private Way beside() {
+        Way w = way();
+        if (w == null) return null;
+        String why = w.bad ? w.why + "，车内接着放" : w.fuse.fullOpen(Fuse.now());
+        if (why.isEmpty() && !TalkHost.isSandbox()) return w;
+        inside(why);
+        return way();
+    }
 
     /** 车外响到头了：停下来，说为什么 */
     private boolean full(Fuse f) {
@@ -525,111 +621,125 @@ final class Howl {
         return stopping = true;
     }
 
+    /** 只放车外 */
     private void far() throws IOException {
-        if (UsbSpeaker.isUsbReady()) { farUsb(); return; }
         float[] l = new float[PART], r = new float[PART];
-        Horn horn = new Horn();
-        byte[] block = new byte[QnxClient.BLOCK], b;
-        int have = 0;
-        TalkHost.get(app).clear();
-        ExtPlayer.get().stop(400);
-        TalkHost.get(app).watch();
-        Far f = road = new Far(MusicEngine.get(app));
-        long due = SystemClock.elapsedRealtime();
-        boolean done = false;
-        try {
-            while (running() && out && !TalkHost.isSandbox()) {
-                if (!look()) { done = true; break; }
-                if (f.bad) throw new IOException("连不上车外喇叭");
-                if (full(Fuse.CAR)) break;
-                part(l, r, 1);
-                b = horn.feed(l, r, PART, Render.gain(volOut));
-                for (int i = 0; i < b.length; ) {
-                    int n = Math.min(b.length - i, block.length - have);
-                    System.arraycopy(b, i, block, have, n);
-                    i += n;
-                    have += n;
-                    if (have == block.length) { f.push(block); block = new byte[QnxClient.BLOCK]; have = 0; }
-                }
-                due += PART * 1000 / RATE;
-                long t = SystemClock.elapsedRealtime();
-                if (due > t) SystemClock.sleep(due - t); else if (t - due > 300) due = t;
-            }
-            if (TalkHost.isSandbox() && player == Thread.currentThread()) stopping = true;          // 换到演练模式了
-        } finally {
-            road = null;
-            f.close(!done);
+        tail = 0;
+        while (running() && out && !both) {
+            if (TalkHost.isSandbox()) { stopping = true; return; }          // 换到演练模式了
+            Way w = way();
+            if (w == null) return;
+            if (!look()) { w.end(false); return; }
+            if (w.bad) throw new IOException(w.why);
+            if (full(w.fuse)) return;
+            part(l, r);
+            w.put(l, r, volOut, true);
         }
     }
 
-    /** USB 外接声卡车外声浪：直接 48 kHz 立体声直出，不走 QNX，不抢车内焦点 */
-    private void farUsb() throws IOException {
-        android.media.AudioDeviceInfo dev = UsbSpeaker.activeDevice();
-        if (dev == null) throw new IOException("未检测到 USB 声卡");
-        float[] l = new float[PART], r = new float[PART];
-        short[] b = new short[PART * 2];
-        TalkHost.get(app).clear();
-        ExtPlayer.get().stop(400);
-        TalkHost.get(app).watch();
-        AudioTrack t = LocalSpeaker.openUsb(RATE, AudioFormat.CHANNEL_OUT_STEREO, 200, dev);
-        Fuse.Stream sound = new Fuse.Stream(Fuse.USB);
-        t.play();
-        usbLoud = true;
-        try {
-            while (running() && out && !TalkHost.isSandbox() && UsbSpeaker.isUsbReady()) {
-                if (!look()) break;
-                if (full(Fuse.USB)) break;
-                part(l, r, SingFx.song(volOut));
-                for (int i = 0; i < PART; i++) {
-                    b[i * 2] = (short) (l[i] * 32000);
-                    b[i * 2 + 1] = (short) (r[i] * 32000);
-                }
-                int off = 0;
-                while (off < b.length && running() && out && !TalkHost.isSandbox()) {
-                    int n = t.write(b, off, b.length - off, AudioTrack.WRITE_NON_BLOCKING);
-                    if (n < 0) return;
-                    if (n == 0) SystemClock.sleep(2);
-                    else off += n;
-                }
-                if (off == b.length && LiveTalk.heard(b)) sound.ring(PART * 1000 / RATE, Fuse.now());
-            }
-            if (TalkHost.isSandbox() && player == Thread.currentThread()) stopping = true;
-        } finally {
-            usbLoud = false;
-            try { t.pause(); t.flush(); } catch (RuntimeException ignore) { }
-            try { t.release(); } catch (RuntimeException ignore) { }
+    /** 喊话时从麦克风量过，从启动播放程序到听见要 50～300 毫秒，每次不一样。放的时候量不到，先按这么多算；听着不齐，每一档挪这么多 */
+    private static final int SPIN_MS = 90, GAP_MS = 60;
+
+    /** 车外的一路。接通、断开都要等，在它自己的线程上做；放声音的那条线程只管送，不等它 */
+    abstract static class Way implements Runnable {
+        /** 响了多久记在哪一笔上 */
+        final Fuse fuse;
+        private final TalkHost host;
+        private final Thread t = new Thread(this, "howl-far");
+        private Way before;
+        private long due;
+        /** 接通了；断了；不要了；没放完的也不要了 */
+        volatile boolean ready, bad, over, drop;
+        /** 断了是为什么 */
+        volatile String why = "连不上车外喇叭";
+
+        /** @param before 上一路，等它断干净了再接 */
+        Way(TalkHost h, Fuse f, Way before) {
+            host = h;
+            fuse = f;
+            this.before = before;
+        }
+        void go() { t.start(); }
+
+        @Override public void run() {
+            if (before != null) before.gone(6000);
+            before = null;
+            try {
+                if (!over) host.clear();
+                if (!over) ExtPlayer.get().stop(400);
+                host.watch();
+                if (!over) carry();
+            } catch (Exception e) {
+                Log.w(TAG, "往车外放断了: " + e.getMessage());
+                bad = true;
+            } finally { ready = false; }
+        }
+
+        /** 接通，一直放到不要了为止 */
+        abstract void carry() throws Exception;
+        /** 送一小段，PART 个采样。没接通的时候不攒，攒了就一直晚。@param wait 送完等到该送下一段；和车内一起放的由车内那边等 */
+        abstract void put(float[] l, float[] r, int vol, boolean wait);
+        /** 现在送的过多少毫秒从喇叭出来；0 = 说不准 */
+        abstract int late();
+
+        /** 不放了。@param now 没放完的也不要了 */
+        void end(boolean now) {
+            if (now) drop = true;
+            over = true;
+        }
+        /** 等它断干净 */
+        final void gone(long ms) { if (t != Thread.currentThread()) try { t.join(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
+
+        final void pace() {
+            long now = SystemClock.elapsedRealtime();
+            if (now - due > 300) due = now;
+            due += PART * 1000 / RATE;
+            if (due > now) SystemClock.sleep(due - now);
         }
     }
 
-    /** 去车外的路。接通要一会儿，这中间的不攒，攒了就一直晚 */
-    static final class Far {
+    /** 原车的喇叭：换成它放得出的样子（{@link Horn}），走低延迟那条路（{@link Flow}） */
+    static final class Far extends Way {
         private static final byte[] END = new byte[0];
         private final ArrayBlockingQueue<byte[]> q = new ArrayBlockingQueue<byte[]>(24);
-        private final Thread t;
         private final MusicEngine music;
-        volatile LiveTalk talk;
-        volatile boolean bad, drop, over;
+        private final Horn horn = new Horn();
+        private byte[] block = new byte[QnxClient.BLOCK];
+        private int have;
+        private volatile LiveTalk talk;
 
-        Far(MusicEngine m) {
+        Far(TalkHost h, MusicEngine m, Way before) {
+            super(h, Fuse.CAR, before);
             music = m;
-            t = new Thread(new Runnable() { @Override public void run() { carry(); } }, "howl-far");
-            t.start();
-        }
-        synchronized void push(byte[] pcm) { if (!over && talk != null && !q.offer(pcm)) q.clear(); }
-        synchronized void discard() { drop = over = true; q.clear(); q.offer(END); }
-        int late() { LiveTalk x = talk; int ms = x == null ? 0 : x.lateness(); return ms > 0 ? ms : 1200; }
-        /** @param now 不是熄火以后自己停的：没放的不要了 */
-        void close(boolean now) {
-            synchronized (this) {
-                if (now) drop = true;
-                over = true;
-                q.clear();
-                q.offer(END);
-            }
-            try { t.join(6000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         }
 
-        private void carry() {
+        @Override void put(float[] l, float[] r, int vol, boolean wait) {
+            byte[] b = horn.feed(l, r, PART, Render.gain(vol));
+            for (int i = 0, n; i < b.length; i += n) {
+                n = Math.min(b.length - i, block.length - have);
+                System.arraycopy(b, i, block, have, n);
+                if ((have += n) < block.length) continue;
+                push(block);
+                block = new byte[QnxClient.BLOCK];
+                have = 0;
+            }
+            if (wait) pace();
+        }
+        private synchronized void push(byte[] pcm) { if (ready && !over && !q.offer(pcm)) q.clear(); }
+        @Override synchronized void end(boolean now) {
+            super.end(now);
+            q.clear();
+            q.offer(END);
+        }
+
+        /** 量到的是一块交出去以后的；块里的声音平均早来半块 */
+        @Override int late() {
+            LiveTalk x = talk;
+            int ms = x == null ? 0 : x.lateness();
+            return ms <= 0 ? 0 : ms + ExtStream.BLK_MS / 2 + SPIN_MS;
+        }
+
+        @Override void carry() throws Exception {
             music.settle(this);
             if (over) return;
             LiveTalk x = new LiveTalk(true, true);
@@ -638,11 +748,85 @@ final class Howl {
                 x.start();
                 x.rouse(ExtPlayer.get().humReady());
                 talk = x;
+                ready = true;
                 for (byte[] b; (b = q.take()) != END; ) x.push(b, Horn.RATE, LiveTalk.heard(b));
-            } catch (Exception e) {
-                Log.w(TAG, "往车外放断了: " + e.getMessage());
-                bad = true;
             } finally { x.stop(drop); }
         }
+    }
+
+    /** 车主接在 USB 声卡上的喇叭：直接放 48 kHz 立体声，不经过原车，也不占车内的出口 */
+    static final class Card extends Way {
+        private final AudioDeviceInfo dev;
+        private final Fuse.Stream sound = new Fuse.Stream(Fuse.USB);
+        private final AudioTimestamp ts = new AudioTimestamp();
+        private final short[] b = new short[PART * 2];
+        private AudioTrack t;
+        private double gain;
+        private long wrote;
+        private int parts;
+        private volatile int late;
+
+        Card(TalkHost h, AudioDeviceInfo d, Way before) {
+            super(h, Fuse.USB, before);
+            dev = d;
+        }
+
+        @Override void carry() throws Exception {
+            AudioTrack x = LocalSpeaker.openUsb(RATE, AudioFormat.CHANNEL_OUT_STEREO, 200, dev);
+            try {
+                x.play();
+                synchronized (this) {
+                    t = x;
+                    ready = true;
+                    while (!over && !bad) wait(200);
+                }
+            } finally {
+                synchronized (this) { t = null; }
+                try { x.pause(); x.flush(); } catch (RuntimeException ignore) { }
+                x.release();
+            }
+        }
+
+        @Override void end(boolean now) {
+            super.end(now);
+            synchronized (this) { notifyAll(); }
+        }
+
+        @Override void put(float[] l, float[] r, int vol, boolean wait) {
+            double to = SingFx.song(vol);
+            for (int i = 0; i < PART; i++) {
+                gain += (to - gain) * 0.0008;
+                b[i * 2] = (short) (l[i] * gain * 32000);
+                b[i * 2 + 1] = (short) (r[i] * gain * 32000);
+            }
+            if (ready) write(wait); else if (wait) pace();
+        }
+
+        private synchronized void write(boolean wait) {
+            if (t == null) return;
+            if (parts++ % 50 == 0) {
+                /* 声卡拔了、换了就停，不能自己转到别的喇叭去响 */
+                AudioDeviceInfo d = UsbSpeaker.activeDevice();
+                if (d == null || d.getId() != dev.getId()) { fail("USB 声卡已断开"); return; }
+                late = Math.max(0, LocalSpeaker.late(t, ts, wrote));
+            }
+            int off = 0;
+            while (off < b.length && !over) {
+                int n = t.write(b, off, b.length - off, AudioTrack.WRITE_NON_BLOCKING);
+                if (n < 0) { fail("USB 声卡放不出声音"); return; }
+                off += n;
+                if (n > 0) continue;
+                if (!wait) break;
+                SystemClock.sleep(2);
+            }
+            wrote += off / 2;
+            if (off == b.length && LiveTalk.heard(b)) sound.ring(PART * 1000 / RATE, Fuse.now());
+        }
+        private void fail(String s) {
+            why = s;
+            bad = true;
+        }
+
+        @Override int late() { return late; }
     }
 }

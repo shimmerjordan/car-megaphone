@@ -1949,6 +1949,30 @@ const STEPS = {
     await tap(doing('revOut:0')); await till('!__mock.W.out'); await tap(doing('revOut:1'));
     check(await till('__mock.W.out') && !await sheet() && await js('__mock.d.said.rev&&!__mock.d.said.song'), '勾过就直接换，唱歌的还照样问');
 
+    /* 两边一起放：车内外的音量都能调，没对齐能自己挪；跟随行车时车外只在停着的时候响 */
+    await tap(doing('revOut:0')); await till('!__mock.W.out'); await js('__mock.d.said.rev=false;refresh()'); await till('!S.said.rev');
+    await tap(doing('revOut:2'));
+    check(/开车后只在车内响/.test(await sheet()) && /两边才对得齐/.test(await sheet()) && !await W1('out'), '选两边也先说清楚，写明车内的跟着晚');
+    await sleep(700); await tap(doing('hornGo'));
+    check(await till(`__mock.W.both&&__mock.W.out&&document.querySelectorAll('.rr .lvl').length===2&&$('.rr ` + doing('revOut:2') + `').className==='cur'`) && await js(`$('.rr').scrollHeight<=$('.rr').clientHeight+1`), '两边都响：车内、车外的音量各有一条，一屏放得下');
+    await shot('rev-both');
+    const [nx, ny] = await at('.rr [data-lvl=rev_in]');
+    await touch('touchStart', nx + 60, ny); await sleep(60); await touch('touchEnd');
+    check(await till('__mock.W.vol!==7'), '车内的音量单独调');
+    await tap(doing('revSound')); await tap(doing('revTune:gap:3'));
+    check(await W1('gap') === 3 && await js(`(function(){var b=$('#sheet .body');return b.scrollHeight<=b.clientHeight+1})()`), '听着没对齐，能把车内的往前、往后挪');
+    await shot('rev-gap');
+    await js('closeSheet()'); await sleep(200);
+    await js('__mock.W.slow=true;V.rev.timer()');
+    check(await till(`/和车内对不齐/.test($('.rm .tip').textContent)`), '车外只能一片一片放的车，写明对不齐');
+    await js('__mock.W.slow=false;__mock.W.real={kmh:0,brake:0,lever:1,gear:0,gas:0}');
+    await tap('.rr ' + doing('revFollow:1'));
+    check(await till(`__mock.W.mode===3&&__mock.W.out&&__mock.W.both&&!$('.rr ` + doing('revOut:1') + `')&&!!$('.rr ` + doing('revOut:2') + `')`) && await js(`$('.rr').scrollHeight<=$('.rr').clientHeight+1`), '停着打开跟随行车，两边接着响，不能只选车外');
+    await shot('rev-both-follow');
+    await tap('.rr ' + doing('revFollow:0')); await till('!RV.state&&!__mock.W.state');
+    await js('__mock.W.out=true;__mock.W.both=false;__mock.W.vol=7;V.rev.timer()'); await till('R.out&&!R.both');
+    await tap(doing('revStart')); await till('RV.state===2');
+
     await js('__mock.W.real={kmh:43,brake:1,lever:4,gear:3,gas:0}');
     await tap('.rr ' + doing('revFollow:1'));
     check(await till('__mock.W.mode===3') && !await W1('out') && await till(`$('.pads').className==='pads see'`) && /车速、挡位、刹车从车上读取，油门是估算的。/.test(await text('.pace')) && !await js(`!!$('.paddle .btn')`), '跟随行车：自动换回车内，踏板只给看，写明哪些是车上读的');

@@ -29,9 +29,35 @@ public class RoarCheck {
         geared();
         lost();
         copied();
+        later();
         horn();
         System.out.println(PureCheck.fails == 0 ? "全部通过" : PureCheck.fails + " 项失败");
         System.exit(PureCheck.fails == 0 ? 0 : 1);
+    }
+
+    /** 两边一起放：车内要晚多少是边放边量的，量到的数一直在跳；挪的时候不能断，也不能「哒」一声 */
+    static void later() {
+        System.out.println("---- 车内车外对齐 ----");
+        Later x = new Later();
+        float[] l = new float[PART], q = new float[PART];
+        double[] late = new double[2400];
+        double step = 0, was = 0;
+        for (int k = 0; k < late.length; k++) {
+            /* 头 0.5 秒还没接通；车外晚 437 毫秒，5 秒时网络慢了变成 470；每 48 毫秒来回跳一次；10 秒时车外停了 */
+            double t = k * 0.005, real = t < 5 ? 437 : 470;
+            for (int i = 0; i < PART; i++) { l[i] = k * PART + i; q[i] = (float) Math.sin(2 * Math.PI * 100 * (k * PART + i) / Roar.RATE); }
+            if (t >= 0.5 && t < 10) x.aim(real + (k * 5 % 48) - 23.5 + k * 7 % 11 - 5); else x.live();
+            x.pass(l, q, PART);
+            late[k] = ((k + 1) * PART - 1 - l[PART - 1]) / 48;
+            for (float v : q) { step = Math.max(step, Math.abs(v - was)); was = v; }
+        }
+        check(late[150] == 0 && Math.abs(late[300] - 437) < 6 && Math.abs(late[990] - 437) < 6, String.format("量够半秒就对齐，差不到 6 毫秒（%.0f、%.0f）", late[300], late[990]));
+        check(Math.abs(late[1600] - 470) < 8, String.format("车外变慢了，等量稳了一次挪到位（%.0f）", late[1600]));
+        check(late[2040] == 0 && !x.on(), "车外停了，车内 0.2 秒里回到不等");
+        check(step < 2 * Math.PI * 100 / Roar.RATE + 0.001, String.format("挪的时候接得上，没有跳（相邻两个采样最多差 %.4f）", step));
+        x = new Later();
+        for (int k = 0; k < 800; k++) { for (int i = 0; i < PART; i++) l[i] = k * PART + i; x.aim(-40); x.pass(l, q, PART); }
+        check(!x.on() && l[0] == 799 * PART, "车外反而早的（USB 声卡），车内不用等");
     }
 
     /** 边改油门边算，把声音和转速都记下来 */

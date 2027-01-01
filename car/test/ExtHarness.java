@@ -120,6 +120,7 @@ public class ExtHarness {
             case "quit": quit(); break;
             case "flow": flow(); break;
             case "flowsong": flowSong(); break;
+            case "flowboth": flowBoth(); break;
             case "flowoff": flowOff(); break;
             case "left": left(); break;
             case "selftest": self(true); break;
@@ -1095,6 +1096,46 @@ public class ExtHarness {
             return -1;
         }
         return -1;
+    }
+
+    /**
+     * 声浪两边一起放：车内的照量到的往后挪，和车外同时响。车内自己那一路当它一直晚 130 毫秒。
+     * 比的是两边算出来的时刻。播放程序从启动到真的出声还要一会儿，那一截量不到，只打出来看看
+     */
+    static void flowBoth() throws Exception {
+        int lead = tryFlow(), own = 130;
+        check(lead > 0, "低延迟用得了（提前 " + lead + "ms）");
+        LiveTalk t = new LiveTalk(true, true);
+        t.latest = true;
+        t.start();
+        byte[] said = noise(6000, 21);
+        Later later = new Later();
+        float[] l = new float[240], r = new float[240];
+        int from = 4512, ms = 0, sent = 0;
+        long t0 = System.currentTimeMillis(), in = 0, launch = 0;
+        for (int k = 0; k < 1200; k++) {
+            long w = t0 + k * 5 - System.currentTimeMillis();
+            if (w > 0) Thread.sleep(w);
+            for (int i = 0; i < 240; i++) l[i] = k * 240 + i;
+            for (; (k + 1) * 80 >= sent + 768; sent += 768) t.push(Arrays.copyOfRange(said, sent, sent + 768), 8000, true);
+            if (t.lateness() > 0) later.aim(t.lateness() + ExtStream.BLK_MS / 2 - own);
+            later.pass(l, r, 240);
+            if (in == 0 && l[0] >= from * 48) in = t0 + k * 5 + own - Math.round((l[0] - from * 48) / 48);
+            if (launch == 0) launch = ((ExtStream) peek(peek(t, "flow"), "s")).launchAt();
+        }
+        ms = later.ms();
+        Thread.sleep(700);
+        t.stop(true);
+        Object[] p = last(0);
+        int at = find((byte[]) p[0], Arrays.copyOfRange(said, from * 16, (from + 480) * 16), null, 0);
+        long out = launch + at / 16, late = (Long) p[1] - launch;
+        System.out.println("  车内往后挪了 " + ms + "ms；假喇叭从启动到出声 " + late + "ms");
+        check(at >= 0 && in > 0 && Math.abs(in - out) < 20, "同一下声音，两边算出来差 " + (in - out) + "ms");
+    }
+    private static Object peek(Object o, String f) throws Exception {
+        java.lang.reflect.Field x = o.getClass().getDeclaredField(f);
+        x.setAccessible(true);
+        return x.get(o);
     }
 
     static void flow() throws Exception {

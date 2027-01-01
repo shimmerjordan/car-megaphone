@@ -11,6 +11,8 @@ var REV_MODE = [[1, '自动'], [2, '手动'], [0, '空挡']];
 /* 跟随行车时，转速照谁的 */
 var REV_COPY = [[0, '转速照车算'], [1, '照发动机的']];
 var REV_SET = [['pipe', '排气', ['原厂', '运动', '直通']], ['pops', '回火', ['关', '少', '多']], ['turbo', '涡轮声', ['关', '泄气', '喘振']], ['echo', '回声', ['无', '车库', '隧道']], ['eager', '自动挡换挡', ['早', '中', '拉到红线']]];
+/* 车内、车外一起放时才有：听着没对齐，车内的往前、往后挪 */
+var REV_GAP = ['gap', '车内和车外没对齐', ['早很多', '早一点', '不动', '晚一点', '晚很多']];
 /* 机械增压的车没有泄气声，同一项改成调啸叫 */
 var REV_BLOW = ['turbo', '增压啸叫', ['关', '原厂', '加强']];
 
@@ -53,9 +55,9 @@ var RevPage = {
     if (!drag) put($('.rr'), '<button class="big" data-do="revCars"><div><div class="b cut">' + esc(E.name) + '</div><div class="d cut">' + esc(E.brief) + '</div></div>' + svg('swap') + '</button>'
       + '<button class="big" data-do="revLooks"><div><div class="b cut">' + look[1] + '</div><div class="d cut">仪表</div></div>' + svg('pic') + '</button>'
       + (!follow ? seg('revMode', R.mode, REV_MODE) : bus ? seg('revCopy', R.copy ? 1 : 0, REV_COPY) : '<div class="road-rpm">模拟转速<span class="n">—</span><small>r/min</small></div>')
-      + line('跟随行车', follow ? '离开此页继续播放' : R.speed ? '开启后在车内播放' : '这款车读不到车速', R.speed || follow ? sw('revFollow', follow) : '')
-      + (follow ? '' : seg('revOut', R.out ? 1 : 0, [[0, '车内'], [1, '车外']]))
-      + (R.out ? lvl('rev_out', '车外音量', R.volOut) : lvl('rev_in', '车内音量', R.vol))
+      + line('跟随行车', follow ? '离开此页继续播放' : R.speed ? R.both ? '停车时车外也响' : '开启后在车内播放' : '这款车读不到车速', R.speed || follow ? sw('revFollow', follow) : '')
+      + seg('revOut', R.out ? R.both ? 2 : 1 : 0, [[0, '车内'], [1, '车外'], [2, '两边']].filter(function (x) { return !follow || x[0] !== 1; }))
+      + (R.both ? '<div class="vols" style="margin:0">' + lvl('rev_in', '车内', R.vol) + lvl('rev_out', '车外', R.volOut) + '</div>' : R.out ? lvl('rev_out', '车外音量', R.volOut) : lvl('rev_in', '车内音量', R.vol))
       + '<div class="two">' + btn('revSound', '音效') + btn('revWide', '全屏', '', 'full') + '</div>');
     put($('.rm .tip'), (RV.wide ? '<button class="x" data-do="revWide">' + svg('x') + '</button>' : '') + revSay());
     if (RV.key !== R.look + R.car) {
@@ -76,7 +78,7 @@ function revReads() {
 }
 /** 仪表下角的一句话：正在接通，为什么没声音 */
 function revSay() {
-  var t = RV.state > 0 && RV.mute ? '麦克风开着或在通话，先不出声' : R.out && RV.state > 0 && !R.ready ? R.testing ? '第一次要先试车外喇叭，约 10 秒' : '正在接通车外' : '';
+  var t = RV.state > 0 && RV.mute ? '麦克风开着或在通话，先不出声' : R.out && RV.state > 0 && !R.ready ? R.testing ? '第一次要先试车外喇叭，约 10 秒' : '正在接通车外' : R.both && RV.state > 0 && R.lag > 1100 ? '车外要晚一秒左右，和车内对不齐' : '';
   return t ? '<p>' + t + '</p>' : '';
 }
 
@@ -240,10 +242,11 @@ function revLookSheet() {
 function revSoundSheet() {
   sheet('音效', function () {
     var E = revCar();
-    return '<div class="fit">' + REV_SET.map(function (x) {
+    /* 两边都响时多一行，每行挤一点，一屏放得下 */
+    return '<div class="fit"' + (R.both ? ' style="margin-bottom:-.45rem"' : '') + '>' + REV_SET.concat(R.both ? [REV_GAP] : []).map(function (x) {
       var none = x[0] === 'turbo' && !E.turbo && !E.blower;
       if (x[0] === 'turbo' && E.blower) x = REV_BLOW;
-      return line(x[1], none ? '这台没有涡轮' : '', none ? '' : seg('revTune:' + x[0], R[x[0]], x[2].map(function (n, i) { return [i, n]; })));
+      return '<div' + (R.both ? ' style="margin-bottom:-.14rem"' : '') + '>' + line(x[1], none ? '这台没有涡轮' : '', none ? '' : seg('revTune:' + x[0], R[x[0]], x[2].map(function (n, i) { return [i, n]; }))) + '</div>';
     }).join('') + '</div>';
   });
 }
@@ -266,8 +269,10 @@ var RevDo = {
     api('permission', {pedals: true});
   },
   revOut: function (v) {
-    if (v !== '1') return revSet('out', false);
-    if (!R.out) hornSheet('rev', '最多连续响 ' + lasts(S.guard.loop) + '，停车时才能用。车外的声音晚半秒左右。居民区、学校、医院附近和夜间请不要用。', function () { revApi({op: 'set', out: true, sure: true}).then(refresh); });
+    var both = v === '2', go = function () { revApi({op: 'set', out: true, both: both, sure: true}).then(refresh); };
+    if (v === '0') return revSet('out', false);
+    if (R.out) return go();
+    hornSheet('rev', '最多连续响 ' + lasts(S.guard.loop) + '，停车时才能用' + (both ? '，开车后只在车内响' : '') + '。车外的声音晚半秒左右' + (both ? '，车内的跟着晚，两边才对得齐' : '') + '。居民区、学校、医院附近和夜间请不要用。', go);
   },
   revCars: revCarSheet, revLooks: revLookSheet, revSound: revSoundSheet,
   revCar: function (id) { closeSheet(); revSet('car', id); },

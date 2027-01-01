@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 JB="$(cygpath -u "$JAVA_HOME")/bin"
 S=src/com/car/talk
 build() { "$JB/javac" -encoding UTF-8 -source 8 -target 8 -nowarn -Xlint:-options -cp "$JSON" -d "$1" test/android/util/Log.java \
-  $S/{QnxClient,LiveTalk,Flow,Said,WavUtil,Rates,Feed,ChannelConfig,MixTrack,MusicOut,ExtStream,PieceOut,Outside,Fuse,ExtPlayer,CarFile,CarLog,CarTrace,CarDump,LogTail,Sweep,LockRule,SceneLogic,SignalMatch,Sig,Topic}.java ../shared/src/com/car/talk/link/{Guard,Journal,Log,Mind,Ai,Net,Manual}.java test/ExtHarness.java; }
+  $S/{QnxClient,LiveTalk,Flow,Said,Later,WavUtil,Rates,Feed,ChannelConfig,MixTrack,MusicOut,ExtStream,PieceOut,Outside,Fuse,ExtPlayer,CarFile,CarLog,CarTrace,CarDump,LogTail,Sweep,LockRule,SceneLogic,SignalMatch,Sig,Topic}.java ../shared/src/com/car/talk/link/{Guard,Journal,Log,Mind,Ai,Net,Manual}.java test/ExtHarness.java; }
 [ "${1:-}" != --build ] || { build "$2"; exit; }
 T="$(cygpath -m "$(mktemp -d)")"; mkdir -p "$T/share"
 [ -n "${OBJ:-}" ] || { OBJ="$T/obj"; build "$OBJ"; }
