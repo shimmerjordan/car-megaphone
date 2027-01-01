@@ -8,6 +8,8 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.provider.Settings;
 
+import com.car.talk.link.Log;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -64,13 +66,31 @@ final class Perms {
         }
     }
 
+    /**
+     * 让系统看得见读歌名、方向盘加热这两个服务，打开仪表盘时就叫一次。以前允许过的，系统自己会接上，不用再去点。
+     *
+     * 安卓 9 的无障碍只在整个软件变了的时候才重新数有哪些服务，单单打开一个组件它不知道：列表里没有，允许过的也不接，要等车机重启。
+     * 所以把软件自己也标一下“已启用”（和默认的一样能用），系统当它变了，十秒左右就重新数一遍。
+     */
+    static void show(Context c) {
+        PackageManager m = c.getPackageManager();
+        String me = c.getPackageName();
+        try {
+            if (m.getComponentEnabledSetting(new ComponentName(me, CockpitLink.HEAT)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return;
+            CockpitLink.get(c).allow(CockpitLink.SONG, true);
+            CockpitLink.get(c).allow(CockpitLink.HEAT, true);
+            m.setApplicationEnabledSetting(me, m.getApplicationEnabledSetting(me) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT : PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+        } catch (RuntimeException e) { Log.w("Perms", "没法让系统看见那两个服务: " + e); }
+    }
+
     /** 要到系统设置里打开的几项：带用户去那一页。@return 去不了的原因，去得了是 null */
     static String page(Context c, String id) {
         List<Intent> l = new ArrayList<Intent>();
         Uri me = Uri.parse("package:" + c.getPackageName());
         if (id.equals("overlay")) l.add(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, me));
         if (id.equals("song") || id.equals("heat")) {
-            CockpitLink.get(c).allow(id.equals("song") ? CockpitLink.SONG : CockpitLink.HEAT, true);      // 先让系统看得见它
+            show(c);
             l.add(new Intent(id.equals("song") ? Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS : Settings.ACTION_ACCESSIBILITY_SETTINGS));
         } else l.add(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, me));
         for (Intent i : l) try {

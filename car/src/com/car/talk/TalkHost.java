@@ -1749,6 +1749,7 @@ public class TalkHost {
                 if (yes && !b.optBoolean("sure") && sp.getInt("cockpit_read", 0) < COCKPIT_TERMS) return errObj("要先看完说明");
                 if (b.optBoolean("sure")) sp.edit().putInt("cockpit_read", COCKPIT_TERMS).putLong("cockpit_read_at", System.currentTimeMillis()).commit();
                 deck.turn(yes);
+                if (yes) Perms.show(app);
                 applyBall();
                 break;
             case "side":
