@@ -53,10 +53,10 @@ const Hist = (function () {
   const r1 = v => Math.round(v * 10) / 10;
   /* 圆滑的一条 */
   me.wave = (v, w, h, close) => {
-    let d = '', run = []; const n = Math.max(1, v.length - 1), cut = () => { if (run.length > 1) { let s = 'M' + run[0][0] + ',' + run[0][1]; for (let i = 0; i < run.length - 1; i++) { const a = run[i - 1] || run[i], b = run[i], c = run[i + 1], e = run[i + 2] || c; s += 'C' + r1(b[0] + (c[0] - a[0]) / 6) + ',' + r1(b[1] + (c[1] - a[1]) / 6) + ' ' + r1(c[0] - (e[0] - b[0]) / 6) + ',' + r1(c[1] - (e[1] - b[1]) / 6) + ' ' + c[0] + ',' + c[1]; } d += close ? s + 'L' + run[run.length - 1][0] + ',' + h + 'L' + run[0][0] + ',' + h + 'z' : s; } run = []; };
+    let d = '', run = []; const n = Math.max(1, v.length - 1), cut = () => { if (run.length > 1) { let s = `M${run[0][0]},` + run[0][1]; for (let i = 0; i < run.length - 1; i++) { const a = run[i - 1] || run[i], b = run[i], c = run[i + 1], e = run[i + 2] || c; s += `C${r1(b[0] + (c[0] - a[0]) / 6)},${r1(b[1] + (c[1] - a[1]) / 6)} ${r1(c[0] - (e[0] - b[0]) / 6)},${r1(c[1] - (e[1] - b[1]) / 6)} ${c[0]},` + c[1]; } d += close ? `${s}L${run[run.length - 1][0]},${h}L${run[0][0]},${h}z` : s; } run = []; };
     v.forEach((k, i) => { if (k == null) cut(); else run.push([r1(i / n * w), r1(h - k * h)]); }); cut(); return d;
   };
   /* 一根一根的柱子 */
-  me.bars = (v, w, h, gap) => { const b = w / v.length; let d = ''; v.forEach((k, i) => { if (k != null) d += 'M' + r1(i * b) + ',' + h + 'V' + r1(h - Math.max(.012, k) * h) + 'h' + r1(b * (1 - gap)) + 'V' + h + 'z'; }); return d; };
+  me.bars = (v, w, h, gap) => { const b = w / v.length; let d = ''; v.forEach((k, i) => { if (k != null) d += `M${r1(i * b)},${h}V${r1(h - Math.max(.012, k) * h)}h${r1(b * (1 - gap))}V${h}z`; }); return d; };
   return me;
 })();

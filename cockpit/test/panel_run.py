@@ -163,6 +163,8 @@ def play(t, url, shots):
     t.js("T.Live.demo(true, 'charge')"); check(t.till(page + " === 'charge'", 7), '插上枪，自己换到“充电”', t.js(page)); quiet()
     t.js("T.Live.demo(true, 'drive')"); check(t.till(page + " === 'city'", 7), '开走，回到上次开着时看的那一页', t.js(page)); quiet()
 
+    time.sleep(.6); check(t.js("T.text('#warn')") == '水温 ' + t.js('T.Live.D.temps[0].t'), '这一页没放水温，最下面也看得到', t.js("T.text('#warn')"))
+
     print('按模块上的东西')
     t.js('did.length = 0; 1'); check(t.till("!!T.d.querySelector('.m-say [data-do]')"), '喊话键出来了')
     t.tap('.m-say [data-do]'); check(did('say') == [['say:s0']], '点一句，播到车外', did('say'))
@@ -200,7 +202,9 @@ def play(t, url, shots):
     t.tap('#edbar [data-do=scene]'); t.tap('#sheet [data-do=copy]'); time.sleep(.3); check(t.js('T.Panel.get().scenes.length') == 7 and t.js('T.Panel.page().s.items.length') == 1 and t.js('T.ed()'), '复制一页')
     t.tap('#edbar [data-do=scene]'); t.tap('#sheet [data-do=del]'); check(t.js('T.Panel.get().scenes.length') == 7, '删除要点两次'); t.tap('#sheet [data-do=del]'); time.sleep(.3); check(t.js('T.Panel.get().scenes.length') == 6 and not t.js('T.ed()'), '删掉了')
     t.js("T.Panel.show('city', 0, true)"); quiet(); t.js('T.Edit.begin()'); t.tap('#edbar [data-do=scene]'); t.tap('#sheet [data-do=back]'); time.sleep(.3); check(t.js("JSON.stringify(T.Panel.page().s.items) === JSON.stringify(T.Grid.built()[0].items) && T.Panel.page().s.name === '通勤'"), '恢复原样')
-    t.js('T.Edit.end()'); t.tap('#foot'); t.tap('[data-do="style:sand"]'); check(t.js("T.d.body.classList.contains('st-sand') && T.sheet()"), '换风格，弹层留着接着挑'); t.js('T.w.goBack()'); check(not t.js('T.sheet()'), '返回键关弹层')
+    t.js("T.Edit.end(); T.Panel.show('far', 0, true)"); quiet(); t.js('T.Edit.begin()'); t.tap('#edbar [data-do=scene]'); t.tap('#sheet [data-do=del]'); t.tap('#sheet [data-do=del]'); time.sleep(.3); t.tap('#foot'); t.tap('#sheet [data-do=new]')
+    check(t.js("!T.Panel.get().scenes.some(s => s.id === 'far') && T.d.querySelectorAll('#sheet .scs button').length") == 2, '删掉自带的“长途”，“新建”里找得回来'); t.tap('#sheet [data-do="to:far"]'); time.sleep(.3); check(t.js(page) == 'far' and t.js('T.Panel.page().s.items.length') == 5 and not t.js('T.ed()'), '加回来就是原来那样')
+    t.js("T.Panel.show('city', 0, true)"); quiet(); t.tap('#foot'); t.tap('[data-do="style:sand"]'); check(t.js("T.d.body.classList.contains('st-sand') && T.sheet()"), '换风格，弹层留着接着挑'); t.js('T.w.goBack()'); check(not t.js('T.sheet()'), '返回键关弹层')
 
     print('摄像头、按住喊话、停下来')
     t.js("did.length = 0; T.Panel.show('trail', 0, true)"); quiet(); t.till("did.some(x => x[0] === 'eyes' && x[1].length)", 2); e = did('eyes')

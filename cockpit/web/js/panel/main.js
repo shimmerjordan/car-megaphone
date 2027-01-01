@@ -15,23 +15,23 @@ const Panel = (function () {
   me.cell = () => ({U, V, PAD, GAP}); me.rect = o => ({x: PAD + o.x * (U + GAP), y: PAD + o.y * (V + GAP), w: o.w * U + (o.w - 1) * GAP, h: o.h * V + (o.h - 1) * GAP});
   const put = me.put = (e, o) => { const s = me.rect(o); e.style.left = s.x.toFixed(3) + 'rem'; e.style.top = s.y.toFixed(3) + 'rem'; e.style.width = s.w.toFixed(3) + 'rem'; e.style.height = s.h.toFixed(3) + 'rem'; e.classList.toggle('tr', o.x + o.w === Grid.COLS && !o.y); return s; };
   const night = me.night = () => cfg.tone === 'auto' ? dark : cfg.tone === 'dark', carSet = () => cfg.style === 'stone' ? 'g' : cfg.style === 'sand' ? 's' : night() ? 'w' : 'k';
-  function dress() { document.body.className = 'st-' + cfg.style + (night() ? ' dark' : ' light') + (ed() ? ' ed' : ''); }
+  function dress() { document.body.className = `st-${cfg.style}${night() ? ' dark' : ' light'}${ed() ? ' ed' : ''}`; }
 
   /* ---- 一页 */
   me.make = function (o, up) {
     const e = document.createElement('div'); e.className = 'mod m-' + o.k; const s = put(e, o), bare = BLEED[o.k] || o.h < 2 || o.k === 'energy' && s.h > 3.6 && s.h > s.w * .8 || o.k === 'song' && s.h > 4.4 && s.h > s.w * .85, p = bare ? 0 : INNER[cfg.style]; if (!bare) e.style.padding = p + 'rem'; up.appendChild(e);
     const m = {k: o.k, e, q: new K.Ref(e), w: s.w - p * 2, h: s.h - p * 2, c: o.w, r: o.h, p: o.p || {}, style: cfg.style, set: carSet()};
-    try { m.i = Mods[o.k](m) || {}; } catch (x) { m.i = {}; e.textContent = '这一块画不出来'; me.log('面板 ' + o.k + '：' + (x.stack || x)); } return m;
+    try { m.i = Mods[o.k](m) || {}; } catch (x) { m.i = {}; e.textContent = '这一块画不出来'; me.log(`面板 ${o.k}：${x.stack || x}`); } return m;
   };
   function build(id) {
     const s = cfg.scenes.filter(x => x.id === id)[0], e = document.createElement('div'); e.className = 'page a-' + s.art; e.style.display = 'none'; e.innerHTML = '<div class=bg><div class=hole></div></div><div class=mods></div>'; e.querySelector('.hole').innerHTML = Skins.art(cfg.style, s.art, W * 100, H * 100); $('#stage').appendChild(e);
-    const p = {id, s, e, bg: e.querySelector('.bg'), hole: new K.Ref(e.querySelector('.hole')), up: e.querySelector('.mods')}; p.l = s.items.map(o => me.make(o, p.up)); p.fast = s.items.some(o => /speed|power|tilt|head/.test(o.k)); if (!s.items.length) p.up.innerHTML = '<div class=empty>这一页还是空的<br>长按这里，再点“加一块”</div>'; return pages[id] = p;
+    const p = {id, s, e, bg: e.querySelector('.bg'), hole: new K.Ref(e.querySelector('.hole')), up: e.querySelector('.mods')}; p.l = s.items.map(o => me.make(o, p.up)); const has = l => s.items.some(o => l.indexOf(o.k) >= 0); p.fast = has('speed power tilt head'); p.temp = has('temp'); if (!s.items.length) p.up.innerHTML = '<div class=empty>这一页还是空的<br>长按这里，再点“加一块”</div>'; return pages[id] = p;
   }
   const drop = id => { const p = pages[id]; if (!p) return; delete pages[id]; p.l.forEach(m => { if (m.i.off) m.i.off(); }); p.e.remove(); };
   const at = d => { const i = cfg.scenes.findIndex(s => s.id === cur.id) + d; return cfg.scenes[i] ? cfg.scenes[i].id : ''; }, need = id => pages[id] || build(id);
   /* 只留左右两页，别的拿掉。等手上没事了再把旁边的先画好，滑的时候不卡 */
   let warm = 0; function near() { clearTimeout(warm); warm = setTimeout(() => { if (held || document.hidden) return; if (busy) return near(); const l = [cur.id, at(1), at(-1)]; for (const id in pages) if (l.indexOf(id) < 0) drop(id); const next = l.filter(id => id && !pages[id])[0]; if (next) { build(next); warm = setTimeout(near, 300); } }, 900); }
-  const draw = (p, slow) => { for (const m of p.l) try { if (m.i.f) m.i.f(D); if (slow && m.i.s) m.i.s(D); } catch (x) { m.i = {off: m.i.off}; me.log('面板 ' + m.k + '：' + (x.stack || x)); } };
+  const draw = (p, slow) => { for (const m of p.l) try { if (m.i.f) m.i.f(D); if (slow && m.i.s) m.i.s(D); } catch (x) { m.i = {off: m.i.off}; me.log(`面板 ${m.k}：${x.stack || x}`); } };
   me.draw = () => draw(cur, true);
 
   /* 换到哪一页。slide 是从哪边滑进来，空的是淡入 */
@@ -41,7 +41,7 @@ const Panel = (function () {
     if (!old || old === p) { settle(); return; } busy = 1; const way = slide || 0; move(p, way * W, 0); if (!way) p.e.style.opacity = 0; p.e.offsetWidth;
     go(old, -way * W, way ? 1 : 0); go(p, 0, 1); clearTimeout(me.land); me.land = setTimeout(settle, 300);
   };
-  const move = (p, x, ms) => { p.e.style.transition = 'none'; p.e.style.transform = 'translate3d(' + x + 'rem,0,0)'; }, go = (p, x, o) => { p.e.style.transition = 'transform .26s cubic-bezier(.2,.7,.3,1),opacity .22s linear'; p.e.style.transform = 'translate3d(' + x + 'rem,0,0)'; p.e.style.opacity = o; };
+  const move = (p, x, ms) => { p.e.style.transition = 'none'; p.e.style.transform = `translate3d(${x}rem,0,0)`; }, go = (p, x, o) => { p.e.style.transition = 'transform .26s cubic-bezier(.2,.7,.3,1),opacity .22s linear'; p.e.style.transform = `translate3d(${x}rem,0,0)`; p.e.style.opacity = o; };
   function settle() { busy = 0; for (const id in pages) { const p = pages[id]; p.e.style.transition = p.e.style.transform = p.e.style.opacity = ''; p.e.style.display = p === cur ? '' : 'none'; } near(); Eyes.on(); }
   /* 风格、大小、内容变了，全部重画 */
   me.again = function () { Eyes.off(); const id = cfg.scenes.some(s => s.id === cfg.at) ? cfg.at : cfg.scenes[0].id; Object.keys(pages).forEach(drop); cur = null; dress(); me.show(id); };
@@ -49,7 +49,7 @@ const Panel = (function () {
   /* ---- 摄像头。停稳了才要画面；有画面的那一格，把背景挖空 */
   const Eyes = me.eyes = (function () {
     let plan = [], sent = '[]'; const can = () => window.Bridge && Bridge.eyes, tell = s => { if (s !== sent && can()) { sent = s; Bridge.eyes(s); } };
-    function holes() { if (!cur) return; const l = plan.filter(x => x.ok); if (!l.length) { cur.hole.css('clip-path', 'none'); return; } cur.hole.css('clip-path', 'polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,' + l.map(x => { const a = x.x + 'px', b = x.y + 'px', c = x.x + x.w + 'px', d = x.y + x.h + 'px'; return [a + ' ' + b, c + ' ' + b, c + ' ' + d, a + ' ' + d, a + ' ' + b, '0 0'].join(); }).join() + ')'); }
+    function holes() { if (!cur) return; const l = plan.filter(x => x.ok); if (!l.length) { cur.hole.css('clip-path', 'none'); return; } cur.hole.css('clip-path', `polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,${l.map(x => { const a = x.x + 'px', b = x.y + 'px', c = x.x + x.w + 'px', d = x.y + x.h + 'px'; return [a + ' ' + b, c + ' ' + b, c + ' ' + d, a + ' ' + d, a + ' ' + b, '0 0'].join(); }).join()})`); }
     return {
       off() { if (!plan.length && sent === '[]') return; tell('[]'); plan.forEach(x => { if (x.ok) x.m.i.said(x.i, '正在打开'); }); plan = []; holes(); },
       on() { if (!can() || held || busy || document.hidden || ed()) return; plan = []; for (const m of cur.l) if (m.i.eyes) m.i.eyes.forEach((y, i) => { if (plan.length > 3) { m.i.said(i, '最多同时看四路'); return; } const r = y.e.getBoundingClientRect(); plan.push({slot: 'abcd'[plan.length], m, i, seat: y.seat, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), ok: false}); }); tell(JSON.stringify(plan.map(x => ({slot: x.slot, seat: x.seat, view: '', x: x.x, y: x.y, w: x.w, h: x.h})))); },
@@ -78,8 +78,8 @@ const Panel = (function () {
   /* ---- 最下面一条：哪一页，车上有什么不对 */
   const F = {name: new K.Ref($('#name')), dots: new K.Ref($('#dots')), warn: new K.Ref($('#warn')), demo: new K.Ref($('#demo'))};
   function foot() {
-    if (!cfg || !cur) return; F.name.set(cur.s.name); F.dots.html(cfg.scenes.map(s => '<i' + (s === cur.s ? ' class=on' : '') + '></i>').join('')); const w = D.warn || [], hot = D.temps.some(x => x.lv === 'bad');
-    fullAt(); F.warn.set(w.slice(0, 3).join('　')).on('on', w.length).on('bad', hot || w.length && /靠边|安全带/.test(w[0])); F.demo.set(D.demo ? '演示数据' : D.live ? '' : '没有收到车上的数据'); document.body.classList.toggle('faded', !D.live);
+    if (!cfg || !cur) return; F.name.set(cur.s.name); F.dots.html(cfg.scenes.map(s => `<i${s === cur.s ? ' class=on' : ''}></i>`).join('')); const w = D.warn, q = D.temps[0], hot = D.temps.some(x => x.hot && x.lv === 'bad');
+    fullAt(); F.warn.set(w.length ? w.slice(0, 3).join('　') : D.live && !cur.temp ? '水温 ' + q.t : '').on('on', w.length || q.lv === 'warn').on('bad', hot || w.length && /靠边|安全带/.test(w[0])); F.demo.set(D.demo ? '演示数据' : D.live ? '' : '没有收到车上的数据'); document.body.classList.toggle('faded', !D.live);
   }
   let tt = 0; me.say = t => { const e = $('#toast'); e.textContent = t; e.className = 'on'; clearTimeout(tt); tt = setTimeout(() => { e.className = ''; }, 2600); };
   /* 右上角是封面、照片、摄像头的时候，全屏按钮要垫一块底才看得清 */
@@ -114,7 +114,7 @@ const Panel = (function () {
 
   /* ---- 弹层 */
   const mask = $('#mask'), sheetOn = me.sheetOn = () => mask.classList.contains('on'); let acts = {};
-  me.sheet = function (title, html, on, cls) { acts = on || {}; $('#sheet').className = cls || ''; $('#sheet').innerHTML = '<header><h2>' + K.esc(title) + '</h2><button data-do=close class=x>' + K.icon('x') + '</button></header><div class=body>' + html + '</div>'; mask.classList.add('on'); };
+  me.sheet = function (title, html, on, cls) { acts = on || {}; $('#sheet').className = cls || ''; $('#sheet').innerHTML = `<header><h2>${K.esc(title)}</h2><button data-do=close class=x>${K.icon('x')}</button></header><div class=body>${html}</div>`; mask.classList.add('on'); };
   me.close = () => { mask.classList.remove('on'); $('#sheet').innerHTML = ''; acts = {}; };
   mask.addEventListener('click', e => { if (e.target === mask) return me.close(); const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; const v = b.dataset.do, i = v.indexOf(':'), k = i < 0 ? v : v.slice(0, i); if (k === 'close') return me.close(); if (acts[k]) acts[k](i < 0 ? '' : v.slice(i + 1), b); });
   window.goBack = () => { if (sheetOn()) { me.close(); return true; } if (ed()) { Edit.end(); return true; } return false; };
