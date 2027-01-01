@@ -13,7 +13,8 @@ export KEYS="$W/keys"
 SIGN_KEYSTORE_BASE64='' SIGN_PASSWORD='' bash "$TOP/tools/ci-key.sh" > /dev/null 2>&1
 
 # 换一份源码的版本号重新打包。编号一改，界面、代码、清单三处都要跟着
-mkdir -p "$W/src/tools"; cp -r "$TOP"/{car,phone,shared} "$W/src/"; cp "$TOP"/tools/*.{sh,py} "$W/src/tools/"; cp "$TOP"/LICENSE* "$W/src/"
+mkdir -p "$W/src/tools" "$W/src/cockpit"; cp -r "$TOP"/{car,phone,shared} "$W/src/"; cp -r "$TOP"/cockpit/{assets,car,cars,core,droid,tools,web} "$W/src/cockpit/"
+cp -r "$TOP"/tools/stubs "$TOP"/tools/*.{sh,py} "$W/src/tools/"; cp "$TOP"/LICENSE* "$W/src/"
 sed -i -E 's/versionCode="[0-9]+"/versionCode="10000"/; s/versionName="[^"]+"/versionName="1.0.0"/' "$W"/src/{car,phone}/AndroidManifest.xml
 sed -i -E 's/NAME = "[^"]+"/NAME = "1.0.0"/; s/CODE = [0-9]+/CODE = 10000/' "$W/src/shared/src/com/car/talk/link/AppVersion.java"
 bash "$W/src/tools/build-phone.sh" "$OUT/old-phone.apk" > "$W/log" 2>&1 || { cat "$W/log"; exit 1; }

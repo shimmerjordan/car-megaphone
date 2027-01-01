@@ -130,7 +130,8 @@ def compile_car():
 
 
 def test(only):
-    pages()
+    if not only:
+        pages()     # 只跑几组时不查网页，cockpit/test.sh 会单独查
     # 每组条件用自己的目录，几组可以同时跑
     w = fresh(OUT / ('test' + (f'-{zlib.crc32(" ".join(only).encode()):08x}' if only else '')))
     core = javac(fresh(w / 'core'), sources('core/src'), ['--release', '8'])

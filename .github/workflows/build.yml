@@ -21,6 +21,9 @@ defaults:
   run:
     shell: bash
 
+env:
+  PYTHONUTF8: 1
+
 jobs:
   version:
     name: 版本号
@@ -56,6 +59,9 @@ jobs:
           - {name: 车外通道 3/3, tools: jar28 json, run: 'bash car/test.sh channel:3/3'}
           - {name: 车机界面, tools: jar28 chrome, run: bash car/test.sh ui, shots: car-ui}
           - {name: 手机界面, tools: chrome, run: bash phone/test.sh ui, shots: phone-ui}
+          # 座舱读总线、录像的那几组卡时间，单独用一台机器
+          - {name: 座舱 1/2, tools: jar28, run: 'bash cockpit/test.sh rest'}
+          - {name: 座舱 2/2, tools: jar28, run: 'bash cockpit/test.sh live'}
     steps:
       - uses: actions/checkout@v7
         with: {fetch-depth: 0}
@@ -71,7 +77,7 @@ jobs:
         run: |
           set -o pipefail
           ( ${{ matrix.run }} ) 2>&1 | tee "$RUNNER_TEMP/log.txt" || {
-            grep -E "^ *失败|FAIL|Exception" "$RUNNER_TEMP/log.txt" | head -8 | sed 's/^/::error::/'; exit 1; }
+            grep -E "^ *失败|FAIL|Exception|✗|^not ok" "$RUNNER_TEMP/log.txt" | head -8 | sed 's/^/::error::/'; exit 1; }
       - if: matrix.shots && !cancelled()
         uses: actions/upload-artifact@v7
         with:
