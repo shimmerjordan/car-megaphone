@@ -297,8 +297,10 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await change(`S.cams.need='overlay';S.cams.set.float=true`); check(await wait(`/还缺“悬浮窗”权限/.test($('.scroll').textContent)`), '缺悬浮窗权限：说一声'); await shot('deck-eyes-set');
       await press(on('overlay')); check(await js(`__mock.d.perm||__mock.deck.perm||1`), '去给权限');
       await press('[data-k=floatWhat][data-v=left]'); check((await last('camSet')).set.floatWhat === 'left', '悬浮窗能放左边那一路');
-      await change(`S.cams.trouble='车机的录像程序没有回应';S.cams.locked=true`); check(await wait(`/没有回应/.test($('.cam span').textContent)`) && !(await eyes()).length, '出了毛病：写在格子里，不再要画面');
-      await change(`S.cams.trouble=null;S.cams.locked=false`); await wait(`!S.cams.trouble`);
+      await change(`S.cams.trouble='上次打开摄像头后，车机重启了'`); check(await wait(`/车机重启了/.test($('.cam span').textContent)`) && !(await eyes()).length, '出了毛病：写在格子里，不再要画面');
+      await change(`S.cams.locked=true`); check(await wait(`!$('.cam')&&/车机重启了/.test($('.cams').textContent)`), '锁住了：说清楚为什么'); await shot('deck-eyes-locked');
+      await press('.cams ' + on('camAgain')); check(await wait(`document.querySelectorAll('.cam').length===4`) && (await eyes()).length === 4, '点“再试一次”，接着要画面');
+      check(/正在打开/.test(await word('.cam[data-v=q6]')), '以前有过画面的，重新从“正在打开”写起');
       await js(`deckGo('set');1`); check(await till(`__mock.deck.eyes.length===0`), '离开这一页，摄像头马上放开');
       await open('eyes', 'S.cams.ring=null;S.cams.list=[]'); check(/没有找到环视摄像头/.test(await word('.cams')), '没有这几路的车：说没有找到'); await press('.cams ' + on('page')); check(await till(`DK.at==='set'`), '带去看数据连没连上');
       await clean('影像');

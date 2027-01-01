@@ -139,6 +139,9 @@ public final class CockpitService extends Service {
         /** 网页、声浪上次各拿到第几拍，见 Live.diff */
         private final long[] told = new long[2];
 
+        /** 页面里的摄像头都收掉 */
+        private void blind() { if (!over) app.platform().eyes().leave("center/"); }
+
         @Override protected boolean onTransact(int code, Parcel d, Parcel r, int flags) throws RemoteException {
             if (code < Gate.HELLO || code > Gate.HIDE) return super.onTransact(code, d, r, flags);
             if (c == null) return false;
@@ -150,8 +153,10 @@ public final class CockpitService extends Service {
                     int v = d.readInt();
                     if (v != App.host().code()) c.box.warn("座舱", "鸣野跑着 " + v + "，这边是 " + App.host().code() + "，不是同一版");
                     ear = e;
+                    // 来认的是刚连上的鸣野，页面里还要哪几格它马上会再说一遍。以前那几格的画布可能是上一个鸣野的，先收掉
+                    h.post(this::blind);
                     // 鸣野那边没了：界面当然也不在前面了
-                    e.linkToDeath(() -> { if (ear == e) { ear = null; h.post(() -> seen(false)); } }, 0);
+                    e.linkToDeath(() -> { if (ear == e) { ear = null; h.post(() -> { blind(); seen(false); }); } }, 0);
                     r.writeNoException();
                     r.writeInt(App.host().code());
                     return true;
@@ -228,11 +233,14 @@ public final class CockpitService extends Service {
         }
     };
 
-    /** 鸣野里的座舱界面到前面来了，或者离开了 */
+    /**
+     * 鸣野里的座舱界面到前面来了，或者离开了。页面里的摄像头不在这里收：只是被别的界面盖了一下的话，画布都还在，
+     * 收掉以后没有人会再来要。真看不见了，系统会收走画布，那时有 BLIND。
+     */
     private void seen(boolean on) {
         if (over || seen == on) return;
         seen = on;
-        if (on) c.onForeground(); else { app.platform().eyes().leave("center/"); c.onBackground(); }
+        if (on) c.onForeground(); else c.onBackground();
     }
 
     // ------------------------------------------------------------ 手机看摄像头

@@ -649,6 +649,37 @@ final class AroundLive {
             });
         });
 
+        // 要开四路，时间长，单独一组好和别的一起跑
+        T.SUITES.put("环视占用 四处", g -> {
+            g.test("中控页面、仪表、悬浮窗、转向小窗四处一起开着：原厂用完，四处都自己回来", () -> {
+                for (int how = 1; how <= 2; how++) try (Car c = new Car().road()) {
+                    var a = c.s.app();
+                    var e = c.s.platform().eyes;
+                    String[] all = {"center/eye-front", "slot:cluster/a", "float", "center"}, pages = {all[0], all[1]};
+                    a.onUi(() -> { a.cams.spot(all[0], 0, "front", "", 900, 675); a.cams.spot(all[1], 2, "right", "flat", 480, 270); return null; });
+                    eq(null, c.set("turn", true, "float", true, "floatWhat", "rear").get("error"));
+                    c.s.set(Sig.SPEED, 30.0);
+                    c.until("左右热上", () -> c.live(5) && c.live(7));
+                    c.turn(2);
+                    c.wait("四处都有画面", 15000, () -> Arrays.stream(all).allMatch(w -> e.shot(w, 64) != null));
+                    c.s.set(Sig.SPEED, 8.0);
+                    c.avm(how);
+                    c.wait("四处都停了", 4000, () -> Arrays.stream(all).allMatch(w -> e.shot(w, 64) == null));
+                    c.wait("页面上写着原车在用", 4000, () -> Arrays.stream(pages).allMatch(w -> String.valueOf(e.said.get(w)).contains("原车正在用摄像头")));
+                    eq(false, panes(c).containsKey("float") || panes(c).containsKey("center"));
+                    c.pass(5000);
+                    long t = System.nanoTime();
+                    c.avm(0);
+                    Map<String, Long> back = new java.util.LinkedHashMap<>();
+                    c.wait("四处都自己回来", 14000, () -> { for (String w : all) if (!back.containsKey(w) && e.shot(w, 64) != null) back.put(w, since(t)); return back.size() == all.length; });
+                    // 四路是一路一路重开的，正打着灯的那一侧先开
+                    if (how == 2) eq("center", back.keySet().iterator().next());
+                    c.wait("不再说了", 2000, () -> Arrays.stream(pages).allMatch(w -> "".equals(e.said.get(w))));
+                    System.out.println("  环视 原厂用完（" + (how == 1 ? "画面停住的" : "程序退出的") + "），过了多少毫秒回来：" + back);
+                }
+            });
+        });
+
         T.SUITES.put("环视没画面", g -> {
             g.test("录像程序自己退出：两三秒就知道，把它说的话告诉用户；好了自己接上", () -> {
                 try (Car c = new Car().open()) {

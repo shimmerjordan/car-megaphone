@@ -47,8 +47,10 @@ final class AroundPlan {
         boolean on, alive, excused;
         /** 那边可能还有我们开的程序；可能还有我们的文件；正在停 */
         boolean runs, dirty, ending;
+        /** 最近一次有人来看，是第几个来的。几处一起打开时是同一毫秒，记时刻分不出先后 */
+        long joined;
         /** left、cooled 是什么时候没人看、不用热着的；录到 until 该换新的了，最晚到 gone 它自己也录完了；again 以前不去开它，off 以前不去停它 */
-        long joined, left = NEVER, cooled = NEVER, begun = NEVER, until, gone, seen, again, off;
+        long left = NEVER, cooled = NEVER, begun = NEVER, until, gone, seen, again, off;
         /** 连着几次没成；请了几次都停不掉 */
         int tries, deaf;
         String why;
@@ -57,6 +59,7 @@ final class AroundPlan {
     }
 
     private final One[] all = new One[N];
+    private long came;
     /** 最近开的是哪一路；最近断的是哪一路，什么时候 */
     private int last = -1, broke = -1;
     private long brokeAt = NEVER;
@@ -92,7 +95,7 @@ final class AroundPlan {
         if (!o.on) o.again = Math.min(o.again, t + (o.tries == 0 ? 0 : of(EAGER, Math.min(o.tries, 4))));
         if (o.deaf == 0) o.off = Math.min(o.off, t);
         o.users++;
-        o.joined = t;
+        o.joined = ++came;
     }
 
     synchronized void leave(int i, long t) { if (--all[i].users == 0) all[i].left = t; }

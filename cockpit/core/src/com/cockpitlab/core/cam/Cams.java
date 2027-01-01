@@ -665,6 +665,18 @@ public final class Cams implements Eyes.Back, Around.Host {
         Map<String, Object> s = set();
         boolean ok = hold() == null && !asleep;
         int[] room = eyes.room();
+        if (Json.bool(s, "float", false) && !cover && room != null && eyes.missing(false) == null) {
+            Eyes.Cam x = afloat();
+            int[] r = afloat((int) Json.num(s, "floatSize", 1), x == null ? 2 : aspect(x), Json.num(s, "floatX", 1), Json.num(s, "floatY", 0), room[0], room[1]);
+            if (x == null) w.put(Eyes.FLOAT, new Eyes.Pane(Eyes.FLOAT, Eyes.GAUGE, "", "", Eyes.Look.PLAIN, -1, r[0], r[1], r[2], r[3]));
+            else if (ok) w.put(Eyes.FLOAT, pane(Eyes.FLOAT, x, name(Json.str(s, "floatWhat", "")), look(x.id), -1, r));
+        }
+        if (ok) for (Map.Entry<String, Spot> e : spots.entrySet()) {
+            Spot p = e.getValue();
+            Eyes.Cam x = cam(at(p.seat));
+            if (x != null && p.w > 0 && p.h > 0) w.put(e.getKey(), pane(e.getKey(), x, "", look(p, x.id), p.display, new int[]{0, 0, p.w, p.h}));
+        }
+        // 放在最后：几处一起重开时，后来要的先开，正打着灯的那一侧最要紧。也正好盖在悬浮窗上面
         if (side != TurnCam.NONE && ok) {
             String seat = side == TurnCam.LEFT ? "left" : "right", at = Json.str(s, "turnAt", ""), pos = Json.str(s, "turnPos", "").equals("mid") ? "mid" : seat;
             Eyes.Cam x = cam(at(seat));
@@ -676,17 +688,6 @@ public final class Cams implements Eyes.Back, Around.Host {
                 Platform.Screen q = at.equals(Eyes.CENTER) ? null : cluster();
                 if (q != null) w.put(Eyes.CLUSTER, pane(Eyes.CLUSTER, x, name(seat), k, q.id, onCluster(pos, z, aspect(x), q.w, q.h)));
             }
-        }
-        if (Json.bool(s, "float", false) && !cover && room != null && eyes.missing(false) == null) {
-            Eyes.Cam x = afloat();
-            int[] r = afloat((int) Json.num(s, "floatSize", 1), x == null ? 2 : aspect(x), Json.num(s, "floatX", 1), Json.num(s, "floatY", 0), room[0], room[1]);
-            if (x == null) w.put(Eyes.FLOAT, new Eyes.Pane(Eyes.FLOAT, Eyes.GAUGE, "", "", Eyes.Look.PLAIN, -1, r[0], r[1], r[2], r[3]));
-            else if (ok) w.put(Eyes.FLOAT, pane(Eyes.FLOAT, x, name(Json.str(s, "floatWhat", "")), look(x.id), -1, r));
-        }
-        if (ok) for (Map.Entry<String, Spot> e : spots.entrySet()) {
-            Spot p = e.getValue();
-            Eyes.Cam x = cam(at(p.seat));
-            if (x != null && p.w > 0 && p.h > 0) w.put(e.getKey(), pane(e.getKey(), x, "", look(p, x.id), p.display, new int[]{0, 0, p.w, p.h}));
         }
         String who = watching();
         // 有人远程看的时候，车上的人要看得见

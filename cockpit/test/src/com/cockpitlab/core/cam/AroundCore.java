@@ -592,7 +592,7 @@ public final class AroundCore {
             h.run(24000);
             eq("", h.did());
             h.run(6000);
-            eq("开0@45.5 开1@47.7", h.did());
+            eq("开1@45.5 开0@47.7", h.did());
             h.run(20000);
             h.there &= ~1;
             h.p.gone(0, "退出了", h.t);
@@ -772,7 +772,7 @@ public final class AroundCore {
             h.p.home();
             h.p.nudge(0, h.t);
             h.run(3000);
-            eq("开0@30.1 开1@32.3", h.did());
+            eq("开1@30.1 开0@32.3", h.did());
         });
 
         g.test("登录断了，程序跟着没了：不算没成，歇一下再一路一路重开", () -> {

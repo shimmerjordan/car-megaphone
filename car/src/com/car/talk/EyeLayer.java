@@ -49,11 +49,14 @@ final class EyeLayer extends FrameLayout {
 
     void clear() { set(new JSONArray()); }
 
-    /** 那一格的画布画不上去了（显卡重置过、画的那个线程卡死过），换一块新的 */
-    void anew(String slot) { Eye e = eyes.get(slot); if (e != null) e.anew(); }
+    /** 那一格的画布画不上去了（显卡重置过、画的那个线程卡死过），换一块新的。这边早就没有这一格了，就告诉那边别画了 */
+    void anew(String slot) { Eye e = eyes.get(slot); if (e != null) e.anew(); else link.eye(slot, "", "", null, 0, 0); }
 
     /** 座舱重新起来了，那边不记得这几格，再说一遍 */
     void again() { for (Eye e : eyes.values()) e.tell(); }
+
+    /** 现在有哪几格 */
+    Set<String> slots() { return new HashSet<String>(eyes.keySet()); }
 
     private final class Eye extends SurfaceView implements SurfaceHolder.Callback {
         private final String slot;

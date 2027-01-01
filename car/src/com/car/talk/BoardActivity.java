@@ -181,9 +181,13 @@ public class BoardActivity extends Activity {
         runOnUiThread(new Runnable() { @Override public void run() { if (web != null) eyes.set(deck ? want : new JSONArray()); } });
     }
 
-    /** 座舱起来了、没了 */
+    /** 座舱起来了、没了。没了的时候，那几格会停在最后一张上，看着像还在动：写上字盖住 */
     void deckChanged() {
-        runOnUiThread(new Runnable() { @Override public void run() { if (web != null && host.deck.up()) eyes.again(); } });
+        runOnUiThread(new Runnable() { @Override public void run() {
+            if (web == null) return;
+            if (host.deck.up()) eyes.again();
+            else for (String s : eyes.slots()) eyeSaid(s, "座舱断开了，正在重新来");
+        } });
     }
 
     /** 座舱说 slot 那一格摄像头怎么样了，空的是有画面 */
