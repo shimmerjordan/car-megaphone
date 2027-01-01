@@ -73,6 +73,7 @@ public final class PageApi {
                 return state();
             }
         });
+        if (act.equals("safeOff")) return c.onUi(new Callable<Object>() { @Override public Object call() { c.leaveSafe(); return state(); } });
         if (act.equals("auto")) return c.onUi(new Callable<Object>() { @Override public Object call() { c.auto(Json.bool(m, "on", false)); return state(); } });
         if (act.equals("bus")) return c.onUi(new Callable<Object>() { @Override public Object call() { c.bus(Json.bool(m, "on", true)); return state(); } });
         if (act.equals("bench")) return c.onUi(new Callable<Object>() {
@@ -99,10 +100,6 @@ public final class PageApi {
         if (act.equals("tell")) return c.reports.act(m);
         if (act.equals("spec")) return spec(m);
         if (act.equals("keys")) return c.onUi(new Callable<Object>() { @Override public Object call() { c.keys(Json.bool(m, "on", true)); return state(); } });
-        // 使用声明看过了。记的是版本，所以更新以后会再问一次
-        if (act.equals("noticed")) { c.prefs.set("noticed", c.pf.version()); return Json.map("ok", true); }
-        // 使用引导看过一遍了；要不要联网找歌词
-        if (act.equals("guided")) { c.prefs.set("guided", true); return Json.map("ok", true); }
         // 有哪些主题、模板、颜色，名字都从这里来
         if (act.equals("looks")) return Looks.all();
         if (act.equals("pair")) return c.onUi(new Callable<Object>() { @Override public Object call() { return pair(Json.str(m, "do", ""), (int) Json.num(m, "i", -1)); } });
@@ -169,8 +166,8 @@ public final class PageApi {
         for (Map.Entry<String, Cockpit.Src> e : c.sources().entrySet())
             src.add(Json.map("name", e.getKey(), "state", e.getValue().state, "action", e.getValue().action));
         Map<String, Object> r = Json.map("version", c.pf.version(), "outs", outs, "screens", scr, "sources", src, "demo", c.sig.isDemo(), "qnx", c.qnxOn(), "bus", c.busOn(), "keys", c.keysOn(), "spec", c.cars.brief(),
-                "parked", c.truth.parked(c.pf.up()), "auto", c.autoEnabled(), "held", c.held(), "fgOnly", c.foregroundOnly(), "capture", c.cap.phase(), "say", Arrays.asList(c.ui.said()), "wall", c.wallNote(), "bench", c.benchFacts(), "set", c.web(), "layouts", c.layouts(), "media", c.media.list(), "mediaMax", MediaBox.MAX_BYTES, "steerHeat", c.steerHeat.state(), "cams", c.cams.state(), "job", c.desk.state(), "tell", c.reports.state(),
-                "notice", !c.pf.version().equals(c.prefs.str("noticed", "")), "guided", c.prefs.bool("guided", false), "song", Json.map("online", c.song.online(), "asked", c.song.asked()), "up", c.update());
+                "parked", c.truth.parked(c.pf.up()), "auto", c.autoEnabled(), "held", c.held(), "safe", c.guard.safeMode(), "fgOnly", c.foregroundOnly(), "capture", c.cap.phase(), "say", Arrays.asList(c.ui.said()), "wall", c.wallNote(), "bench", c.benchFacts(), "set", c.web(), "hudSeen", c.live.get("hudFw") != null, "layouts", c.layouts(), "media", c.media.list(), "mediaMax", MediaBox.MAX_BYTES, "steerHeat", c.steerHeat.state(), "cams", c.cams.state(), "job", c.desk.state(), "tell", c.reports.state(),
+                "song", Json.map("online", c.song.online(), "asked", c.song.asked()), "up", c.update());
         Extra e = extra;
         // 平台自己的状况：用哪种画法，能不能用系统的选图
         try {

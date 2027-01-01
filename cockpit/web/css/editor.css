@@ -1,24 +1,65 @@
-/* 拼画面用的编辑器。车机：上面一条按钮，左边画面、下面是能加的组件，右边是选中的那个怎么调。手机：画面在上，下面两块轮着看。 */
-#ed{position:fixed;left:0;top:0;right:0;bottom:0;z-index:40;background:#0c0f12;display:flex;flex-direction:column}
-#ed header{flex:none;display:flex;align-items:center;padding:.16rem .26rem}#ed header h1{margin:0 .3rem 0 .24rem;font-size:.34rem;font-weight:700;white-space:nowrap}#ed header p{flex:1;min-width:0;color:var(--t2);font-size:.24rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#ed header .btn{margin-left:.12rem}#ed .ic{width:.74rem;padding:0}#ed .ic svg{width:.36rem;height:.36rem}
-#ed main{flex:1;min-height:0;display:flex}.edl{flex:1;min-width:0;display:flex;flex-direction:column}.eds{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:auto;padding:.1rem}.eds .view{flex:none;overflow:visible;border-radius:0}
-.edr{flex:none;width:7.7rem;overflow-y:auto;background:var(--s1);padding:.16rem .24rem .4rem;-webkit-overflow-scrolling:touch}.edr::-webkit-scrollbar{width:0}
-/* 画面上的框：蓝色细线是别的组件，亮的是选中的 */
-.hit{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none;cursor:default}.bx{position:absolute;border:1px solid rgba(124,212,255,.34)}.bx.on{border:.025rem solid var(--ac);z-index:3;box-shadow:0 0 0 1px rgba(0,0,0,.6)}.bx.off{border-style:dashed;opacity:.45}.hit.bare .bx:not(.on){border-color:transparent}
-.bx b{position:absolute;left:-.02rem;bottom:100%;background:var(--ac);color:var(--acT);font-size:.21rem;font-weight:700;padding:.02rem .12rem;border-radius:.06rem .06rem 0 0;white-space:nowrap}.bx.low b{bottom:auto;top:100%;border-radius:0 0 .06rem .06rem}.bx i{position:absolute;width:.24rem;height:.24rem;margin:-.12rem;border-radius:50%;background:#fff;border:.04rem solid var(--ac);box-shadow:0 .01rem .06rem rgba(0,0,0,.6)}
-.gl{position:absolute;background:#ff4fa0;z-index:4;pointer-events:none}.gl.x{width:1px;top:0;bottom:0}.gl.y{height:1px;left:0;right:0}
-.oem{position:absolute;border:1px dashed rgba(255,120,96,.75);background:rgba(255,100,80,.12);color:#ffb3a6;font-size:.17rem;line-height:1.3;padding:0 .04rem;overflow:hidden;white-space:nowrap;pointer-events:none}
+/* 拼画面用的编辑器，占满整个屏：上面一条按钮，左边画面、下面是能加的组件，右边是选中的那个怎么调。 */
+#ed{position:fixed;left:0;top:0;right:0;bottom:0;z-index:3;background:var(--bg);display:flex;flex-direction:column}
+#ed header{flex:none;display:flex;align-items:center;padding:.24rem .3rem}
+#ed header h1{margin:0 .4rem;font-size:.56rem;white-space:nowrap}
+#ed header p{flex:1;min-width:0;color:var(--t2);font-size:.34rem}
+#ed header .btn{height:1.1rem;margin-left:.18rem}
+#ed header .btn:first-child{margin:0;min-width:2.6rem}
+#ed .ic{width:1.1rem;padding:0}
+#ed .ic svg{margin:0}
+#ed main{flex:1;min-height:0;display:flex}
+.edl{flex:1;min-width:0;display:flex;flex-direction:column}
+.eds{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.eds .view{flex:none;overflow:visible;border-radius:0}
+.edr{flex:none;width:8.6rem;overflow-y:auto;background:var(--s1);padding:.1rem .36rem .4rem}
+.edr::-webkit-scrollbar{width:.08rem}
+.edr::-webkit-scrollbar-thumb{background:var(--s3)}
+
+/* 画面上的框。底下是仪表的画面，不分深浅，用固定的颜色 */
+.hit{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none}
+.bx{position:absolute;border:1px solid rgba(255,255,255,.34)}
+.bx.cur{z-index:3;border:.03rem solid #FFF;box-shadow:0 0 0 1px rgba(0,0,0,.6)}
+.bx.off{border-style:dashed;opacity:.45}
+.bx b{position:absolute;left:-.03rem;bottom:100%;padding:.03rem .16rem;border-radius:.08rem .08rem 0 0;background:#FFF;color:#101214;font-size:.28rem;white-space:nowrap}
+.bx.low b{bottom:auto;top:100%;border-radius:0 0 .08rem .08rem}
+.bx i{position:absolute;width:.32rem;height:.32rem;margin:-.16rem;border-radius:50%;background:#FFF;border:.05rem solid #101214}
+.gl{position:absolute;z-index:4;background:#FFC53D;pointer-events:none}
+.gl.x{width:1px;top:0;bottom:0}
+.gl.y{height:1px;left:0;right:0}
+.oem{position:absolute;padding:0 .05rem;border:1px dashed rgba(255,120,96,.75);background:rgba(255,100,80,.12);color:#FFB3A6;font-size:.22rem;line-height:1.3;overflow:hidden;white-space:nowrap;pointer-events:none}
+
 /* 能加的组件 */
-.eda{flex:none;height:1.5rem;display:flex;align-items:center;overflow-x:auto;overflow-y:hidden;padding:0 .2rem;background:#101418;-webkit-overflow-scrolling:touch}.eda::-webkit-scrollbar{height:0}.eda u{flex:none;text-decoration:none;color:var(--t3);font-size:.22rem;padding:0 .1rem 0 .2rem;writing-mode:vertical-rl;letter-spacing:.04rem}
-.tl{flex:none;width:1.62rem;height:1.24rem;margin-right:.1rem;padding:0;border:0;border-radius:.14rem;background:var(--s2);color:var(--tx);font:inherit;cursor:pointer;overflow:hidden}.tl:active{background:var(--s3)}.tl canvas{display:block;width:1.42rem;height:.74rem;margin:.08rem auto .02rem}.tl span{display:block;font-size:.22rem;line-height:.32rem}
+.eda{flex:none;height:1.84rem;display:flex;align-items:center;overflow-x:auto;overflow-y:hidden;padding:0 .2rem .1rem}
+.eda::-webkit-scrollbar{height:0}
+.eda u{flex:none;padding:0 .12rem 0 .2rem;color:var(--t2);font-size:.28rem;text-decoration:none;writing-mode:vertical-rl;letter-spacing:.06rem}
+.tl{flex:none;width:2rem;height:1.64rem;margin-right:.14rem;border-radius:.16rem;background:#1A1F24;color:#F2F3F5;overflow:hidden}
+.tl canvas{display:block;width:1.8rem;height:.94rem;margin:.1rem auto .02rem}
+.tl span{display:block;font-size:.3rem;line-height:.46rem}
+.tl:active,.lay .nm:active,.stp button:active,.inks button:active{opacity:.6}
+
 /* 右边 */
-.edr h2{display:flex;align-items:center;font-size:.32rem;margin:0;min-height:.8rem}.edr h2 span{flex:1}.edr .warn{background:rgba(255,106,88,.14);color:#ffb3a6;border-radius:.12rem;padding:.1rem .18rem;font-size:.24rem;margin-bottom:.1rem}
-.four{display:flex;margin:.06rem -.04rem}.four .btn{flex:1;margin:0 .04rem;padding:0;font-size:.25rem;height:.68rem}
-.lay{display:flex;align-items:center;min-height:.76rem;border-top:1px solid var(--line)}.lay:first-child{border:0}.lay .x{flex:1;min-width:0;padding:.14rem 0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lay.off .x{color:var(--t3)}.lay button{flex:none;width:.7rem;height:.7rem;border:0;background:none;color:var(--t2);padding:.17rem;cursor:pointer}.lay button svg{display:block;width:.36rem;height:.36rem}.lay button.on{color:var(--ac)}.lay button[disabled]{opacity:.25}
-.stp{display:flex;align-items:center;flex-wrap:wrap;margin:0 -.06rem}.stp>div{flex:1;min-width:42%;display:flex;align-items:center;margin:.05rem .06rem;background:var(--s3);border-radius:.14rem}.stp label{width:.42rem;text-align:center;color:var(--t2);font-size:.23rem}.stp b{flex:1;text-align:center;font:600 .3rem/1 "Barlow Condensed",sans-serif}.stp button{width:.66rem;height:.66rem;border:0;background:none;color:var(--tx);font:.4rem/1 sans-serif;cursor:pointer}
-.edr .seg{flex-wrap:wrap}.edr .seg button{flex:1 1 auto;padding:0 .14rem}
-/* 系统确认框的样子、配对码 */
-.sysbox{background:#f4f4f4;color:#222;border-radius:.1rem;padding:.24rem .3rem .14rem;margin:.18rem 0;font-size:.25rem}.sheet>.body .sysbox p{color:#444;display:flex;align-items:center;margin-top:.16rem}.sysbox i{width:.26rem;height:.26rem;border:.03rem solid #1a73e8;border-radius:.04rem;margin-right:.12rem;background:#1a73e8;position:relative}.sysbox i:after{content:"";position:absolute;left:.06rem;top:0;width:.06rem;height:.13rem;border:solid #fff;border-width:0 .03rem .03rem 0;transform:rotate(45deg)}.sysbox .t2{justify-content:flex-end}.sysbox span{color:#1a73e8;margin-right:.5rem}.sysbox u{text-decoration:none;color:#fff;background:#1a73e8;border-radius:.06rem;padding:.08rem .2rem;font-weight:700}
-.pin{font:600 .9rem/1.3 "Barlow Condensed",sans-serif;letter-spacing:.08rem;text-align:center;color:var(--tx)!important}.note.hot{color:var(--ac)}
-/* 手机 */
-.phone #ed main{flex-direction:column}.phone #ed header{flex-wrap:wrap;padding:.12rem .16rem}.phone #ed header p{display:none}.phone #ed header h1{flex:1;font-size:.3rem;margin:0 .1rem 0 .16rem}.phone .edl{flex:none}.phone .eds{flex:none;display:block;overflow-x:auto;padding:0}.phone .edr{flex:1;min-height:0;width:auto}.phone .eda{height:1.4rem}
+.edr h2{display:flex;align-items:center;justify-content:space-between;min-height:1.1rem;font-size:.5rem}
+.edr h2 small{font:400 .32rem/1 sans-serif;color:var(--t2)}
+.edr h2 .btn{height:.96rem}
+.edr .line .btn{min-width:1.8rem}
+.edr .seg{height:1.06rem}
+.edr .seg button{font-size:.33rem}
+.edr .lvl{height:1.1rem}
+.lay{display:flex;align-items:center;min-height:1.1rem;border-bottom:1px solid var(--line)}
+.lay .nm{flex:1;min-width:0;align-self:stretch;text-align:left;font-size:.36rem}
+.lay.off .nm{color:var(--t3)}
+#ed .lay .ic{width:.92rem;height:.92rem;margin-left:.1rem;background:none;color:var(--t2)}
+#ed .lay .ic.hi{background:var(--on);color:var(--onT)}
+.keys4{display:flex}
+.opt+.keys4{margin-top:.24rem}
+.keys4 .btn{flex:1;height:1.06rem;padding:0;font-size:.33rem}
+.keys4 .btn+.btn{margin-left:.12rem}
+.inks{display:flex;justify-content:space-between}
+.inks button{width:.74rem;height:.88rem;display:flex;align-items:center;justify-content:center}
+.inks i{width:.56rem;height:.56rem;border-radius:50%;box-shadow:0 0 0 .02rem rgba(128,136,146,.6)}
+.inks .cur i{box-shadow:0 0 0 .05rem var(--s1),0 0 0 .11rem var(--on)}
+.stp{display:grid;grid-template-columns:1fr 1fr;grid-gap:.14rem}
+.stp>div{display:flex;align-items:center;border-radius:.16rem;background:var(--s2)}
+.stp button{flex:none;width:1rem;height:1.06rem;font-size:.56rem}
+.stp span{color:var(--t2);font-size:.3rem}
+.stp b{flex:1;text-align:center;font-size:.48rem}

@@ -16,9 +16,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 用法：java -jar 仿真器.jar [--home 工程目录] [--profile tank400] [--data 数据目录] [--caps 采集目录] [--port 端口] [--phone 端口] [--quiet]
+ * 用法：java -jar 仿真器.jar [--home 工程目录] [--profile tank400] [--data 数据目录] [--caps 采集目录] [--port 端口] [--quiet]
  * 默认在浏览器里打开，网页都关掉半分钟后自己退出。--quiet 不自动打开浏览器，也不自己退出；--window 用旧的窗口版；
- * --phone 端口 另外开一个“手机”，看手机应用里那一页，向它的 /sim/link 发 {"on":true} 就连上这台车；
  * --serve 端口 只在那个端口等手机或 car.py 来连，配对码写在屏幕上。
  */
 public final class SimMain {
@@ -44,7 +43,7 @@ public final class SimMain {
         List<String> all = List.of(a);
         if (!port.isEmpty()) serve(p, Integer.parseInt(port));
         else if (all.contains("--window")) SwingUtilities.invokeLater(() -> open(p));
-        else browser(p, home, Integer.parseInt(arg(a, "--port", "8124")), new File(arg(a, "--caps", new File(base, "采集").getPath())), !all.contains("--quiet"), Integer.parseInt(arg(a, "--phone", "0")));
+        else browser(p, home, Integer.parseInt(arg(a, "--port", "8124")), new File(arg(a, "--caps", new File(base, "采集").getPath())), !all.contains("--quiet"));
     }
 
     /** 把 jar 里的网页、车型档案和字体放到 dir，每次都放新的 */
@@ -62,7 +61,7 @@ public final class SimMain {
     }
 
     /** 浏览器版：虚拟车一直开着，仪表和 HUD 直接投上 */
-    private static void browser(Profile p, File home, int port, File caps, boolean show, int phone) throws Exception {
+    private static void browser(Profile p, File home, int port, File caps, boolean show) throws Exception {
         Sim s = new Sim(new File(data, p.id + "-web"), screens(p));
         FakeQnx q = qnx();
         if (q == null) return;
@@ -97,7 +96,6 @@ public final class SimMain {
             }
         };
         s.start();
-        if (phone > 0) { SimPhone m = new SimPhone(s, new File(home, "web"), new File(data, "phone")); m.start(phone); System.out.println(m.url()); }
         String url = "http://127.0.0.1:" + got + "/web/sim.html";
         System.out.println(url);
         System.out.flush();

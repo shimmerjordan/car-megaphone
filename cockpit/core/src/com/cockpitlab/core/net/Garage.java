@@ -1,6 +1,7 @@
 package com.cockpitlab.core.net;
 
 import com.cockpitlab.core.Cockpit;
+import com.cockpitlab.core.Platform;
 import com.cockpitlab.core.json.Json;
 import com.cockpitlab.core.net.HttpServer.Halt;
 import com.cockpitlab.core.theme.MediaBox;
@@ -12,18 +13,28 @@ import java.io.RandomAccessFile;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
-/** 车主自己的东西：导入的车模、自选的底图、车衣。页面分块送来，存在应用自己的文件夹里。 */
+/** 车主自己的东西：导入的车模、自选的底图、车衣，和挑图片时看的小图。都存在应用自己的文件夹里。 */
 public final class Garage {
     /** 一个车模连模板最多这么大 */
     private static final long MAX = 60L << 20;
     /** 车衣的图片先缩到 2048 以内才送来，用不了这么大 */
     static final long WRAP_MAX = 12L << 20;
 
-    private final Cockpit c;
+    /** 打开一张图片，缩到放得进 w×h，编成 JPEG。安卓和电脑各做各的 */
+    public interface Small { byte[] jpeg(File f, int w, int h) throws IOException; }
 
-    public Garage(Cockpit c) { this.c = c; }
+    private final Cockpit c;
+    private final Small small;
+
+    public Garage(Cockpit c) { this(c, null); }
+
+    public Garage(Cockpit c, Small small) {
+        this.c = c;
+        this.small = small;
+    }
 
     public static File dir(Cockpit c) { return new File(c.pf.dir(), "garage"); }
 
@@ -36,6 +47,15 @@ public final class Garage {
     public Object act(String act, Map<String, Object> m) throws Exception {
         File dir = dir(c);
         if (act.equals("cars")) return cars(dir);
+        // 能挑来当背景、车衣、轮播的图片和视频
+        if (act.equals("pickable")) return Json.map("files", pickable(Json.bool(m, "video", false)));
+        // 看一眼：挑图片时的小图，“文件”里点开的一张。网页在鸣野那边，直接读不到车机里的文件
+        if (act.equals("peek") && small != null) {
+            String root = Json.str(m, "root", "");
+            File f = root.isEmpty() ? pick(m, false) : c.files.picture(root, Json.str(m, "path", ""));
+            int w = (int) Math.max(120, Math.min(1920, Json.num(m, "w", 480)));
+            return Json.map("data", "data:image/jpeg;base64," + java.util.Base64.getEncoder().encodeToString(small.jpeg(f, w, w * 5 / 8)));
+        }
         if (act.equals("save")) {
             String kind = Json.str(m, "kind", "");
             File f;
@@ -70,6 +90,34 @@ public final class Garage {
             return cars(dir);
         }
         return null;
+    }
+
+    /** 页面挑中的那一个。只认刚才列出来的 */
+    public File pick(Map<String, Object> m, boolean video) throws Halt {
+        String f = Json.str(m, "path", "");
+        for (Object o : pickable(video)) if (f.equals(Json.str(Json.obj(o), "path", ""))) return new File(f);
+        throw new Halt(404, "没有这个文件");
+    }
+
+    /** Download、收件箱，和插着的 U 盘最外面一层 */
+    private List<Object> pickable(boolean video) {
+        List<File> at = new ArrayList<File>();
+        at.add(c.pf.shared());
+        at.add(c.pf.inbox());
+        for (Platform.Disk d : c.pf.disks()) if (!d.id.equals("disk")) at.add(d.dir);
+        List<Object> l = new ArrayList<Object>();
+        for (File d : at) {
+            File[] f = d == null ? null : d.listFiles();
+            if (f == null) continue;
+            Arrays.sort(f);
+            for (File x : f) {
+                String n = x.getName().toLowerCase(Locale.ROOT);
+                boolean pic = n.matches(".*\\.(jpe?g|png|webp)");
+                if (x.isFile() && x.length() > 0 && !n.startsWith(".") && (pic || video && MediaBox.okName(x.getName())))
+                    l.add(Json.map("name", x.getName(), "path", x.getPath(), "size", x.length(), "pic", pic, "big", x.length() > MediaBox.MAX_BYTES));
+            }
+        }
+        return l;
     }
 
     /** 手机送来的车衣图片，手机上已经缩好了。认得出是图片才换上 */

@@ -7,7 +7,6 @@ import android.graphics.RectF;
 import android.net.Uri;
 
 import com.cockpitlab.core.Cockpit;
-import com.cockpitlab.core.Platform;
 import com.cockpitlab.core.json.Json;
 import com.cockpitlab.core.log.BlackBox;
 import com.cockpitlab.core.net.Garage;
@@ -16,14 +15,12 @@ import com.cockpitlab.core.net.PageApi;
 import com.cockpitlab.core.theme.MediaBox;
 import com.cockpitlab.droid.Pics;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /** 鸣野那边的座舱界面要办的事，都从这里进来。一句 JSON 进，一句 JSON 出，在 Binder 线程上。 */
@@ -33,6 +30,7 @@ final class Front {
     private final App app;
     private final Cockpit c;
     private final PageApi api;
+    private final Garage garage;
     /** 正在导入的那个文件到百分之几，没在导入是 -1 */
     private volatile int done = -1;
 
@@ -40,8 +38,8 @@ final class Front {
         this.app = app;
         this.c = c;
         api = new PageApi(c);
-        final Garage g = new Garage(c);
-        api.extra((act, m) -> { Object o = own(act, m); return o != null ? o : g.act(act, m); });
+        garage = new Garage(c, this::small);
+        api.extra((act, m) -> { Object o = own(act, m); return o != null ? o : garage.act(act, m); });
     }
 
     String call(String json) { return api.call(json); }
@@ -51,12 +49,10 @@ final class Front {
     private Object own(String act, Map<String, Object> m) throws Exception {
         switch (act) {
             case "facts": return Json.map("importing", done);
-            // 能挑来当背景、车衣、轮播的图片和视频
-            case "pickable": return Json.map("files", pickable(Json.bool(m, "video", false)));
-            case "takePhoto": take(pick(m, false), Json.bool(m, "wrap", false)); return Json.map("ok", true);
+            case "takePhoto": take(garage.pick(m, false), Json.bool(m, "wrap", false)); return Json.map("ok", true);
             case "takeMedia":
                 done = 0;
-                try { media(pick(m, true)); } finally { done = -1; }
+                try { media(garage.pick(m, true)); } finally { done = -1; }
                 return Json.map("ok", true, "media", c.media.list());
             case "tools": c.pf.tools(true); return Json.map("ok", true);
             // 系统权限可能刚在鸣野那边给过
@@ -73,30 +69,14 @@ final class Front {
         }
     }
 
-    private File pick(Map<String, Object> m, boolean video) throws HttpServer.Halt {
-        String f = Json.str(m, "path", "");
-        for (Object o : pickable(video)) if (f.equals(Json.str(Json.obj(o), "path", ""))) return new File(f);
-        throw new HttpServer.Halt(404, "没有这个文件");
-    }
-
-    /** Download、收件箱，和插着的 U 盘最外面一层 */
-    private List<Object> pickable(boolean video) {
-        List<File> at = new ArrayList<File>();
-        at.add(c.pf.shared());
-        at.add(c.pf.inbox());
-        for (Platform.Disk d : c.pf.disks()) if (!d.id.equals("disk")) at.add(d.dir);
-        List<Object> l = new ArrayList<Object>();
-        for (File d : at) {
-            File[] f = d == null ? null : d.listFiles();
-            if (f == null) continue;
-            for (File x : f) {
-                String n = x.getName().toLowerCase(Locale.ROOT);
-                boolean pic = n.matches(".*\\.(jpe?g|png|webp)");
-                if (x.isFile() && x.length() > 0 && !n.startsWith(".") && (pic || video && MediaBox.okName(x.getName())))
-                    l.add(Json.map("name", x.getName(), "path", x.getPath(), "size", x.length(), "pic", pic, "big", x.length() > MediaBox.MAX_BYTES));
-            }
-        }
-        return l;
+    /** 挑图片时看的小图 */
+    private byte[] small(File f, int w, int h) throws IOException {
+        Bitmap b = Pics.open(app.getContentResolver(), Uri.fromFile(f), w, h);
+        try {
+            ByteArrayOutputStream o = new ByteArrayOutputStream(w * h / 8);
+            b.compress(Bitmap.CompressFormat.JPEG, 78, o);
+            return o.toByteArray();
+        } finally { b.recycle(); }
     }
 
     /** 换自选背景或者车衣。背景缩到仪表那么大、铺满裁掉多余的；车衣整张留着，透明的地方也留着 */

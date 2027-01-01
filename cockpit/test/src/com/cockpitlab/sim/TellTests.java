@@ -201,44 +201,5 @@ final class TellTests {
             eq("output", Json.obj(r.get("web")).get("meter"));
             yes(!m.get("report.json").contains("我家门口"), m.get("report.json"));
         }));
-        SUITES.put("使用声明", g -> {
-            g.test("第一次打开和更新以后问一次，看过就不再问", () -> {
-                Sim s = UiTests.sim();
-                PageApi p = new PageApi(s.app());
-                eq(true, page(p, "act", "state").get("notice"));
-                eq(true, page(p, "act", "noticed").get("ok"));
-                eq(false, page(p, "act", "state").get("notice"));
-                s.reboot("测试");
-                p = new PageApi(s.start());
-                eq(false, page(p, "act", "state").get("notice"));
-                s.app().prefs.set("noticed", "0.0.1");
-                eq(true, page(p, "act", "state").get("notice"));
-                s.crash("测试完");
-            });
-            g.test("使用帮助里带引号的按钮和页名，界面上真的有", () -> {
-                StringBuilder all = new StringBuilder();
-                for (String d : new String[]{"web/js", "core/src", "car/src", "car/res/values", "phone/src"})
-                    try (java.util.stream.Stream<java.nio.file.Path> w = java.nio.file.Files.walk(java.nio.file.Path.of(d))) {
-                        for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) w.filter(java.nio.file.Files::isRegularFile)::iterator) all.append(java.nio.file.Files.readString(p));
-                    }
-                java.util.regex.Matcher q = java.util.regex.Pattern.compile("“([^”]+)”").matcher(java.nio.file.Files.readString(java.nio.file.Path.of("web/about/about.json")));
-                int n = 0;
-                for (; q.find(); n++) for (String s : q.group(1).split(" → ")) yes(all.indexOf(s) >= 0, "帮助里说的“" + s + "”，界面上没有");
-                yes(n > 40, "只认出 " + n + " 个");
-            });
-            g.test("使用引导只自己出来一次，更新以后也不再出来", () -> {
-                Sim s = UiTests.sim();
-                PageApi p = new PageApi(s.app());
-                eq(false, page(p, "act", "state").get("guided"));
-                eq(true, page(p, "act", "guided").get("ok"));
-                eq(true, page(p, "act", "state").get("guided"));
-                s.reboot("测试");
-                p = new PageApi(s.start());
-                s.app().prefs.set("noticed", "0.0.1");
-                eq(true, page(p, "act", "state").get("notice"));
-                eq(true, page(p, "act", "state").get("guided"));
-                s.crash("测试完");
-            });
-        });
     }
 }

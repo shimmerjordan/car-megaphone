@@ -185,7 +185,7 @@ public final class Cockpit {
         http = new HttpServer(new DebugApi(this));
         cams = new Cams(this, pf.eyes());
         ui = new CenterUi(this);
-        box.step("启动", "座舱工坊 " + pf.version() + (guard.safeMode() ? "，安全模式" : ""));
+        box.step("启动", "座舱 " + pf.version() + (guard.safeMode() ? "，安全模式" : ""));
         for (String f : guard.notes()) box.info("保护", f);
         for (String f : guard.findings()) box.warn("保护", f);
         if (prefs.error() != null) box.warn("设置", prefs.error());
@@ -998,6 +998,14 @@ public final class Cockpit {
         guard.unlock(out);
         box.step("保护", label(out) + "：已手动解除锁定");
         if (out.equals(Guard.LINK)) linkSource();
+    }
+
+    /** 解除安全模式。数据照原来的开关连上，投屏等人来点 */
+    public void leaveSafe() {
+        if (!guard.safeMode()) return;
+        guard.leaveSafeMode();
+        box.step("保护", "手动解除安全模式");
+        if (prefs.bool("qnxlink", pf.eager())) qnxLink(true);
     }
 
     public boolean autoEnabled() { return prefs.bool("auto", true); }

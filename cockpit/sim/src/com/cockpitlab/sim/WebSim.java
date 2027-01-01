@@ -13,6 +13,12 @@ import com.cockpitlab.core.sig.BusFeed;
 import com.cockpitlab.core.sig.Song;
 import com.cockpitlab.core.theme.MediaBox;
 
+import javax.imageio.ImageIO;
+
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -20,6 +26,7 @@ import java.io.RandomAccessFile;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -89,8 +96,36 @@ public final class WebSim implements HttpServer.Handler {
     private PageApi api() throws Halt {
         Cockpit c = sim.app();
         if (c == null) throw new Halt(503, "应用没有在运行");
-        if (c != known) { api = new PageApi(c); Garage g = new Garage(c); api.extra((a, m) -> extra(c, g, a, m)); known = c; }
+        if (c != known) { api = new PageApi(c); Garage g = new Garage(c, WebSim::small); api.extra((a, m) -> extra(c, g, a, m)); known = c; }
         return api;
+    }
+
+    /** 挑图片时看的小图。这边的 Java 不认识 webp，原样给 */
+    private static byte[] small(File f, int w, int h) throws IOException {
+        BufferedImage b = ImageIO.read(f);
+        if (b == null) return Files.readAllBytes(f.toPath());
+        double k = Math.min(1, Math.min(w / (double) b.getWidth(), h / (double) b.getHeight()));
+        BufferedImage s = new BufferedImage(Math.max(1, (int) (b.getWidth() * k)), Math.max(1, (int) (b.getHeight() * k)), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = s.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.drawImage(b, 0, 0, s.getWidth(), s.getHeight(), null);
+        g.dispose();
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        ImageIO.write(s, "jpg", o);
+        return o.toByteArray();
+    }
+
+    /** 收下一张图片当背景或者车衣，收下一个文件轮着放。车上还会缩小、转正，这里原样存 */
+    private static Object take(Cockpit c, File from, String act, boolean wrap) throws Exception {
+        boolean media = act.equals("takeMedia");
+        String ext = MediaBox.extOf(from.getName(), null), no = media ? c.media.full("a." + ext, from.length()) : null;
+        if (no != null) throw new Halt(400, no);
+        File to = media ? new File(c.media.dir(), c.media.uniqueName(from.getName(), ext)) : new File(Garage.dir(c), wrap ? "wrap" : "photo");
+        to.getParentFile().mkdirs();
+        Files.copy(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        if (media) c.onUi(() -> { c.touchMedia(); return null; });
+        else c.web(Json.map(wrap ? "wrap" : "photo", Long.toString(System.currentTimeMillis())));
+        return Json.map("ok", true, "media", c.media.list());
     }
 
     /** 车机上由安卓做的事，这里意思一下 */
@@ -100,6 +135,7 @@ public final class WebSim implements HttpServer.Handler {
             case "mapAsk" -> { c.mapReady(true); yield Json.map("ok", true); }
             case "mapStop" -> { c.mapReady(false); yield Json.map("ok", true); }
             case "tools" -> throw new Halt(409, "采集和调试只在车机上有");
+            case "takePhoto", "takeMedia" -> take(c, g.pick(m, act.equals("takeMedia")), act, Json.bool(m, "wrap", false));
             default -> g.act(act, m);
         };
     }
@@ -126,6 +162,8 @@ public final class WebSim implements HttpServer.Handler {
             default -> {
                 if (!q.method.equals("GET")) return;
                 if (q.path.startsWith("/web/")) asset(r, q.path.substring(5));
+                // 中控那几页用的是鸣野的样式和字体。只有在这个仓库里开着才有
+                else if (q.path.startsWith("/assets/ui/")) file(r, safe(new File(web, "../../car/assets/ui"), q.path.substring(11)));
                 else if (q.path.startsWith("/cars/")) file(r, safe(Garage.dir(app()), q.path.substring(1)));
                 else if (q.path.startsWith("/media/")) mediaFile(q, r, q.path.substring(7));
                 else if (q.path.startsWith("/file/")) {

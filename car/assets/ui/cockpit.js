@@ -1,6 +1,6 @@
 'use strict';
 /*
- * 座舱：中控面板、仪表盘、抬头显示、行车影像。在「设置 → 仪表盘」打开以后才有，没打开时界面和以前一样。
+ * 座舱：中控面板、仪表盘、HUD、行车影像。在「设置 → 仪表盘」打开以后才有，没打开时界面和以前一样。
  *
  * 打开后左上角多出「喊话 | 座舱」两格。换到座舱，右边整块是座舱自己的网页（cockpit/web 里的），装在一个 iframe 里，
  * 离开就拿掉，一点内存不占。那些网页和车机说话都经过这里：
@@ -9,7 +9,7 @@
  */
 
 /** 各页：编号、名字、图标、网页 */
-var DECK = [['panel', '面板', 'panel', 'panel.html?'], ['cluster', '仪表', 'rev', 'center.html?page=cluster&'], ['hud', '抬头', 'hud', 'center.html?page=hud&'],
+var DECK = [['panel', '面板', 'panel', 'panel.html?'], ['cluster', '仪表', 'rev', 'center.html?page=cluster&'], ['hud', 'HUD', 'hud', 'center.html?page=hud&'],
   ['eyes', '影像', 'eye', 'center.html?page=eyes&'], ['set', '设置', 'setup', 'center.html?page=set&']];
 /* at 在看哪一页；talk 喊话那边上次在哪一页；full 整屏；mark 那一页上次知道的样子；side 一打开要去哪一边 */
 var DK = {at: 'panel', talk: 'talk', frame: null, full: false, mark: '', side: (/[?&]side=(\w+)/.exec(location.search) || [])[1] || '', begun: false};
@@ -226,7 +226,7 @@ function deckAskSheet() {
 function deckSet() {
   var d = S.deck, on = d.want;
   return (d.can === 'os' ? line('这台车机用不了', '需要安卓 9 或更高的系统')
-    : line('启用仪表盘功能', on ? d.can ? '还差一步：重新安装一次' : '左上角可以在「喊话」和「座舱」之间切换' : '中控面板、仪表盘、抬头显示、行车影像', sw('deckTurn', on)))
+    : line('启用仪表盘功能', on ? d.can ? '还差一步：重新安装一次' : '左上角可以在「喊话」和「座舱」之间切换' : '中控面板、仪表盘、HUD、行车影像', sw('deckTurn', on)))
     + (d.old && d.can !== 'os' ? line('请卸载旧的「座舱工坊」', '它的功能已经合并到鸣野。两个一起开会抢仪表屏，也更卡', btn('deckOld', '去卸载', 'hi')) : '')
     + (on && d.can === 'again' ? line('重新安装', '现在装着的安装包还没有这项功能，覆盖安装一次就好，设置都保留', btn('autoAgain:deck', '重新安装', 'hi')) : '')
     + (on && !d.can ? line('座舱', d.up ? '正在运行' : '没有运行，打开座舱或投屏时自动启动', btn('deckSide:deck', '打开', 'hi')) + line('系统权限', '用到哪项才要哪项', btn('page:perm', '查看')) : '')

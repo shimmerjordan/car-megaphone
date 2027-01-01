@@ -1,7 +1,13 @@
-<!doctype html><html lang=zh><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>座舱工坊</title><link rel=icon href="data:,"><script>if(/[?&]phone=1/.test(location.search))document.documentElement.className='phone';else if(screen.width<1900)document.querySelector("meta[name=viewport]").content="width=1900,user-scalable=no"</script><link rel=stylesheet href=fonts/fonts.css><link rel=stylesheet href=css/ui.css><link rel=stylesheet href=css/center.css><link rel=stylesheet href=css/editor.css><link rel=stylesheet href=css/tips.css>
-<div id=link></div>
-<div id=left><div id=see><header><h1></h1><p></p></header><div id=eyes></div><div id=act></div></div><div id=rig></div></div>
-<div id=right><div id=tabs></div><div id=body></div><div id=bar></div></div><div id=pic><img alt=""><p></p></div><div id=e></div>
-<script>try{if(!window.Bridge&&parent!==window&&parent.bridge)window.Bridge=parent.bridge('center')}catch(e){}
-window.onerror=function(m,s,l,c){var t=m+' '+String(s).split('/').pop()+':'+l+':'+c;document.getElementById('e').textContent+=t+'\n';if(window.Bridge&&Bridge.log)Bridge.log(t)};</script>
-<script src=js/soft.js></script><script src=js/sheet.js></script><script src=js/tips.js></script><script src=js/gl.js></script><script src=js/car3d.js></script><script src=js/wrap.js></script><script src=js/live.js></script><script src=js/values.js></script><script src=js/draw.js></script><script src=js/factory.js></script><script src=js/parts.js></script><script src=js/templates.js></script><script src=js/view.js></script><script src=js/rig.js></script><script src=js/files.js></script><script src=js/spec.js></script><script src=js/cams.js></script><script src=js/editor.js></script><script src=js/center.js></script></html>
+<!doctype html><html lang=zh><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><title>座舱</title><link rel=icon href="data:,">
+<link rel=stylesheet href=/assets/ui/ui.css><link rel=stylesheet href=css/center.css><link rel=stylesheet href=css/editor.css>
+<body class=dark><main id=page><div class=empty><i class=spin></i></div></main>
+<script>
+/* 仪表、HUD、影像、设置四页都是这一个文件，?page= 说要哪一页，只拿那一页要的脚本 */
+try{if(parent!==window&&parent.bridge)window.Bridge=parent.bridge('center')}catch(e){}
+window.onerror=function(m,s,l,c){if(window.Bridge&&Bridge.log)Bridge.log(m+' '+String(s).split('/').pop()+':'+l+':'+c)};
+(function(q){
+var need={eyes:['base','eyes'],set:['soft','base','live','values','picks','files','spec','setup']}[(/[?&]page=(\w+)/.exec(q)||[])[1]]||['soft','base','live','draw','factory','parts','templates','view','picks','editor','look'];
+if(/[?&]dark=0/.test(q))document.body.className='light';
+need.forEach(function(n){var s=document.createElement('script');s.async=false;s.src='js/'+n+'.js';document.body.appendChild(s)});
+})(location.search);
+</script></html>

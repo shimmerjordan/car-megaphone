@@ -47,8 +47,8 @@ const Values = (function () {
   /* 不是车上直接读的，说明白是哪来的 */
   const HOW = [[/^use/, '用电池的电压、电流和车自己记的用电算出来的'], [/^(pitch|roll)$/, '车机自己的重力感应器量的'], [/^(heading|altitude|sats)$/, '车机的卫星定位'], [/^(nav|limit|cam|light|lanes)/, '高德地图发来的'], [/^(title|m[A-Z]|lyric)/, '播放器给的']];
 
-  const rest = () => Object.keys(Live.raw).concat(Object.keys(src)).filter((k, i, l) => !known[k] && !SKIP[k] && l.indexOf(k) === i).sort(), name = q => typeof q[1] === 'function' ? q[1]() : q[1], one = q => '<div class=val data-do=val data-k="' + Sheet.esc(q[0]) + '" data-v="' + Sheet.esc(q[0]) + '"><label>' + Sheet.esc(name(q)) + '</label><b></b><small></small></div>';
-  const box = (t, l) => l.length ? '<div class=box><h3>' + t + '</h3><div class=vals>' + l.map(one).join('') + '</div></div>' : '', find = {}; for (const s of SETS) for (const q of s[1]) find[q[0]] = q;
+  const rest = () => Object.keys(Live.raw).concat(Object.keys(src)).filter((k, i, l) => !known[k] && !SKIP[k] && l.indexOf(k) === i).sort(), name = q => typeof q[1] === 'function' ? q[1]() : q[1], one = q => '<button class=val data-do=val data-v="' + Sheet.esc(q[0]) + '"><div class="d cut">' + Sheet.esc(name(q)) + '</div><div class="t cut"></div><div class="d cut"></div></button>';
+  const box = (t, l) => l.length ? '<div class=sub>' + t + '</div><div class=now>' + l.map(one).join('') + '</div>' : '', find = {}; for (const s of SETS) for (const q of s[1]) find[q[0]] = q;
   const keys = () => Object.keys(find).concat(rest()), has = () => Object.keys(src).length > 0;
   const me = {
     see: '', from, clash,
@@ -62,11 +62,11 @@ const Values = (function () {
     html() {
       const n = {try: 0, off: 0, none: 0}, see = has() ? me.see : ''; if (has()) for (const k of keys()) { const t = state(k); if (t) n[t]++; } const pick = q => !see || state(q[0]) === see, l = rest().map(entry).filter(pick);
       const h = SETS.map(s => box(s[0], s[1].filter(pick))).join('') + box('别的', l);
-      return (has() ? '<div class="seg top">' + [['', '全部'], ['try', '待核对 ' + n.try], ['off', '对不上 ' + n.off], ['none', '没收到 ' + n.none]].map(q => '<button data-do=valSee data-v="' + q[0] + '"' + (see === q[0] ? ' class=on' : '') + '>' + q[1] + '</button>').join('') + '</div>' : '') + (h || '<p class=empty>没有</p>');
+      return (has() ? '<div class=seg>' + [['', '全部'], ['try', '待核对 ' + n.try], ['off', '对不上 ' + n.off], ['none', '没收到 ' + n.none]].map(q => '<button data-do=valSee data-v="' + q[0] + '"' + (see === q[0] ? ' class=cur' : '') + '>' + q[1] + '</button>').join('') + '</div>' : '') + (h || '<p class=para>没有</p>');
     },
     tick(host) {
       for (const e of host.querySelectorAll('.val')) {
-        const k = e.dataset.k, p = k.split('.'), q = entry(k), r = Live.raw[p[0]], got = Live.get(p[0]), v = p[1] && got ? got[p[1]] : got, s = has() ? state(k) : '', b = e.children; let t = say(q, v), a = '';
+        const k = e.dataset.v, p = k.split('.'), q = entry(k), r = Live.raw[p[0]], got = Live.get(p[0]), v = p[1] && got ? got[p[1]] : got, s = has() ? state(k) : '', b = e.children; let t = say(q, v), a = '';
         if (v != null) { const w = s === 'off' ? '对不上' : why(k) ? '' : where(k), g = why(k) || ago(r); a = g === '刚刚' && w.indexOf('+') > 0 ? w : (w ? w + ' ' : '') + g; }
         else if (s === 'try') { const w = all(k)[0]; t = PARTS[k] ? '--' : me.tell(src[k], w); a = '待核对 ' + me.when(w); }
         else a = why(k) || (got != null ? '现在没有' : r && r[1] ? '断了，' + ago(r) : '没有收到');

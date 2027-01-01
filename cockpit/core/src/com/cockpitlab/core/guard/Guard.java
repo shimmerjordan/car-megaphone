@@ -144,7 +144,7 @@ public final class Guard {
             badRun++;
         }
         safeMode = badRun >= LOOP_COUNT || prefs.bool("safeMode", false);
-        if (safeMode) findings.add(badRun >= LOOP_COUNT ? "应用最近连续 " + badRun + " 次没撑过一分钟，已进入安全模式" : "还在安全模式，要到“记录”页解除");
+        if (safeMode) findings.add(badRun >= LOOP_COUNT ? "应用最近连续 " + badRun + " 次没撑过一分钟，已进入安全模式" : "还在安全模式，要手动解除");
         keep.add(Json.map("t", now, "ok", false, "app", app));
         prefs.set("starts", keep, "safeMode", safeMode);
     }
@@ -193,7 +193,7 @@ public final class Guard {
     /** 准备连接车辆接口。通过后标记已落盘 */
     public synchronized void beginLink() throws Refused {
         Out o = outs.get(LINK);
-        if (safeMode) throw new Refused("safe", "安全模式下不连车辆接口，先在“记录”页解除");
+        if (safeMode) throw new Refused("safe", "安全模式下不连车辆接口，先解除安全模式");
         if (o.state.equals(LOCKED)) throw new Refused("locked", o.lockReason);
         if (o.state.equals(ON)) return;
         mark(o, -1, LINK);
@@ -223,7 +223,7 @@ public final class Guard {
     public synchronized String begin(String name, int display, String sign, Boolean parked, boolean saidParked) throws Refused {
         Out o = outs.get(name);
         if (o == null || name.equals(LINK)) throw new Refused("bad", "没有这个输出：" + name);
-        if (safeMode) throw new Refused("safe", "安全模式下不能投屏，先在“记录”页解除");
+        if (safeMode) throw new Refused("safe", "安全模式下不能投屏，先解除安全模式");
         if (o.state.equals(LOCKED)) throw new Refused("locked", "这块屏已锁住：" + o.lockReason);
         if (!o.state.equals(OFF)) throw new Refused("busy", "已经在投了，先停止再换");
         for (Out x : outs.values()) {

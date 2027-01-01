@@ -9,16 +9,21 @@ const MIME = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'a
 /** 座舱的网页，和要转给仿真器的 */
 const WEB = path.join(__dirname, '../../cockpit/web'), SIM = process.env.SIM || '';
 function deck(f, q, r) {
-  if (f.startsWith('/web/')) {
-    const p = path.join(WEB, f.slice(5));
-    if (!p.startsWith(WEB) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { r.writeHead(404); r.end(); return true; }
+  /* 座舱的页面里用鸣野的样式和字体，写的是安装包里的路径 */
+  const at = f.startsWith('/web/') ? [WEB, f.slice(5)] : f.startsWith('/assets/ui/') ? [UI, f.slice(11)] : null;
+  if (at) {
+    const p = path.join(at[0], at[1]);
+    if (!p.startsWith(at[0]) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { r.writeHead(404); r.end(); return true; }
     r.writeHead(200, {'Content-Type': MIME[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-store'});
     fs.createReadStream(p).pipe(r);
     return true;
   }
-  if (!/^\/(call|live|photo|wrap|cover|media\/.*|cars\/.*)$/.test(f)) return false;
+  if (!/^\/(call|live|photo|wrap|cover|media\/.*|cars\/.*|cam\/.*)$/.test(f)) return false;
   if (!SIM) { r.writeHead(404); r.end(); return true; }
-  const to = http.request(SIM + q.url, {method: q.method, headers: q.headers}, a => { r.writeHead(a.statusCode, a.headers); a.pipe(r); });
+  const h = Object.assign({}, q.headers, {host: new URL(SIM).host});      // 仿真器只认从它自己那儿来的
+  delete h.origin;
+  delete h.referer;
+  const to = http.request(SIM + q.url, {method: q.method, headers: h}, a => { r.writeHead(a.statusCode, a.headers); a.pipe(r); });
   to.on('error', () => { r.writeHead(502); r.end(); });
   r.on('close', () => to.destroy());
   q.pipe(to);

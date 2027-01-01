@@ -34,7 +34,7 @@ final class Perms {
         JSONArray a = new JSONArray();
         a.put(one("mic", "麦克风", "喊话、录音", has(c, Manifest.permission.RECORD_AUDIO), true));
         a.put(one("store", "存储", "自己的音效、图片和歌" + (deck ? "，车模和背景" : ""), has(c, Manifest.permission.READ_EXTERNAL_STORAGE), true));
-        if (deck || ball) a.put(one("overlay", "悬浮窗", deck ? "悬浮球，把画面投到仪表和抬头" : "悬浮球", FloatBallService.canDraw(c), true));
+        if (deck || ball) a.put(one("overlay", "悬浮窗", deck ? "悬浮球，把画面投到仪表和 HUD" : "悬浮球", FloatBallService.canDraw(c), true));
         if (deck || AutoPlay.get(c).places()) a.put(one("place", "定位", deck ? "方向、海拔。位置只在车机里用" : "到达地点时自动播放", has(c, Manifest.permission.ACCESS_FINE_LOCATION), !deck));
         if (Scenes.get(c).wantsEnergy() || has(c, VehicleMonitor.ENERGY)) a.put(one("energy", "车辆电量", "「电量低」场景", has(c, VehicleMonitor.ENERGY), true));
         String p = VehicleMonitor.pedalAccess(c);

@@ -18,7 +18,7 @@
 |---|---|
 | `cockpit/core/` | 不碰安卓的部分：读车、车型配置、摄像头、主题、日志。在电脑上就能测 |
 | `cockpit/droid/`、`cockpit/car/` | 安卓部分。`Front` 是界面能办的事，`CockpitService` 是座舱进程的入口 |
-| `cockpit/web/` | 网页：`panel.html` 中控面板，`center.html` 仪表、抬头、影像、设置四页，`out.html` 仪表和 HUD 上的画面 |
+| `cockpit/web/` | 网页：`panel.html` 中控面板，`center.html` 仪表、HUD、影像、设置四页，`out.html` 仪表和 HUD 上的画面 |
 | `cockpit/cars/` | 车型配置 |
 | `cockpit/sim/` | 电脑上的仿真器，假的 QNX、总线、录像程序 |
 | `car/assets/ui/cockpit.js` | 界面这头：换页、免责声明、把摄像头和数据交给网页 |
