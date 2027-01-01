@@ -14,6 +14,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.View;
@@ -21,6 +22,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -84,6 +86,8 @@ public class MainActivity extends Activity {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (ActivityNotFoundException ignore) { }
                 return true;
             }
+            /* 不接这一句，网页的进程一没，系统会把整个软件一起结束：正喊着的、正传着的都断 */
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { lost(d.didCrash()); return true; }
             @Override public void onPageFinished(WebView v, String url) {
                 ready = true;
                 for (String j : later) v.evaluateJavascript(j, null);
@@ -109,9 +113,28 @@ public class MainActivity extends Activity {
         shared(getIntent());
     }
 
+    /** 网页的进程一分钟里没了几次 */
+    private static int falls;
+    private static long fellAt;
+    /** shown：看得见；gone：网页的进程没了，还没换新的。没人看着就等下次打开再换，省内存 */
+    private boolean shown, gone;
+
+    /** 网页的进程崩了，或者内存不够被系统收走了：换一个新的。连着不行就关掉，不一直闪 */
+    private void lost(boolean crash) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - fellAt > 60000) { falls = 0; fellAt = now; }
+        falls++;
+        Log.w("页面", "进程" + (crash ? "崩了" : "被系统收走了") + "，第 " + falls + " 次");
+        ready = false;
+        gone = true;
+        if (falls > 3) finish(); else if (shown) recreate();
+    }
+
     /** 每次打开都查一次有没有新版。自己带用户去了别的页（选文件、系统设置），回来不算重新打开 */
     @Override protected void onStart() {
         super.onStart();
+        shown = true;
+        if (gone) { recreate(); return; }
         hub.attach(this, !sent);
         sent = false;
         hub.changed();
@@ -120,6 +143,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); hub.back.seen(eye == null); }
     @Override public void startActivityForResult(Intent i, int code, Bundle o) { sent = true; super.startActivityForResult(i, code, o); }
     @Override protected void onStop() {
+        shown = false;
         if (eye != null) eye.rest(true);        // 锁屏、切到后台，车机那边也停
         hub.back.seen(false);
         hub.detach(this);

@@ -12,9 +12,11 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -102,6 +104,8 @@ public class BoardActivity extends Activity {
                 return host.serve(r.getUrl().toString(), r.getRequestHeaders());
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
+            /* 不接这一句，网页的进程一没，系统会把整个软件一起结束：正喊着的、车外响着的都断，悬浮球也没了 */
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { if (v == web) lost(d.didCrash()); return true; }
         });
         FrameLayout all = new FrameLayout(this);
         host.back.dark(host.dark());
@@ -119,6 +123,29 @@ public class BoardActivity extends Activity {
         web.loadUrl(Own.BASE + "ui/index.html?v=" + AppVersion.CODE + "." + android.os.Process.myPid()
                 + "&dark=" + (host.dark() ? 1 : 0) + "&bg=" + (host.back.on() ? 1 : 0) + (side == null ? "" : "&side=" + Uri.encode(side)));
         AdbGuard.ensureAdbOn(this);
+    }
+
+    /** 网页的进程三分钟里没了几次 */
+    private static int falls;
+    private static long fellAt;
+    /** 看得见，盖着系统的弹窗也算 */
+    private boolean shown;
+
+    /** 网页的进程崩了，或者内存不够被系统收走了：换一个新的。连着几次就先回到喊话，座舱的页面重得多；再不行就关掉界面，不一直闪 */
+    private void lost(boolean crash) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - fellAt > 180000) { falls = 0; fellAt = now; }
+        falls++;
+        Log.w(TAG, "页面的进程" + (crash ? "崩了" : "被系统收走了") + "，第 " + falls + " 次");
+        WebView w = web;
+        web = null;
+        w.removeCallbacks(eye);
+        ((ViewGroup) w.getParent()).removeView(w);
+        w.destroy();
+        if (falls >= 3) { getIntent().removeExtra("side"); host.talkFirst(); }
+        if (falls > 5) { host.notice("页面连着打不开，先关掉了。等一会儿再打开"); finish(); }
+        /* 没人看着就先不换，内存紧的时候省一份；onStart 再换 */
+        else if (shown) recreate();
     }
 
     /** 窗口底色和状态栏跟着深浅色走 */
@@ -301,6 +328,8 @@ public class BoardActivity extends Activity {
     /** 每次打开都查一次有没有新版。自己带用户去了系统的某一页，回来不算重新打开 */
     @Override protected void onStart() {
         super.onStart();
+        shown = true;
+        if (web == null) { recreate(); return; }
         if (!sent) host.update().open();
         sent = false;
         host.back.seen(!cover);
@@ -309,6 +338,7 @@ public class BoardActivity extends Activity {
 
     /** 看不见了就不放背景视频，省电 */
     @Override protected void onStop() {
+        shown = false;
         Stage.get().seen(false);
         host.back.seen(false);
         super.onStop();
@@ -323,7 +353,7 @@ public class BoardActivity extends Activity {
         super.onResume();
         foreground = true;
         beat = SystemClock.elapsedRealtime();
-        web.postDelayed(eye, 3000);
+        if (web != null) web.postDelayed(eye, 3000);
         checkStore();
         /* 回到前台（如退出 360 环视或休眠唤醒）时若动态背景曾因解码器忙停掉，自动重置重试并拉起 */
         host.back.seen(!cover);
@@ -338,7 +368,7 @@ public class BoardActivity extends Activity {
 
     @Override protected void onPause() {
         foreground = false;
-        web.removeCallbacks(eye);
+        if (web != null) web.removeCallbacks(eye);
         host.away();
         host.deck.front(false);
         FloatBallService.follow();
@@ -382,7 +412,7 @@ public class BoardActivity extends Activity {
 
     /** 返回键先关页面里开着的弹层；没有就退到后台，音乐和喊话不断 */
     @Override public void onBackPressed() {
-        web.evaluateJavascript("window.goBack ? goBack() : false", new ValueCallback<String>() {
+        if (web != null) web.evaluateJavascript("window.goBack ? goBack() : false", new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) { if (!"true".equals(v)) moveTaskToBack(true); }
         });
     }
@@ -395,7 +425,7 @@ public class BoardActivity extends Activity {
         if (stuck != null) stuck.dismiss();
         WebView w = web;
         web = null;
-        w.destroy();
+        if (w != null) w.destroy();
         super.onDestroy();
     }
 }

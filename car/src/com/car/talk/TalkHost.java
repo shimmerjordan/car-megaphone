@@ -1735,6 +1735,9 @@ public class TalkHost {
 
     // ---------------------------------------------------------------- 仪表盘
 
+    /** 下次打开界面，先到喊话那一边 */
+    void talkFirst() { sp.edit().putBoolean("cockpit_side", false).apply(); }
+
     private JSONObject deckJson() throws Exception {
         /* phone：手机能用它的哪一版。手机看到它，才知道可以问座舱的事、看摄像头 */
         return deck.json().put("phone", 1).put("read", sp.getInt("cockpit_read", 0) >= COCKPIT_TERMS).put("side", sp.getBoolean("cockpit_side", false)).put("ver", AppVersion.CODE);
