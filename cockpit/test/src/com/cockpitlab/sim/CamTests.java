@@ -10,7 +10,6 @@ import com.cockpitlab.core.net.PageApi;
 import com.cockpitlab.core.sig.Needs;
 import com.cockpitlab.core.sig.Sig;
 
-import java.io.ByteArrayInputStream;
 import java.util.Map;
 
 import static com.cockpitlab.sim.T.*;
@@ -337,22 +336,6 @@ final class CamTests {
                 eq('P', line.take().kind);
             });
 
-            g.test("画面的格式：写进去读出来一样，读乱了会报错，断了返回空", () -> {
-                var o = new java.io.ByteArrayOutputStream();
-                CamWire.write(new java.io.DataOutputStream(o), new CamWire.Frame('K', 123456789012L, NetTests.rnd(5000)));
-                CamWire.write(new java.io.DataOutputStream(o), CamWire.text('N', "你好"));
-                byte[] all = o.toByteArray();
-                var in = new java.io.DataInputStream(new ByteArrayInputStream(all));
-                CamWire.Frame f = CamWire.read(in);
-                eq('K', f.kind);
-                eq(123456789012L, f.us);
-                eq(true, java.util.Arrays.equals(NetTests.rnd(5000), f.data));
-                eq("你好", CamWire.read(in).text());
-                eq(null, CamWire.read(in));
-                eq(null, CamWire.read(new java.io.DataInputStream(new ByteArrayInputStream(all, 0, 400))));
-                fails(java.io.IOException.class, () -> CamWire.read(new java.io.DataInputStream(new ByteArrayInputStream(all, 7, 400))));
-            });
-
             g.test("设置只收认识的；开机要不要起来看小窗开没开", () -> {
                 Sim s = UiTests.sim();
                 PageApi p = ready(s);
@@ -389,11 +372,11 @@ final class CamTests {
 
         CamsLine() throws Exception {
             Class<?> k = Class.forName("com.cockpitlab.core.cam.Cams$Line");
-            var make = k.getDeclaredConstructor();
+            var make = k.getDeclaredConstructor(Object.class);
             make.setAccessible(true);
-            line = make.newInstance();
+            line = make.newInstance(new Object());
             put = k.getDeclaredMethod("frame", char.class, byte[].class, long.class);
-            take = k.getDeclaredMethod("take", long.class);
+            take = k.getDeclaredMethod("poll");
             put.setAccessible(true);
             take.setAccessible(true);
             var from = k.getDeclaredField("from");
@@ -405,7 +388,7 @@ final class CamTests {
         }
 
         void put(char kind, byte[] b) throws Exception { put.invoke(line, kind, b, 0L); }
-        CamWire.Frame take() throws Exception { return (CamWire.Frame) take.invoke(line, 1L); }
+        CamWire.Frame take() throws Exception { return (CamWire.Frame) take.invoke(line); }
         int asked() { return asked; }
     }
 }

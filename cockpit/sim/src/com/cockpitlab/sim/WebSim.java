@@ -42,7 +42,7 @@ public final class WebSim implements HttpServer.Handler {
     final VirtualCar car;
     private final FakeQnx qnx;
     private final File web, caps;
-    private final HttpServer http = new HttpServer(this, true, 64);
+    private final HttpServer http = new HttpServer(this, 64);
     private volatile Cockpit known;
     private volatile PageApi api;
     private volatile Replay replay;

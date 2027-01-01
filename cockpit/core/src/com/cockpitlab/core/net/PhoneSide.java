@@ -57,13 +57,13 @@ public final class PhoneSide {
         }
         if (act.equals("job")) return Json.map("job", c.desk.state());
         if (act.equals("project")) return project(Json.str(m, "out", ""));
-        if (act.equals("stop")) return page.run(act, Json.map("act", act, "out", out(Json.str(m, "out", ""))), WHO, false);
+        if (act.equals("stop")) return page.run(act, Json.map("act", act, "out", out(Json.str(m, "out", ""))), WHO);
         if (act.equals("web")) return look(Json.obj(m.get("set")));
         if (act.equals("steerHeat") || act.equals("steerHeatDump")) {
             // 去系统设置里给权限要人坐在车上，手机只说一声，不替他把设置页打开
             if (!c.pf.steerHeatReady()) throw new Halt(409, "要先在车机上打开“无障碍”", Json.map("why", "a11y"));
             c.rouse();
-            return page.run(act, Json.map("act", act, "on", Json.bool(m, "on", true)), WHO, false);
+            return page.run(act, Json.map("act", act, "on", Json.bool(m, "on", true)), WHO);
         }
         if (act.equals("files")) {
             own(Json.str(m, "root", ""));
@@ -92,7 +92,7 @@ public final class PhoneSide {
                 return x;
             }
         });
-        return page.run("project", Json.map("act", "project", "out", id, "display", s.id), WHO, false);
+        return page.run("project", Json.map("act", "project", "out", id, "display", s.id), WHO);
     }
 
     /** 换主题、换模板。只收车机上有的；自己拼的那份要真的有 */

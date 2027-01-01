@@ -4,7 +4,6 @@ import com.cockpitlab.core.Cockpit;
 import com.cockpitlab.core.demo.Demo;
 import com.cockpitlab.core.gfx.Gfx;
 import com.cockpitlab.core.gfx.Painter;
-import com.cockpitlab.core.net.Discovery;
 import com.cockpitlab.core.sig.Sig;
 
 import javax.swing.JFrame;
@@ -266,25 +265,11 @@ final class SimWindow extends JPanel {
         y += 46;
         y += 64;
 
-        g.text("手机调试", x, y + 18, 19, Gfx.BOLD, 0, INK);
-        y += 30;
         Cockpit a = sim.app();
-        List<String> ip = ips();
-        String t = a == null ? "应用没有在跑" : !a.debugOn() ? "在中控“调试”页打开后，手机助手能直接连上这台电脑，和连车机完全一样。"
-                : "手机上填 " + (ip.isEmpty() ? "127.0.0.1" : String.join(" 或 ", ip)) + "。连不上时检查 Windows 防火墙有没有放行 47401 端口。";
-        for (String l : Painter.wrap(g, t, 15, w)) { g.text(l, x, y + 12, 15, Gfx.REGULAR, 0, SUB); y += 21; }
         if (a != null && a.sig.isDemo()) {
             y += 8;
             g.text("正在用演示数据：" + sceneName(a.demo.scene()), x, y + 12, 15, Gfx.BOLD, 0, LIVE);
         }
-    }
-
-    private List<String> ipCache = new ArrayList<>();
-    private long ipAt;
-
-    private List<String> ips() {
-        if (System.nanoTime() - ipAt > 5_000_000_000L) { ipCache = Discovery.addresses(); ipAt = System.nanoTime(); }
-        return ipCache;
     }
 
     private static String sceneName(String id) {

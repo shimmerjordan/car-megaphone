@@ -74,8 +74,8 @@ final class TellTests {
                 s.crash("测试完");
             });
             g.test("日志包里没有位置、路名、里程、局域网地址和自己的文件名", () -> {
-                NetTests.Rig r = new NetTests.Rig().pair();
-                Cockpit c = r.c;
+                Sim s = UiTests.sim();
+                Cockpit c = s.app();
                 c.onUi(() -> {
                     long up = c.pf.up();
                     c.sig.put(Sig.ODO, 45678.0, "测试", 1, up);
@@ -83,9 +83,11 @@ final class TellTests {
                     c.sig.put(Sig.ALTITUDE, 987.6, "测试", 1, up);
                     return null;
                 });
-                r.cli.upload("inbox", "我家门口.jpg", NetTests.src(new byte[9]), true, null);
-                r.cli.delete("/api/file?root=inbox&path=" + com.cockpitlab.core.net.CarClient.enc("我家门口.jpg"));
-                r.cli.upload("media", "我家门口.png", NetTests.src(new byte[]{(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 0, 0, 0, 0, 0}), true, null);
+                c.feedText(Sig.NAV_ROAD, "某某小区东路", "导航", 10);
+                Files.write(new File(c.pf.shared(), "我家门口.jpg").toPath(), new byte[9]);
+                c.desk.act(Json.map("do", "delete", "root", "shared", "paths", java.util.List.of("我家门口.jpg")), "手机");
+                Files.write(new File(c.media.dir(), "我家门口.png").toPath(), new byte[]{(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 0, 0, 0, 0, 0});
+                c.onUi(() -> { c.touchMedia(); return null; });
                 c.box.info("测试", "192.168.31.7：连上了，仪表在 193.18.1.200");
                 // 0.4.0 及以前留下的日志，文件名没有包起来
                 c.box.info("文件", "小米 14 传来 我家门口.jpg，9 B");
@@ -96,9 +98,9 @@ final class TellTests {
                 yes(z.values().stream().anyMatch(v -> v.contains("局域网地址：连上了，仪表在 193.18.1.200")) && z.values().stream().anyMatch(v -> v.contains("传来『…』")), "日志不对");
                 for (String keep : new String[]{"小米 14 传来『…』", "小米 14 删除了『…』", "小米 14 请求安装『…』", "读不出 /storage/…: open failed\\n  at a.b(C.java:1)"})
                     yes(z.values().stream().anyMatch(v -> v.contains(keep)), "日志里少了“" + keep + "”");
-                for (Map.Entry<String, String> e : z.entrySet()) for (String bad : new String[]{"45678", "123.4", "987.6", "192.168.31.7", "我家门口"})
+                for (Map.Entry<String, String> e : z.entrySet()) for (String bad : new String[]{"45678", "123.4", "987.6", "192.168.31.7", "我家门口", "某某小区"})
                     yes(!e.getValue().contains(bad), e.getKey() + " 里有“" + bad + "”：" + e.getValue().substring(Math.max(0, e.getValue().indexOf(bad) - 80), Math.min(e.getValue().length(), e.getValue().indexOf(bad) + 40)));
-                r.stop();
+                s.quit();
             });
         });
     }

@@ -1,6 +1,5 @@
 package com.cockpitlab.sim;
 
-import com.cockpitlab.core.Cockpit;
 import com.cockpitlab.core.Platform;
 
 import javax.swing.JFrame;
@@ -17,8 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * 用法：java -jar 仿真器.jar [--home 工程目录] [--profile tank400] [--data 数据目录] [--caps 采集目录] [--port 端口] [--quiet]
- * 默认在浏览器里打开，网页都关掉半分钟后自己退出。--quiet 不自动打开浏览器，也不自己退出；--window 用旧的窗口版；
- * --serve 端口 只在那个端口等手机或 car.py 来连，配对码写在屏幕上。
+ * 默认在浏览器里打开，网页都关掉半分钟后自己退出。--quiet 不自动打开浏览器，也不自己退出；--window 用旧的窗口版。
  */
 public final class SimMain {
     private static List<Profile> profiles;
@@ -39,10 +37,8 @@ public final class SimMain {
         Profile p = profiles.stream().filter(x -> x.id.equals(want)).findFirst().orElse(profiles.get(0));
         ScheduledExecutorService feed = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "sim-can"); t.setDaemon(true); return t; });
         feed.scheduleAtFixedRate(() -> { Sim s = sim; if (s != null) s.feedOnce(); }, 100, 100, TimeUnit.MILLISECONDS);
-        String port = arg(a, "--serve", "");
         List<String> all = List.of(a);
-        if (!port.isEmpty()) serve(p, Integer.parseInt(port));
-        else if (all.contains("--window")) SwingUtilities.invokeLater(() -> open(p));
+        if (all.contains("--window")) SwingUtilities.invokeLater(() -> open(p));
         else browser(p, home, Integer.parseInt(arg(a, "--port", "8124")), new File(arg(a, "--caps", new File(base, "采集").getPath())), !all.contains("--quiet"));
     }
 
@@ -117,18 +113,6 @@ public final class SimMain {
             h.setReadTimeout(2000);
             return h.getResponseCode() == 200 && new String(h.getInputStream().readAllBytes(), "UTF-8").contains("\"sim\"");
         } catch (Exception e) { return false; }
-    }
-
-    private static void serve(Profile p, int port) throws Exception {
-        Sim s = new Sim(new File(data, p.id), screens(p));
-        FakeQnx q = qnx();
-        if (q != null) s.qnx(q);
-        Cockpit c = s.start();
-        sim = s;
-        c.onUi(() -> { c.debug(false); c.prefs.set("port", port); c.debug(true); return null; });
-        System.out.println(c.debugOn() ? "配对码 " + c.pairing.open(c.pf.up()) : c.debugError());
-        System.out.flush();
-        Thread.currentThread().join();
     }
 
     private static String arg(String[] a, String k, String def) {

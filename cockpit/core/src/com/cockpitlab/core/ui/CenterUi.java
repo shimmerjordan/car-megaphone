@@ -7,14 +7,12 @@ import com.cockpitlab.core.cap.Steps;
 import com.cockpitlab.core.cap.Tape;
 import com.cockpitlab.core.demo.Demo;
 import com.cockpitlab.core.gfx.Arrow;
-import com.cockpitlab.core.gfx.Blank;
 import com.cockpitlab.core.gfx.Gfx;
 import com.cockpitlab.core.gfx.Painter;
 import com.cockpitlab.core.guard.Guard;
 import com.cockpitlab.core.json.Json;
 import com.cockpitlab.core.log.BlackBox;
 import com.cockpitlab.core.net.DebugApi;
-import com.cockpitlab.core.net.Discovery;
 import com.cockpitlab.core.sig.Sig;
 import com.cockpitlab.core.sig.SignalStore;
 import com.cockpitlab.core.theme.Editor;
@@ -42,7 +40,7 @@ public final class CenterUi {
     private static final int BG = 0xFF0F1113, RAIL = 0xFF16191C, PANEL = 0xFF1B1F23, LINE = 0xFF2E343A;
     private static final int INK = 0xFFF2EFE8, SUB = 0xFFA3ABB2, OFF = 0xFF666E76, LIVE = 0xFFFF8B2B, GOOD = 0xFF6CCB92, RED = 0xFFFF6A5E;
     private static final int[] SWATCH = {0xFFF2EFE8, 0xFFFFA23A, 0xFFFF6A5E, 0xFFA9C97A, 0xFF8FD3E8, 0xFF7FA6FF, 0xFF9AA3AB, 0xFF1B1F23};
-    private static final String[][] PAGES = {{"project", "投屏"}, {"edit", "编辑"}, {"dash", "中控"}, {"data", "数据"}, {"capture", "采集"}, {"debug", "调试"}, {"log", "记录"}};
+    private static final String[][] PAGES = {{"project", "投屏"}, {"edit", "编辑"}, {"dash", "中控"}, {"data", "数据"}, {"capture", "采集"}, {"log", "记录"}};
 
     private static final class Hit {
         float x, y, w, h;
@@ -60,8 +58,7 @@ public final class CenterUi {
     private static final class Pane { String id; float x, y, w, h, content; }
 
     private final Cockpit c;
-    private Gfx g, real;
-    private int viewW = W, viewH = H;
+    private Gfx g;
     private float k = 1, lw = W, lh = H;
     private List<Hit> hits = new ArrayList<Hit>(), building;
     private List<Pane> panes = new ArrayList<Pane>(), buildingPanes;
@@ -82,14 +79,10 @@ public final class CenterUi {
     private String armed = "";
     private Editor editor;
     private boolean accentPick = true;
-    private List<String> ip;
-    private List<File> inbox = new ArrayList<File>();
-    private long ipAt, inboxAt = -9999;
 
     public CenterUi(Cockpit c) { this.c = c; }
 
     public boolean calibrating(String out) { return calib.equals(out); }
-    public int[] lastSize() { return new int[]{viewW, viewH}; }
     public String page() { return page; }
     public Editor editor() { return editor; }
 
@@ -101,7 +94,7 @@ public final class CenterUi {
     private Runnable home;
     private boolean whole = true;
 
-    /** 从网页中控页进来时，左上角变成返回。whole 为 false 时只留数据、采集、调试、记录：投屏和主题在网页上 */
+    /** 从网页中控页进来时，左上角变成返回。whole 为 false 时只留数据、采集、记录：投屏和主题在网页上 */
     public void inside(Runnable home, boolean whole) {
         this.home = home;
         this.whole = whole;
@@ -164,14 +157,6 @@ public final class CenterUi {
         }
     }
 
-    /** 手机上点画面：坐标是 0 到 1 的比例 */
-    public void remoteTap(float fx, float fy) {
-        // 应用在后台时系统不会重画，能点的位置还是上一页的。先按现在的样子排一遍
-        if (real != null) draw(new Blank(real), viewW, viewH);
-        touch(DOWN, fx * viewW, fy * viewH);
-        touch(UP, fx * viewW, fy * viewH);
-    }
-
     /** 鼠标滚轮，电脑仿真器用 */
     public void wheel(float px, float py, float by) {
         for (Pane p : panes) if (px / k >= p.x && px / k < p.x + p.w && py / k >= p.y && py / k < p.y + p.h) scrollBy(p, by);
@@ -186,9 +171,6 @@ public final class CenterUi {
 
     public void draw(Gfx gfx, int w, int h) {
         g = gfx;
-        if (!(gfx instanceof Blank)) real = gfx;
-        viewW = w;
-        viewH = h;
         k = Math.min(w / (float) W, h / (float) H);
         lw = w / k;
         lh = h / k;
@@ -207,7 +189,6 @@ public final class CenterUi {
             else if (page.equals("edit")) edit();
             else if (page.equals("data")) data();
             else if (page.equals("capture")) capture();
-            else if (page.equals("debug")) debug();
             else log();
         }
         toastBar();
@@ -332,7 +313,6 @@ public final class CenterUi {
             t(p[1], 40, y + 62, 38, Gfx.BOLD, 0, on ? INK : SUB);
             if (id.equals("project") && c.anyLive()) g.circle(222, y + 49, 10, LIVE);
             if (id.equals("capture") && c.cap.busy()) g.circle(222, y + 49, 10, RED);
-            if (id.equals("debug") && c.pairing.online(c.pf.up())) g.circle(222, y + 49, 10, GOOD);
             hit(0, y, 272, 96, new Runnable() { @Override public void run() { go(id); } });
         }
         t(c.sig.isDemo() ? "演示数据" : "实车数据", 40, lh - 74, 30, Gfx.BOLD, 0, c.sig.isDemo() ? INK : SUB);
@@ -692,7 +672,7 @@ public final class CenterUi {
         List<String> a = new ArrayList<String>();
         if (f != null) for (File x : f) if (com.cockpitlab.core.theme.ThemeStore.okImage(x.getName())) a.add(x.getName());
         Collections.sort(a);
-        if (a.isEmpty()) { toast("还没有图片。在手机「文件」页选“主题图片”传过来"); return; }
+        if (a.isEmpty()) { toast("还没有图片"); return; }
         ed.text(a.get((a.indexOf(ed.current().text) + 1) % a.size()));
     }
 
@@ -815,7 +795,7 @@ public final class CenterUi {
         final boolean on = Boolean.TRUE.equals(tell.get("on")), sending = Boolean.TRUE.equals(tell.get("busy"));
         String sent = Json.str(tell, "id", ""), why = Json.str(tell, "why", "");
         para(a.isEmpty() ? "录好的包会出现在这里。" : sending ? "正在发给作者。" : !sent.isEmpty() ? "已发给作者，编号 " + sent : !why.isEmpty() ? "没有发出去：" + why
-                : on ? "车架号、位置、电话这些都涂掉了，可以直接发给作者。" : "先存到车机下载目录，再用手机「座舱 → 文件」取走，或者拷到 U 盘。", sx, 150, side, 28, SUB, 3);
+                : on ? "车架号、位置、电话这些都涂掉了，可以直接发给作者。" : "先存到车机下载目录，再用手机「文件」取走，或者拷到 U 盘。", sx, 150, side, 28, SUB, 3);
         beginPane("packs", sx, 270, side, lh - 300, a.size() * 208);
         for (int i = 0; i < a.size(); i++) {
             final File f = a.get(i);
@@ -955,70 +935,6 @@ public final class CenterUi {
         btn(p.mode().equals(Capture.CHECK) ? "剩下的不做了" : "动作不做了，去读参数", x, lh - 232, w, 88, PLAIN, true, doing("read"));
         btn("停下并保存", x, lh - 128, half, 88, PLAIN, true, doing("stop"));
         drop(x + half + 16, lh - 128, half, 88);
-    }
-
-    // ------------------------------------------------------------ 调试页
-
-    private void debug() {
-        float x = 320, w = (lw - x - 40 - 80) / 2, x2 = x + w + 80;
-        final boolean on = c.debugOn();
-        t("手机调试", x, 92, 44, Gfx.BOLD, 0, INK);
-        toggle(on ? "已打开" : "已关闭", "手机和车机连同一个 Wi-Fi，或让车机连手机热点", x, 130, w, on, true, new Runnable() { @Override public void run() { c.debug(!on); } });
-        float y = 292;
-        if (!c.debugError().isEmpty()) y = para(c.debugError(), x, y, w, 30, RED, 2) + 10;
-        if (on) {
-            if (c.pf.up() - ipAt > 3000 || ip == null) { ip = Discovery.addresses(); ipAt = c.pf.up(); }
-            t("车机地址", x, y + 6, 30, Gfx.REGULAR, 0, SUB);
-            t(ip.isEmpty() ? "没有连上网络" : Painter.fit(g, ip.get(0) + (c.port() == Discovery.HTTP_PORT ? "" : ":" + c.port()), 46, Gfx.DIGIT, w - 180), x + 170, y + 10, 46, ip.isEmpty() ? Gfx.BOLD : Gfx.DIGIT, 0, INK);
-            if (ip.size() > 1) t("也可能是 " + Painter.fit(g, ip.subList(1, ip.size()).toString().replaceAll("[\\[\\]]", ""), 26, Gfx.REGULAR, w - 300), x + 170, y + 52, 26, Gfx.REGULAR, 0, SUB);
-            y += 100;
-            String pin = c.pairing.pin(c.pf.up());
-            if (pin == null) btn("显示配对码", x, y, 420, 104, MAIN, true, new Runnable() { @Override public void run() { c.pairing.open(c.pf.up()); } });
-            else {
-                t(pin.substring(0, 3) + " " + pin.substring(3), x, y + 100, 120, Gfx.DIGIT, 0, INK);
-                t("在手机上输入，" + c.pairing.left(c.pf.up()) + " 秒内有效", x, y + 156, 30, Gfx.REGULAR, 0, SUB);
-            }
-            y += 236;
-            List<Object> peers = c.pairing.peers();
-            t(peers.isEmpty() ? "还没有配对的手机" : "已配对", x, y, 34, Gfx.BOLD, 0, peers.isEmpty() ? SUB : INK);
-            for (int i = 0; i < peers.size() && i < 3; i++) {
-                final int n = peers.size() - 1 - i;
-                Map<String, Object> p = Json.obj(peers.get(n));
-                String name = Json.str(p, "name", "手机");
-                float py = y + 28 + i * 96;
-                t(Painter.fit(g, name, 34, Gfx.REGULAR, w - 420), x, py + 52, 34, Gfx.REGULAR, 0, INK);
-                if (c.pairing.online(p, c.pf.up())) t("正在连接", x + w - 170, py + 52, 28, Gfx.REGULAR, 2, GOOD);
-                btn(armed("peer" + n) ? "确定？" : "移除", x + w - 150, py + 4, 150, 80, BAD, true, new Runnable() {
-                    @Override public void run() { if (armed("peer" + n)) { c.pairing.remove(n); c.cams.kick("车机上移除了这部手机"); armed = ""; } else arm("peer" + n); }
-                });
-            }
-        }
-        t("收到的文件", x2, 92, 44, Gfx.BOLD, 0, INK);
-        if (c.pf.up() - inboxAt > 1500) {
-            inboxAt = c.pf.up();
-            File[] f = c.pf.inbox().listFiles();
-            inbox = new ArrayList<File>();
-            if (f != null) for (File v : f) if (v.isFile() && !v.getName().endsWith(".part")) inbox.add(v);
-            Collections.sort(inbox, new java.util.Comparator<File>() { @Override public int compare(File p, File q) { return Long.compare(q.lastModified(), p.lastModified()); } });
-        }
-        List<File> a = inbox;
-        if (a.isEmpty()) para("手机传来的文件会出现在这里，安装包可以直接点安装。", x2, 170, w, 30, SUB, 3);
-        beginPane("inbox", x2, 130, w, lh - 160, a.size() * 108);
-        for (int i = 0; i < a.size(); i++) {
-            final File v = a.get(i);
-            float by = 130 + i * 108;
-            boolean apk = v.getName().toLowerCase(Locale.ROOT).endsWith(".apk");
-            t(Painter.fit(g, v.getName(), 32, Gfx.BOLD, w - 200), x2, by + 44, 32, Gfx.BOLD, 0, INK);
-            t(DebugApi.size(v.length()) + "，" + new SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(new Date(v.lastModified())), x2, by + 84, 26, Gfx.REGULAR, 0, SUB);
-            if (apk) btn("安装", x2 + w - 170, by + 10, 150, 84, PLAIN, true, new Runnable() {
-                @Override public void run() {
-                    if (Boolean.FALSE.equals(c.truth.parked(c.pf.up()))) { toast("先停好、挂 P 挡再装"); return; }
-                    try { toast(c.pf.install(v)); } catch (Exception e) { toast("打不开安装界面：" + e.getMessage()); c.box.warn("安装", e.toString()); }
-                }
-            });
-            g.rect(x2, by + 106, w - 14, 2, 0, LINE);
-        }
-        endPane();
     }
 
     // ------------------------------------------------------------ 记录页

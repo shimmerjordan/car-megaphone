@@ -17,12 +17,9 @@ import com.cockpitlab.core.log.Bench;
 import com.cockpitlab.core.log.BlackBox;
 import com.cockpitlab.core.log.LastRun;
 import com.cockpitlab.core.log.Smooth;
-import com.cockpitlab.core.net.DebugApi;
-import com.cockpitlab.core.net.Discovery;
 import com.cockpitlab.core.net.FileBox;
 import com.cockpitlab.core.net.FileDesk;
 import com.cockpitlab.core.net.HttpServer;
-import com.cockpitlab.core.net.Pairing;
 import com.cockpitlab.core.net.Reports;
 import com.cockpitlab.core.sig.Amap;
 import com.cockpitlab.core.sig.BusFeed;
@@ -60,7 +57,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -69,7 +65,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 中枢。投屏、主题、设置只在界面线程上改；网络线程要动它们就用 onUi 排队。
+ * 中枢。投屏、主题、设置只在界面线程上改；别的线程要动它们就用 onUi 排队。
  */
 public final class Cockpit {
     private static final int SLOW_BEATS = 3;
@@ -85,7 +81,6 @@ public final class Cockpit {
     public final Demo demo = new Demo(sig);
     public final ThemeStore themes;
     public final MediaBox media;
-    public final Pairing pairing;
     public final FileBox files = new FileBox();
     public final FileDesk desk;
     public final Reports reports = new Reports(this);
@@ -117,15 +112,11 @@ public final class Cockpit {
     private final Smooth smooth = new Smooth(new File("/"));
     private final Bench bench = new Bench();
 
-    private final HttpServer http;
-    private final Discovery discovery = new Discovery();
     private final Map<String, Painter> painters = new HashMap<String, Painter>();
     private final Map<String, Src> sources = new LinkedHashMap<String, Src>();
-    /** 每次启动都不同，手机靠它发现应用重启过 */
+    /** 每次启动都不同，页面靠它发现应用重启过 */
     public final String run = Long.toString(System.nanoTime(), 36);
     private Theme theme;
-    private int port;
-    private String debugError = "";
     private volatile boolean running;
     /** 发出去还没得到界面线程回应的心跳数 */
     private final AtomicInteger beats = new AtomicInteger();
@@ -155,7 +146,6 @@ public final class Cockpit {
         themes = new ThemeStore(new File(pf.dir(), "themes"));
         media = new MediaBox(new File(pf.dir(), "garage/media"), prefs);
         theme = themes.orDefault(prefs.str("theme", "rings"));
-        pairing = new Pairing(prefs);
         cars = new CarShelf(pf, prefs);
         track = new Track(cars.now());
         hub = new Hub(track, board);
@@ -182,7 +172,6 @@ public final class Cockpit {
         amap = new Amap(guide);
         song = new Song(this, pf.dir());
         files.root("captures", "采集包", cap.folder(), false);
-        http = new HttpServer(new DebugApi(this));
         cams = new Cams(this, pf.eyes());
         ui = new CenterUi(this);
         box.step("启动", "座舱 " + pf.version() + (guard.safeMode() ? "，安全模式" : ""));
@@ -207,7 +196,6 @@ public final class Cockpit {
         live.settings(web());
         spedAt = pf.up();
         needs.ask(front ? Needs.ALL : Needs.LOG, pf.up(), Needs.KEEP);
-        if (prefs.bool("debug", false)) debug(true);
         if (prefs.bool("carlink", false) && pf.carService()) carLink(true); else linkSource();
         // 没让它断开过就一直连着，上车就有实车数据
         if (prefs.bool("qnxlink", pf.eager())) qnxLink(true); else qnxSource();
@@ -275,7 +263,7 @@ public final class Cockpit {
         if (!foregroundOnly()) pf.runUi(new Runnable() { @Override public void run() { if (running) back(); } });
     }
 
-    /** 只停线程和端口，不碰投屏标记。仿真器用它模拟断电和崩溃 */
+    /** 只停线程，不碰投屏标记。仿真器用它模拟断电和崩溃 */
     public void halt() {
         running = false;
         bus.kill();
@@ -283,8 +271,6 @@ public final class Cockpit {
         qnxFeed.stop();
         cams.halt();
         cap.kill();
-        http.stop();
-        discovery.stop();
     }
 
     /** 这个线程兼看门狗，所以不能碰磁盘，也不能去拿界面线程可能攥着的锁 */
@@ -861,7 +847,7 @@ public final class Cockpit {
 
     public void pick(String out, Platform.Screen s) { prefs.set("pick." + out, s.sign()); }
 
-    /** 从手机上选屏，和在中控上点那一格一样 */
+    /** 照编号选屏 */
     public void pick(String out, int display) throws Guard.Refused {
         Guard.Out o = out.equals(Guard.LINK) ? null : guard.out(out);
         if (o == null) throw new Guard.Refused("bad", "没有这一路输出");
@@ -1297,82 +1283,7 @@ public final class Cockpit {
         return p.moving();
     }
 
-    public byte[] shot(final String what, final int width, final boolean jpeg) throws Exception {
-        byte[] real = jpeg ? pf.grab(what, width) : null;
-        if (real != null) return real;
-        if (jpeg && !what.equals(Theme.CENTER) && !oldDraw()) {
-            // 没在投的时候，给手机看所选主题的样图
-            boolean hud = what.equals(Theme.HUD);
-            Map<String, Object> m = web();
-            byte[] b = pf.asset("web/art/thumb/" + (hud ? "hud-" + m.get("hud") + (Boolean.TRUE.equals(m.get("hudMid")) ? "-mid" : "") : m.get("theme")) + ".webp");
-            if (b != null) return b;
-        }
-        final int[] size = what.equals(Theme.CENTER) ? ui.lastSize() : shape(what);
-        final int w = Math.max(120, Math.min(width <= 0 ? size[0] : width, size[0])), h = Math.max(1, Math.round(w * size[1] / (float) size[0]));
-        // 只有画的那一下占用界面线程，压缩图片在调用者的网络线程上做
-        final Exception[] bad = {null};
-        byte[] b = pf.render(w, h, jpeg, new Platform.Draw() {
-            @Override public void draw(final Gfx g, final int cw, final int ch) {
-                try {
-                    onUi(new Callable<Object>() {
-                        @Override public Object call() {
-                            if (what.equals(Theme.CENTER)) {
-                                g.scale(cw / (float) size[0]);
-                                // 当作一次真正的重画：应用在后台时，手机点的位置也能对上
-                                ui.draw(g, size[0], size[1]);
-                            } else drawWith(new Painter(), what, g, cw, ch, env(what));
-                            return null;
-                        }
-                    });
-                } catch (Exception e) { bad[0] = e; }
-            }
-        });
-        if (bad[0] != null) throw bad[0];
-        return b;
-    }
-
-    // ------------------------------------------------------------ 调试服务
-
-    public boolean debugOn() { return http.running(); }
-    public int port() { return port; }
-    public String debugError() { return debugError; }
-
-    public void debug(boolean on) {
-        prefs.set("debug", on);
-        if (!on) {
-            http.stop();
-            discovery.stop();
-            pairing.shut();
-            box.step("调试", "手机调试已关闭");
-            return;
-        }
-        debugError = "";
-        try { port = http.start((int) prefs.num("port", Discovery.HTTP_PORT)); }
-        catch (IOException e) {
-            debugError = "端口被占用，手机调试没有打开：" + e.getMessage();
-            box.bad("调试", debugError);
-            return;
-        }
-        try {
-            discovery.start(new Discovery.Info() {
-                @Override public Map<String, Object> info() { return hello(); }
-            });
-        } catch (IOException e) {
-            // 找不到车机时还可以手动输地址，所以不算失败
-            debugError = "手机搜不到车机，请在手机上手动输入地址";
-            box.warn("调试", "自动发现没有打开：" + e.getMessage());
-        }
-        box.step("调试", "手机调试已打开，端口 " + port);
-    }
-
-    public Map<String, Object> hello() {
-        String id = prefs.str("id", "");
-        if (id.isEmpty()) prefs.set("id", id = UUID.randomUUID().toString().substring(0, 8));
-        return Json.map("app", "cockpitlab", "proto", 1, "id", id, "name", prefs.str("carName", "我的坦克400"),
-                "port", port, "version", pf.version());
-    }
-
-    /** 网络线程借用界面线程办事 */
+    /** 别的线程借用界面线程办事 */
     public <T> T onUi(Callable<T> c) throws Exception { return onUi(c, 6); }
 
     /** 后台慢慢办的事可以多等一会儿：刚投屏、刚开机时界面会忙好几秒 */
@@ -1413,13 +1324,13 @@ public final class Cockpit {
         Boolean pk = truth.parked(up);
         Map<String, Object> srcs = new LinkedHashMap<String, Object>();
         for (Map.Entry<String, Src> e : sources().entrySet()) srcs.put(e.getKey(), e.getValue().state);
-        return Json.map("version", pf.version(), "name", hello().get("name"), "safeMode", guard.safeMode(), "findings", guard.findings(),
+        return Json.map("version", pf.version(), "safeMode", guard.safeMode(), "findings", guard.findings(),
                 "demo", sig.isDemo(), "scene", demo.scene(), "parked", pk, "outs", outs, "screens", scr, "signals", vals,
                 "sources", srcs, "run", run, "theme", theme.id, "themes", th, "roots", files.roots(), "job", desk.state(), "seq", box.lastSeq(), "logError", box.writeError(),
                 "capture", cap.phase(), "web", web(), "media", media.list(), "looks", oldDraw() ? null : Looks.all(), "steerHeat", steerHeat.state(), "cams", cams.state());
     }
 
-    /** 诊断报告。去掉配对信息；不含车架号、位置和序列号 */
+    /** 诊断报告。不含车架号、位置和序列号 */
     public Map<String, Object> report() {
         Map<String, Object> m = state(), env = new LinkedHashMap<String, Object>();
         for (String k : new String[]{"pick.cluster", "pick.hud", "trust.cluster", "trust.hud", "lock.cluster", "lock.hud", "safe.cluster",

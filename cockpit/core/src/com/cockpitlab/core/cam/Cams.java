@@ -5,8 +5,6 @@ import com.cockpitlab.core.Platform;
 import com.cockpitlab.core.guard.Guard;
 import com.cockpitlab.core.json.Json;
 import com.cockpitlab.core.net.HttpServer.Halt;
-import com.cockpitlab.core.net.HttpServer.Req;
-import com.cockpitlab.core.net.HttpServer.Res;
 import com.cockpitlab.core.sig.Sig;
 import com.cockpitlab.core.sig.SignalStore;
 import com.cockpitlab.core.theme.Theme;
@@ -62,7 +60,7 @@ public final class Cams implements Eyes.Back, Around.Host {
     /** 顺利打开过几次，记在哪 */
     private static final String GOOD = "ringGood";
     /** 顺利打开过这么多次，就不再每次先记一笔 */
-    private static final int PROVEN = 3, MOST_SEATS = 8, MOST_SHOWS = 2;
+    private static final int PROVEN = 3, MOST_SHOWS = 2;
     /** 熄火这么久还没再启动，屏上的画面就停下 */
     private static final long OFF_MS = 30000;
     /** 还没打开环视，要画面的都答这一句 */
@@ -82,13 +80,10 @@ public final class Cams implements Eyes.Back, Around.Host {
     private final Map<String, String> bad = new LinkedHashMap<String, String>();
     private final Map<String, Integer> flops = new LinkedHashMap<String, Integer>();
     private volatile long badAt;
-    private final List<Seat> seats = new ArrayList<Seat>();
-    /** 正在看的几部手机，一部一条。和 seats 用一把锁 */
+    /** 正在看的几部手机，一部一条 */
     private final List<Show> shows = new ArrayList<Show>();
     private final Map<String, String> fault = new LinkedHashMap<String, String>();
     private final Map<String, Peek> peeks = new LinkedHashMap<String, Peek>();
-    /** 哪部手机在看设置页上的小图，最近一次是什么时候。和 seats 用一把锁 */
-    private final Map<String, Long> glances = new LinkedHashMap<String, Long>();
     private volatile int side, trying;
     private volatile long tryEnd;
     /** 0 没有在留意，-1 已经记下、等第一张画面，其余是第一张画面的时刻 */
@@ -111,15 +106,6 @@ public final class Cams implements Eyes.Back, Around.Host {
     private volatile long lit;
     /** 这以前报的“全景开着”不算数了 */
     private volatile long avmOff;
-
-    /** 正在看的一部手机 */
-    private static final class Seat {
-        String who;
-        Res res;
-        Line line;
-        /** 从什么时候起一直没写出去，0 是没有卡着 */
-        volatile long stuck;
-    }
 
     /** 网页画面里的一块：在哪块屏上，要哪一边，怎么摆（空的照平常的来），多大 */
     private static final class Spot {
@@ -228,8 +214,8 @@ public final class Cams implements Eyes.Back, Around.Host {
     private String fault(String id) { synchronized (fault) { return fault.get(id); } }
 
     /** 办一件事。不认识的返回 null。在界面线程上 */
-    public Map<String, Object> act(String act, Map<String, Object> m, boolean inCar) throws Halt {
-        if (act.equals("camSet")) return change(Json.obj(m.get("set")), inCar);
+    public Map<String, Object> act(String act, Map<String, Object> m) throws Halt {
+        if (act.equals("camSet")) return change(Json.obj(m.get("set")));
         if (act.equals("camSeat")) {
             String id = Json.str(m, "id", ""), seat = Json.str(m, "seat", "");
             if (cam(id) == null) throw new Halt(404, "没有这一路摄像头");
@@ -257,13 +243,12 @@ public final class Cams implements Eyes.Back, Around.Host {
                 sides();
                 allow();
                 // 在车机上点得到这里，中控上显示的就不是原厂的全景
-                if (inCar) avmOff = c.pf.up();
+                avmOff = c.pf.up();
                 around.nudge(Around.index(at(s)), 0);
             }
             trying = s.equals("left") ? TurnCam.LEFT : s.equals("right") ? TurnCam.RIGHT : TurnCam.NONE;
             tryEnd = c.pf.up() + TRY_MS;
         } else if (act.equals("camWindow")) {
-            still(inCar);
             String s = eyes == null ? null : eyes.missing(true);
             return Json.map("ok", true, "msg", s == null ? "" : s, "cams", state());
         } else if (act.equals("camAgain")) {
@@ -280,11 +265,6 @@ public final class Cams implements Eyes.Back, Around.Host {
     /** 开不出来的小窗都再试一次 */
     private void forgive() { bad.clear(); flops.clear(); badAt = 0; }
 
-    /** 会在车机上打开系统页面的，车在开着时不让手机来点 */
-    private void still(boolean inCar) throws Halt {
-        if (!inCar && Boolean.FALSE.equals(c.truth.parked(c.pf.up()))) throw new Halt(409, "车在开着。停好、挂 P 挡以后再点");
-    }
-
     private void put(String k, Object v) {
         Map<String, Object> s = new LinkedHashMap<String, Object>(Json.obj(c.prefs.raw("cams")));
         s.put(k, v);
@@ -298,19 +278,17 @@ public final class Cams implements Eyes.Back, Around.Host {
         if (!c.prefs.bool("ringSure", false)) throw new Halt(409, "先看一遍四路画面是不是标对了位置，再打开");
     }
 
-    private Map<String, Object> change(Map<String, Object> want, boolean inCar) throws Halt {
+    private Map<String, Object> change(Map<String, Object> want) throws Halt {
         Map<String, Object> s = new LinkedHashMap<String, Object>(Json.obj(c.prefs.raw("cams")));
         for (Map.Entry<String, Object> e : want.entrySet()) {
             String k = e.getKey();
             Object def = SET.get(k), v = e.getValue();
             if (def == null) continue;
-            if ((k.equals("remote") || k.equals("ring")) && !inCar) throw new Halt(403, "这个开关只能在车机上改");
             if (def instanceof Boolean ? !(v instanceof Boolean) : def instanceof Number ? !(v instanceof Number) : !(v instanceof String) || !((String) v).matches(ONLY.get(k))) continue;
             if (k.equals("ring") && v.equals(true)) { if (!ring()) ask(); continue; }
             if (k.equals("floatWhat") && !v.equals(Eyes.GAUGE) && cam(at((String) v)) == null) throw new Halt(409, ring() ? "先给“" + name((String) v) + "”选一路摄像头" : OFF);
             s.put(k, k.equals("turnKeep") ? Math.max(0, Math.min(10, ((Number) v).intValue())) : v);
         }
-        if ((Boolean.TRUE.equals(want.get("turn")) || Boolean.TRUE.equals(want.get("float")) || want.containsKey("turnAt")) && eyes != null && eyes.missing(false) != null) still(inCar);
         if (Boolean.TRUE.equals(want.get("turn"))) { sides(); allow(); }
         if (Json.bool(s, "turn", false) && (want.containsKey("turn") || want.containsKey("turnAt"))) window(Json.str(s, "turnAt", Eyes.CENTER));
         if (Boolean.TRUE.equals(want.get("float"))) window(Eyes.CENTER);
@@ -459,7 +437,7 @@ public final class Cams implements Eyes.Back, Around.Host {
     /** 有小窗要开，或者手机正在看，后台服务就不能退 */
     public boolean busy() {
         if (eyes == null || c.guard.safeMode()) return false;
-        synchronized (seats) { if (!seats.isEmpty() || !shows.isEmpty()) return true; }
+        synchronized (shows) { if (!shows.isEmpty()) return true; }
         return on("turn") || on("float") || around.busy();
     }
 
@@ -481,10 +459,7 @@ public final class Cams implements Eyes.Back, Around.Host {
     /** 每 0.1 秒一次，在计时线程上，不能碰磁盘也不能久等 */
     public void step(long up) {
         if (eyes == null || stopped) return;
-        synchronized (seats) {
-            for (Seat s : seats) if (s.stuck != 0 && up - s.stuck > STUCK_MS) s.res.kill();
-            for (Show s : shows) if (s.stuck != 0 && up - s.stuck > STUCK_MS) s.cut.run();
-        }
+        synchronized (shows) { for (Show s : shows) if (s.stuck != 0 && up - s.stuck > STUCK_MS) s.cut.run(); }
         // 日志断了、采集时让出了连接，转向灯就没人报了。当它灭了，不然小窗收不掉
         SignalStore.Val t = c.truth.last(Sig.TURN);
         if (t != null && up - t.at > LOST_MS) turn.feed(TurnCam.NONE, up);
@@ -516,9 +491,6 @@ public final class Cams implements Eyes.Back, Around.Host {
         if (badAt != 0 && up >= badAt) {
             badAt = 0;
             c.pf.runUi(new Runnable() { @Override public void run() { bad.clear(); refresh(); } });
-        }
-        synchronized (seats) {
-            for (String k : new ArrayList<String>(glances.keySet())) if (up - glances.get(k) > PEEK_MS) { glances.remove(k); dirty = true; }
         }
         List<Peek> old = new ArrayList<Peek>();
         synchronized (peeks) {
@@ -761,7 +733,7 @@ public final class Cams implements Eyes.Back, Around.Host {
     public void stop() {
         stopped = true;
         kick("鸣野退出了");
-        synchronized (seats) { for (Show s : shows) s.close(); }
+        synchronized (shows) { for (Show s : shows) s.close(); }
         if (eyes == null) return;
         synchronized (peeks) { for (Peek p : peeks.values()) p.close(); peeks.clear(); }
         for (String k : new ArrayList<String>(open.keySet())) eyes.shut(k);
@@ -818,27 +790,10 @@ public final class Cams implements Eyes.Back, Around.Host {
         return p.last;
     }
 
-    /** 手机上那一页的小图。和远程看一样：车机上要允许，看的时候中控有提示 */
-    public byte[] glance(String id, int w, String who) throws Exception {
-        if (!on("remote")) throw new Halt(403, "车机上关掉了远程看");
-        byte[] b = peek(id, w);
-        boolean first;
-        synchronized (seats) {
-            first = watching().isEmpty();
-            if (glances.put(who, c.pf.up()) == null) dirty = true;
-        }
-        if (first) c.box.step("摄像头", who + " 开始远程看");
-        return b;
-    }
-
     /** 哪些手机正在看 */
     private List<String> viewers() {
         List<String> l = new ArrayList<String>();
-        synchronized (seats) {
-            for (Seat s : seats) if (!l.contains(s.who)) l.add(s.who);
-            for (Show s : shows) if (s.live > 0 && !l.contains(s.who)) l.add(s.who);
-            for (String s : glances.keySet()) if (!l.contains(s)) l.add(s);
-        }
+        synchronized (shows) { for (Show s : shows) if (s.live > 0 && !l.contains(s.who)) l.add(s.who); }
         return l;
     }
 
@@ -849,13 +804,9 @@ public final class Cams implements Eyes.Back, Around.Host {
         return b.toString();
     }
 
-    /** 让正在看的手机都断开。还能看的会自己再连上 */
-    public void kick(String why) {
-        synchronized (seats) {
-            for (Seat s : seats) s.line.end(why);
-            for (Show s : shows) s.end(why);
-            glances.clear();
-        }
+    /** 正在看的几路都停下，说为什么。还能看的过一会儿自己接上 */
+    private void kick(String why) {
+        synchronized (shows) { for (Show s : shows) s.end(why); }
         dirty = true;
     }
 
@@ -865,60 +816,9 @@ public final class Cams implements Eyes.Back, Around.Host {
         return s == null ? "" : s + "，还在试";
     }
 
-    /** 一直往外送一路画面，直到手机不看了。在网络线程上 */
-    public void live(Req q, Res r, String who) throws Exception {
-        String id = q.q("id", "");
-        if (!on("remote")) throw new Halt(403, "车机上关掉了远程看");
-        if (cam(id) == null) throw new Halt(404, "没有这一路摄像头");
-        allow();
-        // 每一路占一条连接，都占满了，连“停止投屏”都点不动
-        synchronized (seats) { if (seats.size() >= MOST_SEATS) throw new Halt(409, "看的手机太多了，等一会儿"); }
-        mark(id);
-        Line line = new Line();
-        Seat me = new Seat();
-        me.who = who;
-        me.res = r;
-        me.line = line;
-        boolean mine = q.q("raw", "").equals("1");
-        Eyes.Watch w = through(id, mine, line);
-        CamWire.Frame lie = w == null || !mine ? null : CamWire.text('L', Json.write(look(id).map()));
-        if (w == null) w = eyes.watch(id, look(id), (int) Math.max(160, Math.min(1920, q.qn("w", 640))), false, line);
-        line.from = w;
-        boolean first;
-        synchronized (seats) { first = watching().isEmpty(); seats.add(me); }
-        if (first) c.box.step("摄像头", who + " 开始远程看");
-        dirty = true;
-        // 正在打开的时候关掉了
-        if (stopped || !on("remote")) line.end("车机上关掉了远程看");
-        try {
-            DataOutputStream o = new DataOutputStream(new BufferedOutputStream(r.stream("application/octet-stream"), 65536));
-            if (lie != null) CamWire.write(o, lie);
-            while (true) {
-                CamWire.Frame f = line.take(1500);
-                me.stuck = c.pf.up();
-                CamWire.write(o, f == null ? CamWire.text('N', whyNot(id)) : f);
-                o.flush();
-                me.stuck = 0;
-                if (f != null && f.kind == 'E') break;
-            }
-        } finally {
-            w.close();
-            boolean last;
-            synchronized (seats) { seats.remove(me); last = seats.isEmpty(); }
-            if (last) c.box.step("摄像头", "没有人在远程看了");
-            dirty = true;
-        }
-    }
-
-    /** 画面本来就是压好的，原样转给手机，不再编一次。mine 是手机自己会转、会翻、会放大。拉直的和手机不会摆的，还得在车机上重做 */
-    private Eyes.Watch through(String id, boolean mine, Eyes.Sink to) {
-        Eyes.Look k = look(id);
-        return k.plain() || mine && k.view.equals(Eyes.Look.RAW) ? raw(id, to) : null;
-    }
-
     /** 一部手机要看摄像头了。who 是给车上的人看的名字；cut 是怎么掐断往外送的那一条，写不动的时候用。拿到以后要 run。任何线程 */
     public Show show(String who, Runnable cut) throws Halt {
-        synchronized (seats) {
+        synchronized (shows) {
             if (stopped) throw new Halt(503, "座舱正在退出");
             if (shows.size() >= MOST_SHOWS) throw new Halt(409, "看的手机太多了，等一会儿");
             Show s = new Show(who, cut);
@@ -1009,7 +909,7 @@ public final class Cams implements Eyes.Back, Around.Host {
             } finally {
                 for (One x : all) if (x != null && x.from != null) x.from.close();
                 boolean none;
-                synchronized (seats) { shows.remove(this); none = viewers().isEmpty(); }
+                synchronized (shows) { shows.remove(this); none = viewers().isEmpty(); }
                 if (told && none) c.box.step("摄像头", "没有人在远程看了");
                 dirty = true;
             }
@@ -1121,7 +1021,7 @@ public final class Cams implements Eyes.Back, Around.Host {
         /** 最多积这么多。来了一张完整的，前面还积着 LATE 张以上，就直接从它接着送 */
         private static final int MOST = 45, HEAVY = 3 << 20, LATE = 8;
         private final ArrayDeque<CamWire.Frame> q = new ArrayDeque<CamWire.Frame>();
-        /** 来了画面就敲它。几路合在一条里送的，合用一个，一个线程就等得过来 */
+        /** 来了画面就敲它。几路合在一条里送，合用一个，一个线程就等得过来 */
         private final Object bell;
         private CamWire.Frame head;
         private int bytes;
@@ -1129,7 +1029,6 @@ public final class Cams implements Eyes.Back, Around.Host {
         private boolean broken = true, over;
         volatile Eyes.Watch from;
 
-        Line() { this(new Object()); }
         Line(Object bell) { this.bell = bell; }
 
         @Override public void frame(char kind, byte[] data, long us) {
@@ -1162,13 +1061,6 @@ public final class Cams implements Eyes.Back, Around.Host {
                 broken = true;
                 q.add(CamWire.text('E', why));
                 bell.notifyAll();
-            }
-        }
-
-        CamWire.Frame take(long ms) throws InterruptedException {
-            synchronized (bell) {
-                if (q.isEmpty()) bell.wait(ms);
-                return poll();
             }
         }
 

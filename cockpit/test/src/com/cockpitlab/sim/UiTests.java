@@ -559,8 +559,7 @@ final class UiTests {
         SUITES.put("排版", g -> {
             g.test("各页文字不出屏幕，字号和触控尺寸够大", () -> {
                 Sim s = sim();
-                s.app().onUi(() -> { s.app().debug(true); s.app().pairing.open(s.app().pf.up()); return null; });
-                for (String p : new String[]{"project", "edit", "dash", "data", "capture", "debug", "log"}) {
+                for (String p : new String[]{"project", "edit", "dash", "data", "capture", "log"}) {
                     s.app().onUi(() -> { s.app().ui.go(p); return null; });
                     Probe q = look(s);
                     for (Probe.Txt t : q.texts) {
@@ -573,15 +572,13 @@ final class UiTests {
                         return null;
                     });
                 }
-                s.app().onUi(() -> { s.app().debug(false); return null; });
                 s.quit();
             });
             g.test("换几种屏幕比例，可点的地方都不重叠、不出界", () -> {
                 Sim s = sim();
                 Cockpit c = s.app();
-                c.onUi(() -> { c.debug(true); c.pairing.open(c.pf.up()); return null; });
                 for (int[] z : SHAPES)
-                    for (String p : new String[]{"project", "校准", "dash", "data", "capture", "debug", "log"}) c.onUi(() -> {
+                    for (String p : new String[]{"project", "校准", "dash", "data", "capture", "log"}) c.onUi(() -> {
                         c.ui.go(p.equals("校准") ? "project" : p);
                         c.ui.draw(new Probe(), z[0], z[1]);
                         if (p.equals("校准")) {
@@ -595,7 +592,7 @@ final class UiTests {
                         tidy(c, z, p);
                         return null;
                     });
-                c.onUi(() -> { c.ui.go("project"); snapAt(c, "投屏_2880x948", 2880, 948); c.debug(false); return null; });
+                c.onUi(() -> { c.ui.go("project"); snapAt(c, "投屏_2880x948", 2880, 948); return null; });
                 s.quit();
             });
             g.test("安全区外的像素保持透明", () -> {
@@ -658,8 +655,6 @@ final class UiTests {
             snap(c, "投屏_试投", "project");
             snap(c, "中控", "dash");
             snap(c, "数据", "data");
-            c.onUi(() -> { c.debug(true); c.pairing.open(c.pf.up()); java.nio.file.Files.write(new File(c.pf.inbox(), "我的导航.apk").toPath(), new byte[2_500_000]); return null; });
-            snap(c, "调试", "debug");
             snap(c, "记录", "log");
             c.onUi(() -> { c.ui.openEditor(); c.ui.editor().pick(376, 338); return null; });
             snap(c, "编辑", "edit");
@@ -674,7 +669,7 @@ final class UiTests {
                     return null;
                 });
             }
-            c.onUi(() -> { c.debug(false); c.stopOut("cluster", "换图"); return null; });
+            c.onUi(() -> { c.stopOut("cluster", "换图"); return null; });
             c.onUi(() -> { c.ui.go("project"); return null; });
             tap(s, "安全区");
             snap2(c, "安全区");

@@ -3,8 +3,8 @@ package com.cockpitlab.sim;
 import com.cockpitlab.core.cam.CamWire;
 import com.cockpitlab.core.cam.Eyes;
 import com.cockpitlab.core.json.Json;
-import com.cockpitlab.core.net.CarClient;
 import com.cockpitlab.core.net.PageApi;
+import com.cockpitlab.core.net.PhoneSide;
 import com.cockpitlab.core.sig.Sig;
 
 import java.io.ByteArrayInputStream;
@@ -31,8 +31,7 @@ final class AroundLive {
         private static final Semaphore ROOM = new Semaphore(3);
         { ROOM.acquireUninterruptibly(); }
         final FakeQnx q = new FakeQnx(0, false);
-        final NetTests.Rig r = new NetTests.Rig().pair();
-        final Sim s = r.s;
+        final Sim s = UiTests.sim();
         private final ScheduledExecutorService feed = Executors.newSingleThreadScheduledExecutor(x -> { Thread t = new Thread(x, "feed"); t.setDaemon(true); return t; });
 
         Car() throws Exception {
@@ -142,7 +141,7 @@ final class AroundLive {
 
         @Override public void close() throws Exception {
             List<FakeQnx.Move> l = new ArrayList<>(q.moves);
-            try { feed.shutdownNow(); if (s.app() == r.c) r.stop(); else s.quit(); q.close(); }
+            try { feed.shutdownNow(); s.quit(); q.close(); }
             finally { for (DatagramSocket x : held) x.close(); ROOM.release(); }
             calm(l);
         }
@@ -208,13 +207,8 @@ final class AroundLive {
     /** 别的应用开的录像程序，也录前面那一路 */
     private static final String OTHER = "QcarcamInput=7\nFrameWidth=1280\nFrameHeight=960\nOutputFrameWidth=1280\nOutputFrameHeight=960\nInputFormat=3\nEnableNetworkSink=1\nEnableRTP=1\nPayLoadType=RTP_H264\nFPS=30\nNumFrames=100000\nOutFile=/tmp/fe_1.h264\nRemoteIP=127.0.0.1\nDestPort=9\n";
 
-    /** 手机上的小图。还没有第一张就是 null */
-    private static byte[] glance(Car c) throws Exception {
-        try { return c.r.cli.bytes("/api/peek?id=q5"); } catch (CarClient.ApiError e) { eq(404, e.code); return null; }
-    }
-
-    /** 手机上的网页改一样摄像头设置，返回车机的回答 */
-    private static String asked(Car c, String k, Object v) throws Exception { return c.r.cli.text("/api/page", Json.write(Json.map("act", "camSet", "set", Json.map(k, v))), 5000); }
+    /** 手机要改一样摄像头设置，车机怎么回 */
+    private static String asked(Car c, String k, Object v) { return Json.str(Json.parseObj(new PhoneSide(c.s.app()).call(Json.write(Json.map("act", "camSet", "set", Json.map(k, v))))), "error", ""); }
 
     private static long since(long t) { return (System.nanoTime() - t) / 1000000; }
 
@@ -237,7 +231,8 @@ final class AroundLive {
                     eq(0, c.list().size());
                     eq(false, c.ring().get("on"));
                     yes(String.valueOf(c.ring().get("about")).contains("只取画面"), "没有说清楚做什么");
-                    eq(403, NetTests.code(() -> c.r.cli.post("/api/do", Json.map("act", "camSet", "set", Json.map("ring", true)))));
+                    eq("手机上不能做这个", asked(c, "ring", true));
+                    eq(0, c.list().size());
                     c.open();
                     List<String> ids = new ArrayList<>(), seats = new ArrayList<>();
                     for (Object o : c.list()) { ids.add(Json.str(Json.obj(o), "id", "")); seats.add(Json.str(Json.obj(o), "seat", "")); }
@@ -342,25 +337,6 @@ final class AroundLive {
                 }
             });
 
-            g.test("手机上的小图：车上看得见是谁在看，不看就停，关掉远程看就没有", () -> {
-                try (Car c = new Car().open()) {
-                    byte[][] b = {null};
-                    await("有图", 9000, () -> (b[0] = glance(c)) != null);
-                    eq(480, javax.imageio.ImageIO.read(new ByteArrayInputStream(b[0])).getWidth());
-                    eq("[测试手机]", String.valueOf(c.cams().get("who")));
-                    await("车上有提示", 2000, () -> panes(c).containsKey("note"));
-                    await("不看就停", 9000, () -> c.s.machine.camsOpen.get() == 0 && panes(c).isEmpty());
-                    eq("[]", String.valueOf(c.cams().get("who")));
-                    await("又有图", 4000, () -> glance(c) != null);
-                    c.set("remote", false);
-                    eq("[]", String.valueOf(c.cams().get("who")));
-                    eq(403, NetTests.code(() -> c.r.cli.bytes("/api/peek?id=q5")));
-                    c.set("remote", true);
-                    eq(404, NetTests.code(() -> c.r.cli.bytes("/api/peek?id=7")));
-                    eq(401, NetTests.code(() -> new CarClient("127.0.0.1", c.r.port, null, null).bytes("/api/peek?id=q5")));
-                }
-            });
-
             g.test("设置页的小图：慢慢地来，没人看就停", () -> {
                 try (Car c = new Car().open()) {
                     byte[][] b = {null};
@@ -425,25 +401,23 @@ final class AroundLive {
 
             g.test("手机远程看：车上看得见是谁在看；车机上能关，正在看的马上断；手机自己改不了这个开关", () -> {
                 try (Car c = new Car().open()) {
-                    eq(403, NetTests.code(() -> c.r.cli.post("/api/do", Json.map("act", "camSet", "set", Json.map("remote", false)))));
-                    yes(asked(c, "remote", false).contains("只能在车机上改"), "手机从网页那条路关掉了");
+                    eq("手机上不能做这个", asked(c, "remote", false));
                     Phone a = c.phone(5);
                     a.more(5);
                     await("车上有提示", 2000, () -> panes(c).containsKey("note"));
                     yes(panes(c).get("note").title.contains("测试手机"), "没写是谁");
                     yes(c.s.app().cams.busy(), "正在看，后台服务会退掉");
                     eq("[测试手机1]", String.valueOf(c.cams().get("who")));
-                    yes(!c.r.cli.get("/api/report").toString().contains("who="), "报告里带着手机名");
+                    yes(!c.s.app().onUi(() -> c.s.app().report()).toString().contains("测试手机"), "报告里带着手机名");
                     eq("true", String.valueOf(c.set("remote", false).get("ok")));
                     await("停了，说为什么", 9000, () -> a.said().equals("车机上关掉了远程看"));
                     await("提示收了", 4000, () -> panes(c).isEmpty());
                     eq("车机上关掉了远程看", c.refused(5));
-                    yes(asked(c, "remote", true).contains("只能在车机上改") && asked(c, "ring", false).contains("只能在车机上改"), "手机把车机上关掉的又打开了");
+                    eq("手机上不能做这个", asked(c, "remote", true));
+                    eq("手机上不能做这个", asked(c, "ring", false));
                     eq("车机上关掉了远程看", c.refused(5));
-                    yes(!asked(c, "floatSize", 2).contains("error"), "别的设置手机也能改");
                     c.set("remote", true);
-                    eq(404, NetTests.code(() -> c.r.cli.open("/api/cam?id=7", 3000)));
-                    eq(401, NetTests.code(() -> new CarClient("127.0.0.1", c.r.port, null, null).open("/api/cam?id=q5", 3000)));
+                    try (Phone b = c.phone(5)) { b.more(3); }
                 }
             });
 

@@ -10,10 +10,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.net.SocketException;
 import java.net.URLDecoder;
 import java.util.Collections;
 import java.util.HashSet;
@@ -28,7 +26,7 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** 小型 HTTP 服务。只接受局域网地址，连接数、请求头大小、等待时间都有上限。 */
+/** 小型 HTTP 服务，只有本机连得上。电脑上的仿真器给浏览器用的，车机上不开。连接数、请求头大小、等待时间都有上限。 */
 public final class HttpServer {
     public interface Handler { void handle(Req q, Res r) throws Exception; }
 
@@ -45,7 +43,6 @@ public final class HttpServer {
         public final Map<String, String> head = new LinkedHashMap<String, String>();
         public InputStream body;
         public long length;
-        public InetAddress peer;
 
         public String q(String k, String def) { String v = query.get(k); return v == null ? def : v; }
 
@@ -77,9 +74,6 @@ public final class HttpServer {
 
         Res(OutputStream out, Socket socket) { this.out = out; this.socket = socket; }
 
-        /** 对方不收了，写的那一头还卡着：直接断开。任何线程可调用 */
-        public void kill() { shut(socket); }
-
         public void json(Object v) throws IOException { json(200, v); }
 
         public void json(int code, Object v) throws IOException {
@@ -102,7 +96,7 @@ public final class HttpServer {
 
         public OutputStream raw() { return out; }
 
-        /** 一直开着、有东西就往外写的回复。写完这个连接就不再用了。系统里只存一点点：网慢的时候，旧画面不能在这里越积越多 */
+        /** 一直开着、有东西就往外写的回复。写完这个连接就不再用了。系统里只存一点点：对方收得慢的时候，旧的不能在这里越积越多 */
         public OutputStream stream(String type) throws IOException {
             sent = close = true;
             socket.setSendBufferSize(1 << 17);
@@ -158,20 +152,16 @@ public final class HttpServer {
     private final Handler handler;
     private ServerSocket server;
     private ThreadPoolExecutor pool;
-    /** 正在用的连接。关闭服务时要一起断开，否则已连上的手机还能继续访问 */
+    /** 正在用的连接。关闭服务时要一起断开，否则已连上的还能继续访问 */
     private final Set<Socket> open = Collections.synchronizedSet(new HashSet<Socket>());
     /** 正等着对方发下一个请求的连接，等得最久的排在最前面 */
     private final Set<Socket> idle = Collections.synchronizedSet(new LinkedHashSet<Socket>());
 
-    /** 只让本机连。仿真器给浏览器用的那一个就是 */
-    private final boolean only;
     private final int most;
 
-    public HttpServer(Handler handler) { this(handler, false, 16); }
-
-    public HttpServer(Handler handler, boolean only, int most) {
+    /** most 是最多同时服务几个连接 */
+    public HttpServer(Handler handler, int most) {
         this.handler = handler;
-        this.only = only;
         this.most = most;
     }
 
@@ -180,13 +170,13 @@ public final class HttpServer {
         if (server != null) return server.getLocalPort();
         final ServerSocket s = new ServerSocket();
         s.setReuseAddress(true);
-        s.bind(only ? new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), port) : new InetSocketAddress(port), 64);
+        s.bind(new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), port), 64);
         server = s;
-        // 不排队：手机会留着用过的连接，排在它们后面的“收回”会迟到十几秒
+        // 不排队：浏览器会留着用过的连接，排在它们后面的要迟到十几秒
         pool = new ThreadPoolExecutor(0, most, 20, TimeUnit.SECONDS, new SynchronousQueue<Runnable>());
         Thread t = new Thread(new Runnable() {
             @Override public void run() { accept(s); }
-        }, "debug-accept");
+        }, "http-accept");
         t.setDaemon(true);
         t.start();
         return s.getLocalPort();
@@ -207,7 +197,6 @@ public final class HttpServer {
         while (!s.isClosed()) {
             final Socket c;
             try { c = s.accept(); } catch (IOException e) { continue; }
-            if (!localPeer(c.getInetAddress()) && !tailnet(c)) { shut(c); continue; }
             ThreadPoolExecutor p;
             synchronized (this) { p = pool; }
             if (p == null) { shut(c); return; }
@@ -231,30 +220,6 @@ public final class HttpServer {
         return false;
     }
 
-    /** 局域网、热点、本机地址才放行 */
-    public static boolean localPeer(InetAddress a) {
-        if (a.isLoopbackAddress() || a.isSiteLocalAddress() || a.isLinkLocalAddress()) return true;
-        byte[] b = a.getAddress();
-        return b.length == 16 && (b[0] & 0xFE) == 0xFC;
-    }
-
-    /**
-     * 车主自己的 Tailscale 网，离车远的时候也能连上来看。
-     * 运营商的内网也用 100.64/10 这一段，所以光看对方地址不够，还要自己这头真的在隧道网卡上。
-     */
-    private static boolean tailnet(Socket c) {
-        if (!shared(c.getInetAddress()) || !shared(c.getLocalAddress())) return false;
-        try {
-            NetworkInterface n = NetworkInterface.getByInetAddress(c.getLocalAddress());
-            return n != null && (n.getName().startsWith("tun") || n.getName().startsWith("tailscale"));
-        } catch (SocketException e) { return false; }
-    }
-
-    private static boolean shared(InetAddress a) {
-        byte[] b = a.getAddress();
-        return b.length == 4 && b[0] == 100 && (b[1] & 0xC0) == 64;
-    }
-
     private static void shut(Socket c) {
         try { c.close(); } catch (IOException e) { /* 对端已经断开 */ }
     }
@@ -269,7 +234,7 @@ public final class HttpServer {
             OutputStream out = new BufferedOutputStream(c.getOutputStream(), 16384);
             for (int i = 0; i < 200; i++) if (!once(c, in, out)) break;
         } catch (IOException e) {
-            // 手机熄屏、走远都会断线，属于正常情况
+            // 网页关了、换页了都会断，属于正常情况
         } finally { shut(c); idle.remove(c); open.remove(c); }
     }
 
@@ -284,7 +249,6 @@ public final class HttpServer {
         if (first == null || first.isEmpty()) return false;
         Res r = new Res(out, c);
         Req q = new Req();
-        q.peer = c.getInetAddress();
         try {
             String[] p = first.split(" ");
             if (p.length != 3 || !p[2].startsWith("HTTP/1.")) throw new Halt(400, "请求行不对");

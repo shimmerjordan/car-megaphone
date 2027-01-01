@@ -5,7 +5,6 @@ import com.cockpitlab.core.Platform;
 import com.cockpitlab.core.car.CarShelf;
 import com.cockpitlab.core.guard.Guard;
 import com.cockpitlab.core.json.Json;
-import com.cockpitlab.core.sig.Needs;
 import com.cockpitlab.core.theme.Looks;
 import com.cockpitlab.core.theme.MediaBox;
 import com.cockpitlab.core.theme.Theme;
@@ -36,23 +35,12 @@ public final class PageApi {
 
     public void extra(Extra e) { extra = e; }
 
-    /** 任何线程可调用，不抛异常 */
-    public String call(String json) { return call(json, null); }
-
-    /** phone 是哪部手机要办的，中控页自己用时是 null */
-    String call(final String json, final String phone) {
+    /** 中控页说的话。任何线程可调用，不抛异常。手机说的先过 PhoneSide */
+    public String call(final String json) {
         return say(new Callable<Object>() {
             @Override public Object call() throws Exception {
                 Map<String, Object> m = Json.parseObj(json);
-                String act = Json.str(m, "act", "");
-                // 让哪部手机连，只能在车里决定
-                if (phone != null && act.equals("pair")) throw new HttpServer.Halt(403, "要在车机上操作");
-                if (phone != null) {
-                    c.need(Needs.ALL, Needs.PHONE);
-                    // 只是看状况的不用等
-                    if (!act.equals("state") && !act.equals("looks")) c.rouse();
-                }
-                return run(act, m, phone == null ? "中控" : phone, phone == null);
+                return run(Json.str(m, "act", ""), m, "中控");
             }
         });
     }
@@ -72,7 +60,7 @@ public final class PageApi {
         return Json.write(r);
     }
 
-    Object run(final String act, final Map<String, Object> m, String who, boolean car) throws Exception {
+    Object run(final String act, final Map<String, Object> m, String who) throws Exception {
         if (act.equals("state")) return c.onUi(new Callable<Object>() { @Override public Object call() { return state(); } });
         if (act.equals("source")) return c.onUi(new Callable<Object>() {
             @Override public Object call() {
@@ -99,7 +87,7 @@ public final class PageApi {
         });
         if (act.startsWith("cam")) return c.onUi(new Callable<Object>() {
             @Override public Object call() throws Exception {
-                Object v = c.cams.act(act, m, car);
+                Object v = c.cams.act(act, m);
                 if (v == null) throw new HttpServer.Halt(400, "没有这个动作：" + act);
                 return v;
             }
@@ -109,7 +97,6 @@ public final class PageApi {
         if (act.equals("keys")) return c.onUi(new Callable<Object>() { @Override public Object call() { c.keys(Json.bool(m, "on", true)); return state(); } });
         // 有哪些主题、模板、颜色，名字都从这里来
         if (act.equals("looks")) return Looks.all();
-        if (act.equals("pair")) return c.onUi(new Callable<Object>() { @Override public Object call() { return pair(Json.str(m, "do", ""), (int) Json.num(m, "i", -1)); } });
         if (act.equals("lrc")) { c.song.online(Json.bool(m, "on", false)); return Json.map("ok", true); }
         if (act.equals("demo") && m.containsKey("scene")) c.scene(Json.str(m, "scene", "drive"));
         Extra e = extra;
@@ -140,24 +127,6 @@ public final class PageApi {
             else if (!what.equals("list")) throw new HttpServer.Halt(400, "没有这个动作：" + what);
         } catch (IOException e) { throw new HttpServer.Halt(409, e.getMessage()); }
         return s.list();
-    }
-
-    /** 连接手机。open 打开并给一个新配对码，close 收起配对码，drop 移除一部手机，off 不让手机再连，空的只看状况 */
-    private Map<String, Object> pair(String what, int i) {
-        long up = c.pf.up();
-        if (what.equals("open")) {
-            if (!c.debugOn()) c.debug(true);
-            if (c.debugOn()) c.pairing.open(up);
-        } else if (what.equals("close")) c.pairing.shut();
-        else if (what.equals("off")) c.debug(false);
-        else if (what.equals("drop")) {
-            c.pairing.remove(i);
-            c.cams.kick("车机上移除了这部手机");
-        }
-        List<Object> peers = new ArrayList<Object>();
-        for (Object o : c.pairing.peers()) peers.add(Json.map("name", Json.str(Json.obj(o), "name", "手机"), "on", c.pairing.online(o, up)));
-        String pin = c.pairing.pin(up);
-        return Json.map("on", c.debugOn(), "why", c.debugError(), "pin", pin == null ? "" : pin, "left", c.pairing.left(up), "addr", Discovery.addresses(), "peers", peers);
     }
 
     /** 中控首页要显示的全部状况 */
