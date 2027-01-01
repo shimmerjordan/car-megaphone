@@ -12,7 +12,7 @@
 | `phone/` | 手机端。界面在 `assets/ui/`，接口在 `Host.java` |
 | `cockpit/` | 座舱（仪表盘功能），打进车机端。读车、主题、摄像头在 `core/`，安卓部分在 `droid/`、`car/`，网页在 `web/`，见 [cockpit.md](cockpit.md) |
 | `shared/` | 两端共用的代码 |
-| `cars/` | 在线车型配置，格式见 [cars.md](cars.md) |
+| `cars/` | 在线车型配置，格式见 [cars.md](cars.md)。座舱的在 `cockpit/cars/` |
 | `tools/` | 打包、发布、下载工具，生成字体、行车语、背景图、图标和截图；`tools/leak.py` 检查源码和安装包里有没有个人信息 |
 | `docs/` | 文档和截图 |
 
@@ -45,8 +45,9 @@ bash tools/test.sh                     # 全部测试，约六分钟
 - 只运行一部分：`phone/test.sh` 后加 `logic` 或 `ui`，`car/test.sh` 后加 `logic`、`channel` 或 `ui`
 - 车外通道测试按真实时间播放，电脑太忙会误报，所以单独运行。Windows 进程不足时可用 `CHANNEL_SHARDS=1 bash tools/test.sh` 依次跑完同一批场景
 - 界面测试前加 `SLOW=3`，浏览器减速三倍。GitHub 上的机器较慢，推送前先这样运行一次
+- 座舱的测试是 `cockpit/test.sh`，见 [cockpit.md](cockpit.md)
 
-推送到 `main` 或 `beta`（合入 PR 也算）后，GitHub Actions 会运行全部测试、打包，再装进 Android 9 和 14 的模拟器，测试打开、从上一版更新、覆盖安装、更新到下一版（见 `tools/make-ladder.sh`）。安装包在 [Actions](https://github.com/shimmerjordan/car-megaphone/actions/workflows/build.yml) 里，文件名带 `-testkey` 的用临时密钥签名，不能和正式版互相覆盖。
+推送到 `main` 或 `beta`（合入 PR 也算）后，GitHub Actions 会运行全部测试、打包，再装进 Android 9 和 14 的模拟器，测试打开、从上一版更新、覆盖安装、更新到下一版（见 `tools/make-ladder.sh`）。Android 9 上还会走一遍仪表盘：打开、四个页面、投两块屏、各个进程坏掉后能不能自己回来、关掉（`tools/smoke-cockpit.js`）。安装包在 [Actions](https://github.com/shimmerjordan/car-megaphone/actions/workflows/build.yml) 里，文件名带 `-testkey` 的用临时密钥签名，不能和正式版互相覆盖。
 
 提 PR 不会触发。想在合入前先测，在 Actions 页点「Run workflow」选分支运行，不会发布。
 
@@ -84,7 +85,9 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 - 内测版的车型配置从 `beta` 分支读
 - 测好后把 `beta` 合入 `main`，就按 2.0.0 正式发布
 
-`tools/publish_test.sh` 会检查内测版没有被标成最新。标错了，所有用户都会收到。
+- 内测版的清单叫 `beta.json`，正式版的叫 `update.json`。镜像上万一把内测版当成最新的，正式版也读不到它
+
+`tools/publish_test.sh` 会检查内测版没有被标成最新。发布以后再到 [GitHub](https://github.com/shimmerjordan/car-megaphone/releases/latest) 和镜像的发布页看一眼，最新的应该还是正式版。
 
 ### 设置签名密钥
 
@@ -147,7 +150,8 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 - 转向灯：在车外锁车、解锁时两边同时闪，比车门锁早 0.1 秒，车辆休眠时早 2 秒；自动落锁、开锁不闪
 - 挡位：`TGS_LEVER` 为 0 是 P，5 是 D，7 是 R，两台车都核对过；6 为 N、8 为手动模式是推断的；14、15 是断电后的无效值
 - 车门、后备箱：`DrvDoorSts`、`PassengerDoorSts`、`RRDoorSts`、`TrunkSts` 为 1 打开，0 关闭，熄火后也有。左后车门按 `65578` 那一行推断。车窗、天窗、引擎盖在日志里还没找到，要在车上识别
-- 充电枪：`OBC_ConnectSts` 为 1 已插，0 未插，熄火后也有，两台车都核对过。只在变化时和车机启动时输出一次。仪表的插枪提示音那几行只在通电时有，不能用
+- 充电枪：`OBC_ConnectSts` 为 1 已插，0 未插，熄火后也有。只管慢充，快充时一直是 0。只在变化时和车机启动时输出一次。仪表的插枪提示音那几行只在通电时有，不能用
+- 小电瓶电压：`POWM` 写的，是仪表系统自己量的 12 伏供电。没点火 11.7 到 12.5，READY 以后 13 到 14.6。1.10.10 以前显示的是油量传感器的电压
 
 处理流程：
 
@@ -249,12 +253,15 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 | `Roar` | 按转速算出声音：每次点火一个脉冲，经过排气管共振，再加进气、涡轮、机械增压、回火、回声 |
 | `Horn` | 换成车外喇叭放得出的 8 kHz 单声道 |
 | `Howl` | 播放、保存设置、限制（行驶中、车外、麦克风开着） |
+| `Drive`、`DriveCar` | 「跟随行车」时的车速、挡位、踏板、转速从哪来：座舱开着用它读好的，没开就自己订车内总线，再没有就照日志的，油门最后才估 |
+| `Later` | 车内、车外一起响时，让车内的晚一点，两边对齐 |
 | `rev.js`、`dash.js`、`dash/*.js` | 页面、仪表的公用部分、每套仪表 |
 
 - 页面每一帧调用一次 `H.rev(油门, 刹车)`，拿回转速、车速、挡位去画。0.4 秒没有调用，当作松开油门
 - 增加发动机：在 `Engines` 里加一行，再运行 `car/test/pure_test.sh roar`，它会检查音量、削波、怠速和换挡
 - 改了影响响度的数，用 `RoarCheck even` 重新量，把打印出来的表贴进 `Engines.EVEN`
-- 「跟随车速」用车型配置里标了 `live` 的信号：车速、刹车、实际挡位，见 [cars.md](cars.md)。坦克 400 的日志里没有油门和发动机转速，由 `Revs` 推算
+- 「跟随行车」时，坦克 400 的车速、踏板、转速、扭矩来自车内总线，只订阅，用的是座舱的读法和[车型配置](cockpit/车型配置.md)。响着的时候才连，头一次要停好车。能在「音效」里关掉，和座舱里「读转速、油门和水温」是同一个开关
+- 总线读不到的车，用车型配置里标了 `live` 的信号：车速、刹车、实际挡位，见 [cars.md](cars.md)。油门由 `Revs` 推算
 - 仪表不能大面积闪烁。断油一秒八次，放炮更密，画大块的东西要用 `revStep` 里缓过的 `lim`、`flash`、`puff`，不要直接用 `cut`。`browser.js` 的 `calm` 会检查
 - 车外走低延迟的那条路（见上一节），满 10 秒提醒，到 `Fuse` 的上限停。喊话、场景音、放歌要用车外时，声浪让开
 - 仪表不用 canvas：车机的 WebView 里大块的 canvas 是黑的。底图、表盘、指针先在电脑上画成图片，刻度、数字和灯用 SVG
@@ -313,7 +320,7 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 - 车外系统是 QNX，用 telnet 登录后调用 `/bin/wave` 播放。确定能响的格式是 8 kHz、16 位、单声道；16 kHz 会静音；48 kHz（高清音质）没有在坦克 400 上试过
 - 一条命令连同换行不能超过 255 字节。新命令要加进 `PureCheck` 的 `cmd` 组
 - 收到车外的 `CTGO_` 之后才能发送音频数据。车外不回复时 `QnxClient.way` 自动改用旧方法
-- 一次登录要 1.4～2.7 秒，所以保持常连。车外同时登录的数量有限（默认 8 个），平时占用 5 个：4 个播放，1 个读日志。用完要关闭，否则后面的登录会被拒绝
+- 一次登录要 1.4～2.7 秒，所以保持常连。车外同时登录的数量有限（默认 8 个），平时占用 5 个：4 个播放，1 个读日志。打开仪表盘功能后再多 2 个：座舱读日志、看摄像头。用完要关闭，否则后面的登录会被拒绝
 
 声音：
 
