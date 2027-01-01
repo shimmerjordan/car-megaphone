@@ -882,7 +882,7 @@ final class LiveTests {
                     s.quit();
                 }
             });
-            g.test("熄了火插着枪充电：慢充看枪，快充没有枪的信号，靠电流也认得；拔了马上算完", () -> {
+            g.test("熄了火插着枪充电：慢充看枪，快充看充电状态，几秒就认得；拔了马上算完", () -> {
                 try (FakeQnx slow = new FakeQnx(0, false); FakeQnx fast = new FakeQnx(0, false)) {
                     FakeQnx[] f = {slow, fast};
                     Sim[] s = new Sim[2];
@@ -905,15 +905,22 @@ final class LiveTests {
                         Thread.sleep(200);
                     }
                     yes(at[0] > 0 && at[1] > 0, "没认出来：慢充 " + use(s[0]) + "，快充 " + use(s[1]));
-                    yes(at[0] < at[1], "有枪的信号应该更快：" + at[0] + " 和 " + at[1]);
-                    eq(List.of(1.0, 155.0), List.of(Json.num(use(s[0]), "gun", 0), Json.num(use(s[0]), "full", 0)));
-                    eq(List.of(0.0, 40.0), List.of(Json.num(use(s[1]), "gun", 0), Json.num(use(s[1]), "full", 0)));
-                    eq("0", "" + s[0].app().live.get("eng"));
+                    yes(Math.max(at[0], at[1]) < 9000 * SLOW, "认得慢：" + at[0] + " 和 " + at[1]);
+                    for (int i = 0; i < 2; i++) {
+                        eq(List.of(1.0, i == 0 ? 155.0 : 40.0), List.of(Json.num(use(s[i]), "gun", 0), Json.num(use(s[i]), "full", 0)));
+                        eq("0", "" + s[i].app().live.get("eng"));
+                    }
                     slow.log("WARNING.340025", "WARNING", "[callbackchimeData][634]CChimeClient:OBC2_317 CAN timeoutflag:0, sts_flag:0, OBC_ConnectSts:0 !");
-                    await("拔了枪", 3000, () -> "park".equals(Json.str(use(s[0]), "k", "")));
+                    fast.log("GAUGE.614475", "GAUGE", "ProcessNewEnergy energyPre.ChrgTime_Min 255 energyPre.ChargeCurrent 61438 energyPre.ChargePower 61438 energyPre.ChargeStatus 255 energyPre.EnergyFlow_Data 0 energyPre.EStabilizerBar_Status 255");
+                    await("拔了枪", 3000, () -> "park".equals(Json.str(use(s[0]), "k", "")) && "park".equals(Json.str(use(s[1]), "k", "")));
                     for (Sim x : s) x.quit();
                 }
             });
+        });
+
+        // 两组一起跑，快一半
+        SUITES.put("实车数据断了再接", g -> {
+            Qnx.Keep on = () -> true;
             g.test("采集的时候日志照常读：采集读到一行借一行；它断了就收起来，采完自己再接", () -> {
                 try (FakeQnx f = new FakeQnx(0, false)) {
                     f.log("avasSvr.1753217", "slog", STOOD);
