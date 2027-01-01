@@ -21,8 +21,9 @@ final class PhoneDisk {
     static JSONObject find(PhoneDeck.Deck deck, JSONObject o, long size) throws IOException {
         JSONObject r;
         try { r = new JSONObject(deck.file(o.optString("root"), o.optString("path"), size)); } catch (JSONException e) { throw new IOException("座舱的回答看不懂，再试一次"); }
-        if (r.has("error")) throw new IOException(r.optString("error"));
-        if (r.optString("path").length() == 0 || size >= 0 && r.optString("part").length() == 0) throw new IOException("座舱的回答看不懂，再试一次");
+        if (!r.isNull("error")) throw new IOException(r.optString("error"));
+        // 安卓的 optString 碰到 null 会给出 "null" 四个字母，那就成了一个真的文件名
+        if (r.isNull("path") || r.optString("path").length() == 0 || size >= 0 && (r.isNull("part") || r.optString("part").length() == 0)) throw new IOException("座舱的回答看不懂，再试一次");
         return r;
     }
 

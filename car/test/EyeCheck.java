@@ -307,6 +307,33 @@ public class EyeCheck {
         }
     }
 
+    /**
+     * 车机说了“不看了”，手机那边正好又发来一声“还在”。马上就关的话，手机还没读的会被系统一起扔掉，原因就到不了。
+     * 再就是不挂断的手机：画面停了，再来两句话就关，不能一直占着。
+     */
+    static void last() throws Exception {
+        try (final Car c = new Car("g")) {
+            final Wire w = c.dial();
+            w.send(Wire.JSON, json("t", "watch", "list", new JSONArray(Arrays.asList("q4", "", "", "")), "fresh", true));
+            wait(3000, new Callable<Boolean>() { public Boolean call() { return !c.seat.live.isEmpty(); } });
+            Thread.sleep(200);
+            PhoneEyes.drop("g", "车机已移除这台手机，请重新配对");
+            check(wait(2000, new Callable<Boolean>() { public Boolean call() { return c.seat.live.isEmpty(); } }), "车机移除了这部手机：画面马上停");
+            Thread.sleep(200);
+            w.send(Wire.JSON, "{\"t\":\"ping\"}");
+            Thread.sleep(200);
+            w.timeout(2000);
+            String why = "";
+            int after = 0;
+            try { while (true) { Wire.Msg m = w.read(); if (m.type == Wire.JSON) why = m.text(); else if (why.length() > 0) after++; } } catch (IOException e) { if (why.isEmpty()) why = "断了：" + e; }
+            check(why.contains("end") && why.contains("车机已移除这台手机") && after == 0, "手机正好也在说话，原因照样收得到，后面没有画面了 " + why);
+            boolean shut = false;
+            try { for (int i = 0; i < 4; i++) { w.send(Wire.JSON, "{\"t\":\"ping\"}"); Thread.sleep(300); } } catch (IOException e) { shut = true; }
+            check((shut || c.talking.get() == 0) && wait(1000, new Callable<Boolean>() { public Boolean call() { return c.talking.get() == 0; } }), "不挂断的手机，再说两句就关");
+            w.close();
+        }
+    }
+
     /** 手机走远了，连接没断干净：九秒没有声音就当它走了，不能让车机一直录着 */
     static void quiet() throws Exception {
         try (final Car c = new Car("e")) {
@@ -327,6 +354,7 @@ public class EyeCheck {
     static void junk() throws Exception {
         String[] l = PhoneEyes.ids(new JSONArray(Arrays.asList("q4", "q4", "../etc", "q7", "q5")));
         check(Arrays.toString(l).equals("[q4, , , q7]"), "手机要的几路：重复的、不像编号的、超过四个的都不算");
+        check(Arrays.toString(PhoneEyes.ids(new JSONArray("[\"q4\",null,null,\"q7\"]"))).equals("[q4, , , q7]"), "写着 null 的是不看，不是叫 null 的那一路");
         check(Arrays.toString(PhoneEyes.ids(null)).equals("[, , , ]") && PhoneEyes.tidy("").equals("手机") && PhoneEyes.tidy(new String(new char[99]).replace('\0', '长')).length() == 20, "没说要哪几路、名字空着或太长，都不出错");
         String at = "[0,0,10000,10000,0,10000,0,10000,10000,10000,10000,10000]";
         check(EyePhone.lay("{\"id\":\"q4\",\"wide\":1.5,\"n\":1,\"m\":1,\"at\":" + at + "}") == 1.5f, "摆法的表认得");
@@ -349,6 +377,7 @@ public class EyeCheck {
                     w.send(PhoneEyes.VIDEO, b, b.length);
                 w.send('?', "以后才有的种类");
                 w.send(Wire.JSON, "{\"t\":\"later\"}");
+                w.send(Wire.JSON, "{\"t\":\"wait\",\"why\":null}");
                 byte[] lay = json("id", "q4", "wide", 1.333, "n", 1, "m", 1, "at", new JSONArray(Arrays.asList(0, 0, 10000, 10000, 0, 10000, 0, 10000, 10000, 10000, 10000, 10000))).getBytes("UTF-8");
                 for (Object[] x : new Object[][]{{'L', 0L, lay}, {'K', 1000L, good}}) {
                     byte[] d = (byte[]) x[2], b = new byte[10 + d.length];
@@ -358,6 +387,7 @@ public class EyeCheck {
                     w.send(PhoneEyes.VIDEO, b, b.length);
                 }
                 w.read();
+                w.send(Wire.JSON, "{\"t\":\"end\",\"why\":null}");
                 w.read();
             } catch (Exception ignore) { }
         } };
@@ -372,6 +402,7 @@ public class EyeCheck {
         } });
         p.start("q4", "", "", "");
         check(wait(3000, new Callable<Boolean>() { public Boolean call() { return p.at[0].keys == 1; } }) && sum(p) == 1 && bad(p) == 0 && p.opened == 1, "车机说了听不懂的话：手机不理，好的照收");
+        check(wait(8000, new Callable<Boolean>() { public Boolean call() { return p.end; } }) && p.lines.toString().equals("[, 等车机送画面, , end 车机不送画面了]"), "车机没说原因：手机上不会冒出 null " + p.lines);
         p.close();
         ss.close();
     }
@@ -412,6 +443,7 @@ public class EyeCheck {
         four();
         broken();
         gone();
+        last();
         junk();
         q.join();
         slow();             // 要看内存，单独跑

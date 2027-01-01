@@ -28,7 +28,7 @@ final class PhoneDeck {
         try {
             if (busy.incrementAndGet() > MOST) return no("上一件事还没做完，等一下再试");
             JSONObject r = new JSONObject(deck.phone(s));
-            return r.put("ok", !r.has("error"));
+            return r.put("ok", r.isNull("error"));
         } catch (JSONException e) {
             return no("座舱的回答看不懂，再试一次");
         } finally { busy.decrementAndGet(); }

@@ -171,7 +171,7 @@ public class MainActivity extends Activity {
             if (op.equals("open") || op.equals("watch") || op.equals("tap")) {
                 JSONArray a = b.optJSONArray("list");
                 String[] ids = new String[EyeLink.MOST];
-                for (int i = 0; i < ids.length; i++) ids[i] = a == null ? "" : a.optString(i);
+                for (int i = 0; i < ids.length; i++) ids[i] = a == null || a.isNull(i) ? "" : a.optString(i);
                 eye.watch(ids, !op.equals("watch"));
             }
             if (op.equals("turn")) setRequestedOrientation(flat() ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);

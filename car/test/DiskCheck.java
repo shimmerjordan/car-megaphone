@@ -38,6 +38,8 @@ public class DiskCheck {
         s.say = "{\"error\":\"第一次投要停好车\",\"why\":\"first\"}";
         r = PhoneDeck.ask(s, new JSONObject());
         check("第一次投要停好车".equals(why(r)) && "first".equals(r.optString("why")), "座舱不答应，原因一字不改");
+        s.say = "{\"error\":null,\"outs\":[]}";
+        check(PhoneDeck.ask(s, new JSONObject()).optBoolean("ok"), "error 写着 null 的，是办成了");
         for (String x : new String[]{"", "不是 JSON", "[]", "{"}) { s.say = x; check(why(PhoneDeck.ask(s, new JSONObject())).contains("看不懂"), "座舱的回答坏了也有话说：" + (x.isEmpty() ? "空的" : x)); }
         s.say = "{}";
         int n = s.asked.get();
@@ -66,7 +68,7 @@ public class DiskCheck {
         final JSONObject ask = new JSONObject().put("root", "disk").put("path", "a.txt");
         s.at = "{\"error\":\"U 盘已经拔掉了\"}";
         check("U 盘已经拔掉了".equals(bad(new Job() { public Object run() throws Exception { return PhoneDisk.find(s, ask, -1); } })), "座舱说不行，手机听到的是同一句");
-        for (String x : new String[]{"", "{}", "{\"path\":\"\"}", "{\"path\":\"/x\"}"}) { s.at = x; check(bad(new Job() { public Object run() throws Exception { return PhoneDisk.find(s, ask, 5); } }).contains("看不懂"), "没说清存到哪，就不存：" + x); }
+        for (String x : new String[]{"", "{}", "{\"path\":\"\"}", "{\"path\":\"/x\"}", "{\"path\":null,\"part\":null}", "{\"path\":\"/x\",\"part\":null}", "{\"error\":null}"}) { s.at = x; check(bad(new Job() { public Object run() throws Exception { return PhoneDisk.find(s, ask, 5); } }).contains("看不懂"), "没说清存到哪，就不存：" + x); }
 
         final byte[] data = new byte[200000];
         new java.util.Random(1).nextBytes(data);

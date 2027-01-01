@@ -127,8 +127,10 @@ final class EyeLink {
                     } else if (m.type == Wire.JSON) {
                         JSONObject o = new JSONObject(m.text());
                         end = "end".equals(o.optString("t"));
-                        if (end) { why = o.optString("why"); break; }
-                        if ("wait".equals(o.optString("t"))) { first = true; ear.line(o.optString("why"), false); }
+                        // 安卓的 optString 碰到 null 会给出 "null" 四个字母
+                        String s = o.isNull("why") ? "" : o.optString("why");
+                        if (end) { why = s.length() > 0 ? s : "车机不送画面了"; break; }
+                        if ("wait".equals(o.optString("t"))) { first = true; ear.line(s.length() > 0 ? s : "等车机送画面", false); }
                     }
                 }
             } catch (IOException | JSONException | RuntimeException e) {

@@ -64,6 +64,8 @@ final class PhoneEyes {
     /** 下面几样都拿着 this 用 */
     private String[] want;
     private boolean fresh, over;
+    /** 已经说过再见，只等手机自己挂断 */
+    private boolean bye;
     private Tap tap;
 
     private PhoneEyes(Deck deck, Wire wire, String who) { this.deck = deck; this.wire = wire; this.who = who; }
@@ -81,10 +83,22 @@ final class PhoneEyes {
     }
 
     /** 车机上断开了、移除了这部手机。id 空的是全部 */
-    static void drop(String id, String why) {
+    static void drop(String id, final String why) {
         List<PhoneEyes> l = new ArrayList<PhoneEyes>();
         synchronized (ALL) { for (Map.Entry<String, PhoneEyes> e : ALL.entrySet()) if (id.length() == 0 || e.getKey().equals(id)) l.add(e.getValue()); }
-        for (PhoneEyes x : l) { try { x.tell("end", why); } catch (IOException ignore) { } x.shut(); }
+        // 主线程上也会来叫，那里不能碰网络；手机收不动时，说一声也要等好几秒
+        for (final PhoneEyes x : l) new Thread(new Runnable() { @Override public void run() { x.leave(why); } }, "phone-eyes-bye").start();
+    }
+
+    /**
+     * 先停画面，再说一声，等手机自己挂断。马上就关的话，手机正好发来一声“还在”，它那头还没读的会被系统一起扔掉，
+     * 这句话就丢了，手机还当是信号断了。不挂断的，再来两句话或者九秒没声音就关。
+     */
+    private void leave(String why) {
+        Tap t;
+        synchronized (this) { if (over) return; over = bye = true; t = tap; notifyAll(); }
+        if (t != null) t.close();
+        try { tell("end", why); } catch (IOException e) { wire.close(); }
     }
 
     /** 现在有几部手机在看 */
@@ -101,8 +115,9 @@ final class PhoneEyes {
         // 攒得多了，手机看到的就是好一会儿以前的
         wire.socket().setSendBufferSize(BUFFER);
         new Thread(new Runnable() { @Override public void run() { pump(); } }, "phone-eyes").start();
-        while (true) {
+        for (int left = 2; ; ) {
             Wire.Msg m = wire.read();
+            synchronized (this) { if (bye && --left <= 0) return; }
             if (m.type != Wire.JSON) continue;
             JSONObject o = new JSONObject(m.text());
             if ("watch".equals(o.optString("t"))) watch(ids(o.optJSONArray("list")), o.optBoolean("fresh"));
@@ -113,7 +128,7 @@ final class PhoneEyes {
     static String[] ids(JSONArray a) {
         String[] r = new String[MOST];
         for (int i = 0; i < MOST; i++) {
-            String s = a == null ? "" : a.optString(i);
+            String s = a == null || a.isNull(i) ? "" : a.optString(i);
             r[i] = s.matches("[\\w.-]{1,40}") ? s : "";
             for (int k = 0; k < i; k++) if (r[k].equals(r[i])) r[i] = "";
         }
@@ -168,6 +183,7 @@ final class PhoneEyes {
         } catch (RuntimeException e) {
             Log.e("PhoneEyes", "转画面出错: " + e);
         }
+        synchronized (this) { if (bye) return; }
         shut();
     }
 
@@ -182,7 +198,7 @@ final class PhoneEyes {
                 fresh = false;
             }
             String off = deck.off(), no[] = {null};
-            if (off.length() > 0) { tell("end", off); return null; }
+            if (off.length() > 0) { leave(off); return null; }
             if (!deck.up()) tell("wait", "正在启动座舱");
             Tap t = deck.show(who, ids, no);
             synchronized (this) {
