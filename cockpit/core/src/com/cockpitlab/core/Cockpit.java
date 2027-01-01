@@ -1088,7 +1088,7 @@ public final class Cockpit {
     private static final Map<String, Object> WEB = Json.map("theme", "offroad", "cluster", "", "hud", "clean", "clusterNav", "turn", "car", "tank400",
             "mapPart", "mid", "meter", "auto", "charge", true, "paint", "", "photo", "", "hudX", 0, "hudY", 0, "hudZoom", 1, "hudDim", 1,
             "hudOem", "auto", "hudMid", false, "hudBoxX", 240, "hudBoxY", 140, "hudBoxW", 140, "hudBoxH", 110,
-            "mediaSec", 8, "mediaFit", "cover", "mediaVer", "",
+            "mediaSec", 8, "mediaFit", "cover", "mediaVer", "", "videoOld", false,
             "motion", false, "wallDim", 0, "photoSkin", "dial", "photoSrc", "one", "photoFx", "dust",
             "wrap", "", "wrapSkin", "", "wrapHow", "full", "wrapSize", 1, "wrapX", 0, "wrapY", 0, "wrapFlip", false, "mods", "", "carView", "");
 
