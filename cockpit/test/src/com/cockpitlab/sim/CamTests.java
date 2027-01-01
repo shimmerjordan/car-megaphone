@@ -316,15 +316,15 @@ final class CamTests {
                 page(p, "act", "camSet", "set", Json.map("float", true));
                 c.onUi(() -> { c.cams.spot("slot:cluster/a", 2, "front", "", 400, 300); return null; });
                 await("记下原因", 2000, () -> Json.obj(cams(p).get("bad")).size() == 2);
-                s.machine.advance(9000);
+                s.machine.advance(3000);
                 Thread.sleep(1500);
                 eq(2, Json.obj(cams(p).get("bad")).size());
                 s.machine.failPane = false;
                 // 第二次隔得久一倍
-                s.machine.advance(9000);
+                s.machine.advance(2000);
                 Thread.sleep(1500);
                 eq(0, panes(s).size());
-                s.machine.advance(9000);
+                s.machine.advance(3000);
                 await("自己开出来", 3000, () -> panes(s).containsKey("float") && panes(s).containsKey("slot:cluster/a"));
                 eq("{}", String.valueOf(cams(p).get("bad")));
                 s.quit();

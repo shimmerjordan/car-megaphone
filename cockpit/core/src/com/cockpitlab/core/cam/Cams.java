@@ -51,7 +51,7 @@ public final class Cams implements Eyes.Back, Around.Host {
     /** 刚启动时事情多，过这么久才开始热；挂着 P 挡这么久就不热着了；挡位、车速都断了，最多照断之前的算这么久 */
     private static final long BOOT_MS = 20000, PARK_MS = 600000, BLIND_MS = 300000;
     /** 小窗没开出来，隔多久自己再试，一次比一次久 */
-    private static final long BAD_MS = 8000, BAD_MOST = 120000;
+    private static final long BAD_MS = 3000, BAD_MOST = 120000;
     /** “原厂的全景开着”这句话最多信多久；车速过了 AVM_FAST 并且持续 AVM_OUT，它早就自己关了：漏听了“关”那一句，不能从此再也不弹 */
     private static final long AVM_MS = 300000, AVM_OUT = 10000;
     private static final double AVM_FAST = 30;
