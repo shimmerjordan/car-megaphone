@@ -1,6 +1,5 @@
 package com.cockpitlab.car;
 
-import android.Manifest;
 import android.app.Activity;
 import android.app.UiModeManager;
 import android.content.Context;
@@ -20,9 +19,6 @@ import android.graphics.Point;
 import android.graphics.Rect;
 import android.hardware.Sensor;
 import android.hardware.SensorManager;
-import android.hardware.camera2.CameraAccessException;
-import android.hardware.camera2.CameraCharacteristics;
-import android.hardware.camera2.CameraManager;
 import android.hardware.display.DisplayManager;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
@@ -57,7 +53,6 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.net.InetAddress;
@@ -92,7 +87,6 @@ final class Collect {
         s.put("android/input.txt", "按键和触摸", 10, this::input);
         s.put("android/sensors.txt", "传感器", 10, this::sensors);
         s.put("android/network.txt", "网络", 10, this::network);
-        s.put("android/cameras.txt", "摄像头清单", 15, this::cameras);
         s.put("android/gl.txt", "显卡", 15, this::gl);
         s.put("android/codecs.txt", "解码器", 15, this::codecs);
         s.put("android/proc.txt", "内核和内存", 10, this::proc);
@@ -386,31 +380,6 @@ final class Collect {
                 for (String l; (l = r.readLine()) != null; ) if (l.matches("\\s*\\d+: \\S+ \\S+ 0A .*")) o.line(l.trim().replaceAll("^\\d+: (\\S+) .*", "$1"));
             } catch (IOException e) { o.line("读不了：" + e.getMessage()); }
         }
-    }
-
-    /** 只问系统有哪几路、各是什么规格，不打开 */
-    private void cameras(Capture.Sheet o) throws IOException {
-        CameraManager m = app.getSystemService(CameraManager.class);
-        String[] ids;
-        try { ids = m.getCameraIdList(); } catch (CameraAccessException | RuntimeException e) { o.line("问不到：" + e); return; }
-        o.line("共 " + ids.length + " 路，权限 " + (pf.granted(Manifest.permission.CAMERA) ? "有" : "没有"));
-        for (String id : ids) {
-            o.line("== 摄像头 " + id);
-            try {
-                CameraCharacteristics c = m.getCameraCharacteristics(id);
-                for (CameraCharacteristics.Key<?> k : c.getKeys()) {
-                    Object v = c.get(k);
-                    String s = v == null ? "null" : v.getClass().isArray() ? array(v) : v.toString();
-                    o.line(k.getName() + " = " + (s.length() > 1200 ? s.substring(0, 1200) + "…" : s));
-                }
-            } catch (CameraAccessException | RuntimeException e) { o.line("问不到：" + e); }
-        }
-    }
-
-    private static String array(Object a) {
-        StringBuilder b = new StringBuilder("[");
-        for (int i = 0, n = Math.min(200, Array.getLength(a)); i < n; i++) b.append(i == 0 ? "" : ", ").append(Array.get(a, i));
-        return b.append(']').toString();
     }
 
     private void codecs(Capture.Sheet o) throws IOException {

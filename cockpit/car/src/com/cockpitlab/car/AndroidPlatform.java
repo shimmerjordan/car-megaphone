@@ -308,7 +308,6 @@ final class AndroidPlatform implements Platform {
         Map<String, Object> pm = Json.map();
         pm.put(Manifest.permission.ACCESS_FINE_LOCATION, granted(Manifest.permission.ACCESS_FINE_LOCATION));
         pm.put(Manifest.permission.WRITE_EXTERNAL_STORAGE, granted(Manifest.permission.WRITE_EXTERNAL_STORAGE));
-        pm.put(Manifest.permission.CAMERA, granted(Manifest.permission.CAMERA));
         m.put("permissions", pm);
         List<Object> ws = new ArrayList<Object>();
         for (Shown w : windows.values()) ws.add(w.stats());

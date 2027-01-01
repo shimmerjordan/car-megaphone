@@ -1,15 +1,8 @@
 package com.cockpitlab.car;
 
-import android.Manifest;
-import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Point;
-import android.graphics.SurfaceTexture;
-import android.hardware.camera2.CameraAccessException;
-import android.hardware.camera2.CameraCharacteristics;
-import android.hardware.camera2.CameraManager;
-import android.hardware.camera2.params.StreamConfigurationMap;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Handler;
@@ -17,12 +10,10 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.util.Size;
 import android.view.Display;
 import android.view.Surface;
 
 import com.cockpitlab.core.Cockpit;
-import com.cockpitlab.core.cam.Cams;
 import com.cockpitlab.core.cam.Eyes;
 
 import java.io.IOException;
@@ -32,17 +23,13 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
-/** 车机上的摄像头和小窗。平常只问安卓标准的摄像头接口，它列出几路就是几路；环视的几路由核心把压好的画面送来。 */
+/** 车机上的小窗，和别处要看的摄像头画面。四路环视压好的画面由核心送来，这里解开、画上去。 */
 final class CarEyes implements Eyes {
-    /** 权限弹窗的编号 */
-    static final int ASK = 7;
-    private static final long LOOK_AGAIN = 15000;
     /** 隔多久看一次画面那边好不好；丢下一套以后隔多久才开新的，让显卡缓一缓 */
     private static final long TICK = 500, CALM = 3000;
 
     private final App app;
     private final AndroidPlatform pf;
-    private final CameraManager cm;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Map<String, CamPane> panes = new HashMap<String, CamPane>();
     /** 副屏的网页画面给的画布，见 place */
@@ -54,14 +41,10 @@ final class CarEyes implements Eyes {
     private final List<Optics> dropped = new ArrayList<Optics>();
     private long droppedAt;
     private boolean guarding;
-    private volatile List<Cam> cams;
-    private volatile long lookedAt;
-    private final Map<String, Size> sizes = new java.util.concurrent.ConcurrentHashMap<String, Size>();
 
     CarEyes(App app, AndroidPlatform pf) {
         this.app = app;
         this.pf = pf;
-        cm = (CameraManager) app.getSystemService(Context.CAMERA_SERVICE);
     }
 
     @Override public void back(Back b) { back = b; }
@@ -74,7 +57,7 @@ final class CarEyes implements Eyes {
             HandlerThread t = new HandlerThread("cam-out");
             t.start();
             work = new Handler(t.getLooper());
-            optics = new Optics(cm, back);
+            optics = new Optics(back);
         }
         if (!guarding) { guarding = true; ui.postDelayed(guard, TICK); }
         return optics;
@@ -126,98 +109,26 @@ final class CarEyes implements Eyes {
         end();
     }
 
-    // ------------------------------------------------------------ 有哪几路
-
-    @Override public List<Cam> list() {
-        List<Cam> l = cams;
-        // 刚开机时摄像头服务可能还没起来，空的过一会儿再问
-        if (l != null && (!l.isEmpty() || SystemClock.uptimeMillis() - lookedAt < LOOK_AGAIN)) return l;
-        lookedAt = SystemClock.uptimeMillis();
-        l = new ArrayList<Cam>();
-        try {
-            for (String id : cm.getCameraIdList()) {
-                Cam c = cam(id);
-                if (c != null) l.add(c);
-            }
-        } catch (CameraAccessException | RuntimeException e) { /* 没有摄像头服务，当没有 */ }
-        return cams = l;
-    }
-
-    private Cam cam(String id) {
-        try {
-            CameraCharacteristics c = cm.getCameraCharacteristics(id);
-            Size z = pick(c);
-            Integer face = c.get(CameraCharacteristics.LENS_FACING), turn = c.get(CameraCharacteristics.SENSOR_ORIENTATION);
-            sizes.put(id, z);
-            // 系统会按装的方向把画面转正，横着装的转正以后宽高对调
-            boolean side = turn != null && turn % 180 == 90;
-            int w = side ? z.getHeight() : z.getWidth(), h = side ? z.getWidth() : z.getHeight();
-            String what = face == null ? "" : face == CameraCharacteristics.LENS_FACING_FRONT ? "前置，" : face == CameraCharacteristics.LENS_FACING_BACK ? "后置，" : "外接，";
-            return new Cam(id, what + w + "×" + h, w, h);
-        } catch (CameraAccessException | RuntimeException e) { return null; }
-    }
-
-    /** 不超过 1280×960 里最大的。再大手机上也看不出，编码却慢得多 */
-    private static Size pick(CameraCharacteristics c) {
-        StreamConfigurationMap m = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-        Size[] all = m == null ? null : m.getOutputSizes(SurfaceTexture.class);
-        Size best = null, least = null;
-        if (all != null) for (Size s : all) {
-            long a = (long) s.getWidth() * s.getHeight();
-            if (least == null || a < (long) least.getWidth() * least.getHeight()) least = s;
-            if (a <= 1280 * 960 && (best == null || a > (long) best.getWidth() * best.getHeight())) best = s;
-        }
-        return best != null ? best : least != null ? least : new Size(1280, 720);
-    }
-
-    @Override public String trouble() {
-        return list().isEmpty() ? "这台车机没有把摄像头开放给应用" : pf.granted(Manifest.permission.CAMERA) ? null : "还没有允许使用摄像头";
-    }
-
-    @Override public String ask() {
-        if (pf.granted(Manifest.permission.CAMERA)) return null;
-        Activity a = pf.activity;
-        if (a == null) return "先在车机上打开座舱工坊，再点一次";
-        if (pf.silent(Manifest.permission.CAMERA)) return pf.open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + app.getPackageName())))
-                ? "在打开的页面里点“权限”，允许摄像头" : "系统不再询问了，要到系统设置里允许摄像头";
-        a.requestPermissions(new String[]{Manifest.permission.CAMERA}, ASK);
-        return null;
-    }
-
     // ------------------------------------------------------------ 看
 
-    /** 环视四路都是这么大 */
-    private static final Cam AROUND = new Cam("", "", 1280, 960);
-
-    private Size size(String cam) {
-        Size s = Cams.ring(cam) ? new Size(AROUND.w, AROUND.h) : sizes.get(cam);
-        return s == null ? new Size(1280, 720) : s;
-    }
-
-    private Cam find(String id) throws IOException {
-        if (Cams.ring(id)) return AROUND;
-        for (Cam c : list()) if (c.id.equals(id)) return c;
-        throw new IOException("没有这一路摄像头");
-    }
-
     /** 摆好以后的宽高。编码器喜欢 16 的倍数 */
-    private static int[] shape(Cam c, Look look, int w) {
-        int cw = look.lies() ? c.h : c.w, ch = look.lies() ? c.w : c.h;
-        float k = Math.min(1, Math.max(cw, ch) <= 0 ? 1 : w / (float) Math.max(cw, ch));
+    private static int[] shape(Look look, int w) {
+        int cw = look.lies() ? Optics.H : Optics.W, ch = look.lies() ? Optics.W : Optics.H;
+        float k = Math.min(1, w / (float) Math.max(cw, ch));
         return new int[]{Math.max(64, Math.round(cw * k / 16) * 16), Math.max(64, Math.round(ch * k / 16) * 16)};
     }
 
     @Override public Watch watch(String cam, Look look, int w, boolean plain, Sink to) throws IOException {
-        int[] z = shape(find(cam), look, w);
+        int[] z = shape(look, w);
         final Optics o;
         try { o = optics(); } catch (IllegalStateException e) { throw new IOException(e.getMessage()); }
         Coder c = new Coder(look, z[0], z[1], to, work, o, plain);
-        o.add(cam, size(cam), c);
+        o.add(cam, c);
         return c;
     }
 
     @Override public void soon(String cam) {
-        try { optics().soon(cam, size(cam)); } catch (IllegalStateException e) { /* 刚卡过。真开小窗时会说 */ }
+        try { optics().soon(cam); } catch (IllegalStateException e) { /* 刚卡过。真开小窗时会说 */ }
     }
 
     // ------------------------------------------------------------ 小窗
@@ -246,8 +157,8 @@ final class CarEyes implements Eyes {
         if (old != null) { panes.remove(p.where); old.close(); }
         Cockpit c = app.cockpit();
         CamPane.Place at = places.get(p.where);
-        if (at != null) panes.put(p.where, new CamPane.Slot(p, at, optics(), size(p.cam), wider(p), back));
-        else panes.put(p.where, p.where.equals(CLUSTER) ? new CamPane.Dash(app, p, optics(), size(p.cam), back) : new CamPane.Float(app, c, p, p.what.equals(CAM) ? optics() : null, size(p.cam), back));
+        if (at != null) panes.put(p.where, new CamPane.Slot(p, at, optics(), wider(p), back));
+        else panes.put(p.where, p.where.equals(CLUSTER) ? new CamPane.Dash(app, p, optics(), back) : new CamPane.Float(app, c, p, p.what.equals(CAM) ? optics() : null, back));
     }
 
     @Override public void shut(String where) {
@@ -262,12 +173,7 @@ final class CarEyes implements Eyes {
     }
 
     /** 框比摆好的画面宽多少倍 */
-    private float wider(Pane p) {
-        try {
-            Cam c = find(p.cam);
-            return p.w / (float) p.h * (p.look.lies() ? c.w / (float) c.h : c.h / (float) c.w);
-        } catch (IOException e) { return 1; }
-    }
+    private static float wider(Pane p) { return p.w / (float) p.h * (p.look.lies() ? Optics.W / (float) Optics.H : Optics.H / (float) Optics.W); }
 
     // ------------------------------------------------------------ 网页画面里的一块，都在主线程上
 

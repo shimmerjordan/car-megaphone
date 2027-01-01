@@ -69,13 +69,11 @@ public final class SimPlatform implements Platform {
         /** 方向盘加热：无障碍开没开，设置页打不打得开，空调画面收了没有，按一下会怎样 */
         public volatile boolean a11yReady, a11yOpenOk = true, steerHeatFinished;
         public volatile java.util.function.Function<Boolean, String> onSteerHeat;
-        /** 车上的摄像头：有哪几路，让不让用，哪几路是坏的，现在开着几路 */
-        volatile List<com.cockpitlab.core.cam.Eyes.Cam> cams = SimEyes.FOUR;
-        volatile boolean camAllowed = true, windowAllowed = true, failPane;
+        /** 给没给悬浮窗权限，小窗是不是开不出来；手机、小图现在看着几路 */
+        volatile boolean windowAllowed = true, failPane;
+        final java.util.concurrent.atomic.AtomicInteger camsOpen = new java.util.concurrent.atomic.AtomicInteger();
         /** 上报日志发到哪里 */
         volatile com.cockpitlab.core.net.Tell tell;
-        final Map<String, String> camBroken = new ConcurrentHashMap<>();
-        final java.util.concurrent.atomic.AtomicInteger camsOpen = new java.util.concurrent.atomic.AtomicInteger();
 
         public Machine(File dir) { this.dir = dir; }
 

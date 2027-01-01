@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit;
 
 import static com.cockpitlab.sim.T.*;
 
-/** 环视从头走到尾：假的 QNX，真的登录、真的收包，一直到手机和小窗。 */
+/** 环视从头走到尾：假的 QNX，真的登录、真的收包，一直到手机和小窗。小窗该开哪些、开在哪，见 CamTests。 */
 final class AroundLive {
     /** 一台有环视的车。一直有人报挡位和车速，和真的一样 */
     private static final class Car implements AutoCloseable {
@@ -137,8 +137,8 @@ final class AroundLive {
 
         private final List<DatagramSocket> held = new ArrayList<>();
         /** 突然没了。录像程序还在往原来的端口发，替它占着，不然会发到同时在跑的别的几组那里 */
-        void crash() {
-            s.crash("测试");
+        void crash() { s.crash("测试"); hold(); }
+        private void hold() {
             for (int i = 4; i < 8; i++) { FakeCamcorder x = q.recorder(i); if (x != null) try { held.add(new DatagramSocket(x.port)); } catch (IOException e) { /* 已经被别的几组占去了 */ } }
         }
     }
@@ -208,6 +208,14 @@ final class AroundLive {
     /** 别的应用开的录像程序，也录前面那一路 */
     private static final String OTHER = "QcarcamInput=7\nFrameWidth=1280\nFrameHeight=960\nOutputFrameWidth=1280\nOutputFrameHeight=960\nInputFormat=3\nEnableNetworkSink=1\nEnableRTP=1\nPayLoadType=RTP_H264\nFPS=30\nNumFrames=100000\nOutFile=/tmp/fe_1.h264\nRemoteIP=127.0.0.1\nDestPort=9\n";
 
+    /** 手机上的小图。还没有第一张就是 null */
+    private static byte[] glance(Car c) throws Exception {
+        try { return c.r.cli.bytes("/api/peek?id=q5"); } catch (CarClient.ApiError e) { eq(404, e.code); return null; }
+    }
+
+    /** 手机上的网页改一样摄像头设置，返回车机的回答 */
+    private static String asked(Car c, String k, Object v) throws Exception { return c.r.cli.text("/api/page", Json.write(Json.map("act", "camSet", "set", Json.map(k, v))), 5000); }
+
     private static long since(long t) { return (System.nanoTime() - t) / 1000000; }
 
     private static long middle(List<Long> l) { List<Long> s = new ArrayList<>(l); Collections.sort(s); return s.get(s.size() / 2); }
@@ -224,10 +232,9 @@ final class AroundLive {
 
     static void add() {
         T.SUITES.put("环视开关", g -> {
-            g.test("开关：先查有没有录像程序，查完换成四路；关掉就换回来；手机改不了", () -> {
+            g.test("开关：先查有没有录像程序，查完才有四路；关掉就一路也没有；手机改不了", () -> {
                 try (Car c = new Car()) {
-                    eq(4, c.list().size());
-                    eq("0", Json.obj(c.list().get(0)).get("id"));
+                    eq(0, c.list().size());
                     eq(false, c.ring().get("on"));
                     yes(String.valueOf(c.ring().get("about")).contains("只取画面"), "没有说清楚做什么");
                     eq(403, NetTests.code(() -> c.r.cli.post("/api/do", Json.map("act", "camSet", "set", Json.map("ring", true)))));
@@ -243,9 +250,15 @@ final class AroundLive {
                     eq(null, c.act("act", "camSure").get("error"));
                     eq(null, c.set("turn", true).get("error"));
                     eq(true, c.ring().get("sure"));
+                    eq(null, c.set("float", true, "floatWhat", "left").get("error"));
+                    await("悬浮窗里是左边", 3000, () -> panes(c).containsKey("float") && panes(c).get("float").cam.equals("q7"));
+                    yes(!c.s.app().cams.gauge(), "看摄像头还当是小仪表");
                     eq(null, c.set("ring", false).get("error"));
-                    eq("0", Json.obj(c.list().get(0)).get("id"));
+                    eq(0, c.list().size());
                     eq(false, Json.obj(c.cams().get("set")).get("turn"));
+                    // 悬浮窗没有画面可放，换成小仪表
+                    eq("gauge", panes(c).get("float").what);
+                    yes(c.s.app().cams.gauge(), "小仪表要的数不会去取");
                 }
             });
 
@@ -256,7 +269,7 @@ final class AroundLive {
                     await("查完", 5000, () -> c.ring().get("why") != null);
                     yes(String.valueOf(c.ring().get("why")).contains("没有录像程序"), "没说原因：" + c.ring().get("why"));
                     eq(false, c.ring().get("on"));
-                    eq("0", Json.obj(c.list().get(0)).get("id"));
+                    eq(0, c.list().size());
                     c.q.close();
                     c.set("ring", true);
                     await("又查完", 9000, () -> !Json.bool(c.ring(), "busy", true));
@@ -292,6 +305,59 @@ final class AroundLive {
                     yes(String.valueOf(c.cams().get("hold")).contains("挂 P 挡"), "挂着 D 挡等红灯也放行了：" + c.cams().get("hold"));
                     eq(409, NetTests.code(() -> c.phone(4)));
                     eq(0, c.q.recorded.get());
+                }
+            });
+
+            g.test("头三次打开先记一笔；开着的时候车机重启，下次停用，点再试才恢复", () -> {
+                try (Car c = new Car().open()) {
+                    c.act("act", "camSure");
+                    eq(null, c.act("act", "camTry", "side", "left").get("error"));
+                    shown(c, "center", "q7", System.nanoTime());
+                    yes(c.s.app().prefs.raw("camMark") != null, "没有先记下");
+                    c.s.reboot("测试");
+                    c.hold();
+                    // 开机后多少毫秒从头算了，和重启以前的不能放在一起比
+                    c.q.moves.clear();
+                    var b = c.s.start();
+                    // 上次连着车辆接口的时候重启过，它也要人点了才再连。挡位和车速由别处报
+                    c.feed.scheduleAtFixedRate(() -> { b.feedText(Sig.GEAR, "P", "自检", 10); b.feed(Sig.SPEED, 0, "自检", 10); }, 0, 200, TimeUnit.MILLISECONDS);
+                    yes(String.valueOf(c.cams().get("trouble")).contains("车机重启"), "没有停用：" + c.cams().get("trouble"));
+                    eq(true, c.cams().get("locked"));
+                    yes(c.act("act", "camTry", "side", "left").get("error") != null, "停用了还能开");
+                    c.act("act", "camAgain");
+                    eq(null, c.cams().get("trouble"));
+                    await("知道挂着 P 挡", 3000, () -> c.cams().get("hold") == null);
+                    var p = b.prefs;
+                    // 已经有画面的那一路再点，不算新开一次，所以每次换一路
+                    String[][] l = {{"left", "q7"}, {"right", "q5"}, {"rear", "q4"}, {"front", "q6"}};
+                    for (int i = 0; i < 4; i++) {
+                        boolean tap = i < 2;
+                        eq(null, (tap ? c.act("act", "camTry", "side", l[i][0]) : c.set("float", true, "floatWhat", l[i][0])).get("error"));
+                        shown(c, tap ? "center" : "float", l[i][1], System.nanoTime());
+                        eq(i < 3, p.raw("camMark") != null);
+                        int n = Math.min(3, i + 1);
+                        c.until("记一次顺利", () -> p.num("ringGood", 0) == n && p.raw("camMark") == null);
+                        if (tap) c.until("收", () -> panes(c).isEmpty());
+                    }
+                }
+            });
+
+            g.test("手机上的小图：车上看得见是谁在看，不看就停，关掉远程看就没有", () -> {
+                try (Car c = new Car().open()) {
+                    byte[][] b = {null};
+                    await("有图", 9000, () -> (b[0] = glance(c)) != null);
+                    eq(480, javax.imageio.ImageIO.read(new ByteArrayInputStream(b[0])).getWidth());
+                    eq("[测试手机]", String.valueOf(c.cams().get("who")));
+                    await("车上有提示", 2000, () -> panes(c).containsKey("note"));
+                    await("不看就停", 9000, () -> c.s.machine.camsOpen.get() == 0 && panes(c).isEmpty());
+                    eq("[]", String.valueOf(c.cams().get("who")));
+                    await("又有图", 4000, () -> glance(c) != null);
+                    c.set("remote", false);
+                    eq("[]", String.valueOf(c.cams().get("who")));
+                    eq(403, NetTests.code(() -> c.r.cli.bytes("/api/peek?id=q5")));
+                    c.set("remote", true);
+                    eq(404, NetTests.code(() -> c.r.cli.bytes("/api/peek?id=7")));
+                    eq(401, NetTests.code(() -> new CarClient("127.0.0.1", c.r.port, null, null).bytes("/api/peek?id=q5")));
                 }
             });
 
@@ -345,6 +411,31 @@ final class AroundLive {
                     await("记号也去掉、退出登录", 3000, () -> c.s.app().prefs.raw("ringLeft") == null && c.q.logins() == 0);
                     eq(1, c.q.recorded.get());
                     yes(c.q.peak <= 1, "同时登录了 " + c.q.peak + " 个");
+                }
+            });
+
+            g.test("手机远程看：车上看得见是谁在看；车机上能关，正在看的马上断；手机自己改不了这个开关", () -> {
+                try (Car c = new Car().open()) {
+                    eq(403, NetTests.code(() -> c.r.cli.post("/api/do", Json.map("act", "camSet", "set", Json.map("remote", false)))));
+                    yes(asked(c, "remote", false).contains("只能在车机上改"), "手机从网页那条路关掉了");
+                    Phone a = c.phone(5);
+                    a.more(5);
+                    await("车上有提示", 2000, () -> panes(c).containsKey("note"));
+                    yes(panes(c).get("note").title.contains("测试手机"), "没写是谁");
+                    yes(c.s.app().cams.busy(), "正在看，后台服务会退掉");
+                    eq("[测试手机]", String.valueOf(Json.obj(c.r.cli.get("/api/state").get("cams")).get("who")));
+                    yes(!c.r.cli.get("/api/report").toString().contains("who="), "报告里带着手机名");
+                    eq("true", String.valueOf(c.set("remote", false).get("ok")));
+                    await("断了", 9000, () -> a.ended != null);
+                    yes(a.ended.contains("关掉"), "没有说为什么断：" + a.ended);
+                    await("提示收了", 4000, () -> panes(c).isEmpty());
+                    eq(403, NetTests.code(() -> c.phone(5)));
+                    yes(asked(c, "remote", true).contains("只能在车机上改") && asked(c, "ring", false).contains("只能在车机上改"), "手机把车机上关掉的又打开了");
+                    eq(403, NetTests.code(() -> c.phone(5)));
+                    yes(!asked(c, "floatSize", 2).contains("error"), "别的设置手机也能改");
+                    c.set("remote", true);
+                    eq(404, NetTests.code(() -> c.r.cli.open("/api/cam?id=7", 3000)));
+                    eq(401, NetTests.code(() -> new CarClient("127.0.0.1", c.r.port, null, null).open("/api/cam?id=q5", 3000)));
                 }
             });
 

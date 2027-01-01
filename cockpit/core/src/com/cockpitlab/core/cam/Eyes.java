@@ -2,12 +2,10 @@ package com.cockpitlab.core.cam;
 
 import com.cockpitlab.core.json.Json;
 
-import java.util.List;
 import java.util.Map;
 
 /**
- * 摄像头和小窗，由平台给。车机上是安卓给普通应用的摄像头接口，仿真器里是画出来的假画面。
- * 环视那四路（q4 到 q7）的画面不从平台来，平台要显示、要重新编码时，用 Back.raw 去拿压好的，自己解。
+ * 小窗，和看摄像头画面的几处，由平台办。车身四周那四路（q4 到 q7）压好的画面用 Back.raw 去拿，平台自己解、自己画；仿真器里是画出来的假画面。
  * 没有特别说明的，都在界面线程上调用。
  */
 public interface Eyes {
@@ -22,7 +20,7 @@ public interface Eyes {
         public Cam(String id, String name, int w, int h) { this.id = id; this.name = name; this.w = w; this.h = h; }
     }
 
-    /** 一路画面怎么摆：先拉直（只有环视能），再转、再翻，再从里面取一块放大 */
+    /** 一路画面怎么摆：先拉直，再转、再翻，再从里面取一块放大 */
     final class Look {
         /** 原样；平视：朝那个镜头的正前方看，拉直；后视：左右两路朝车后看，像后视镜一样是反的 */
         public static final String RAW = "raw", FLAT = "flat", BACK = "back";
@@ -136,27 +134,18 @@ public interface Eyes {
         void shown(String where);
         /** 摄像头真的出画面了，或者出了问题。why 为 null 是出画面了。任何线程 */
         void cam(String id, String why);
-        /** 环视的一路，压好的 H.264，种类和 Sink 的一样。不是环视的返回 null。任何线程 */
+        /** 一路压好的 H.264，种类和 Sink 的一样。环视关着的时候返回 null。任何线程 */
         Watch raw(String id, Sink to);
-        /** 环视这一路要拉直时，画面上 (n+1)×(m+1) 个点各取原图哪里，每点三个数：x、y、留多少。原样就能用的返回 null。wider 见 Look.corners */
+        /** 这一路要拉直时，画面上 (n+1)×(m+1) 个点各取原图哪里，每点三个数：x、y、留多少。原样就能用的返回 null。wider 见 Look.corners */
         float[] mesh(String id, Look look, float wider, int n, int m);
     }
 
     void back(Back b);
 
-    /** 现在能打开的摄像头，任何线程 */
-    List<Cam> list();
-
-    /** 用不了的原因，能用返回 null。任何线程 */
-    String trouble();
-
-    /** 请车上的人允许使用摄像头。返回给用户看的话，已经在问了返回 null */
-    String ask();
-
     /** 看一路，任何线程。w 是想要的宽度；plain 是只要一张张的 JPEG，慢一些也行 */
     Watch watch(String cam, Look look, int w, boolean plain, Sink to) throws Exception;
 
-    /** 环视的这一路马上就要在屏上看，先把解码开起来。一会儿没用上就自己收。任何线程 */
+    /** 这一路马上就要在屏上看，先把解码开起来。一会儿没用上就自己收。任何线程 */
     void soon(String cam);
 
     /** 中控屏上小窗能用的大小 */

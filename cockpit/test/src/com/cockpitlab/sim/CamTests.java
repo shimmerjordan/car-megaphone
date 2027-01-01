@@ -6,27 +6,23 @@ import com.cockpitlab.core.cam.Cams;
 import com.cockpitlab.core.cam.Eyes;
 import com.cockpitlab.core.cam.TurnCam;
 import com.cockpitlab.core.json.Json;
-import com.cockpitlab.core.net.CarClient;
 import com.cockpitlab.core.net.PageApi;
 import com.cockpitlab.core.sig.Needs;
 import com.cockpitlab.core.sig.Sig;
 
 import java.io.ByteArrayInputStream;
-import java.util.List;
 import java.util.Map;
 
 import static com.cockpitlab.sim.T.*;
 
-/** 摄像头：远程看、打转向弹出那一侧、悬浮窗。 */
+/** 摄像头的小窗：打转向弹出那一侧、悬浮窗，该开哪些、开在哪。这里没有仪表系统，也就没有画面；要画面的都在 AroundLive。 */
 final class CamTests {
     private static Map<String, Object> page(PageApi p, Object... kv) { return Json.parseObj(p.call(Json.write(Json.map(kv)))); }
 
-    /** 四路都认好了位置的一台车 */
+    /** 环视打开了、位置也看过了、以前顺利开成过的一台车 */
     private static PageApi ready(Sim s) {
-        PageApi p = new PageApi(s.app());
-        String[] seat = {"rear", "front", "left", "right"};
-        for (int i = 0; i < 4; i++) page(p, "act", "camSeat", "id", "" + i, "seat", seat[i]);
-        return p;
+        s.app().prefs.set("cams", Json.map("ring", true), "ringSure", true, "ringGood", 3);
+        return new PageApi(s.app());
     }
 
     private static Map<String, Eyes.Pane> panes(Sim s) { return s.platform().eyes.panes(); }
@@ -34,16 +30,6 @@ final class CamTests {
     private static void turn(Sim s, int v) { s.set(Sig.TURN, (double) v); s.feedOnce(); }
 
     private static Map<String, Object> cams(PageApi p) { return Json.obj(page(p, "act", "state").get("cams")); }
-
-    /** 小图。还没有第一张就是 null */
-    private static byte[] glance(NetTests.Rig r) throws Exception {
-        try { return r.cli.bytes("/api/peek?id=1"); } catch (CarClient.ApiError e) { eq(404, e.code); return null; }
-    }
-
-    /** 手机上的网页改一样摄像头设置，返回车机的回答 */
-    private static String asked(NetTests.Rig r, String k, Object v) throws Exception {
-        return r.cli.text("/api/page", Json.write(Json.map("act", "camSet", "set", Json.map(k, v))), 5000);
-    }
 
     static void add() {
         T.SUITES.put("摄像头", g -> {
@@ -106,18 +92,22 @@ final class CamTests {
                 eq(1, new Eyes.Look(0, false, Float.NaN, 0, 0).zoom);
             });
 
-            g.test("没有摄像头、没给权限、安全模式都说得清，不会硬开", () -> {
+            g.test("还没打开环视：一路也不列，要看、要弹都说先打开，屏上那一块也说", () -> {
                 Sim s = UiTests.sim();
-                PageApi p = new PageApi(s.app());
-                s.machine.camAllowed = false;
-                eq("没有允许使用摄像头", cams(p).get("trouble"));
-                page(p, "act", "camAsk");
-                eq(null, cams(p).get("trouble"));
-                s.machine.cams = List.of();
-                yes(String.valueOf(cams(p).get("trouble")).contains("没有把摄像头开放"), "没说原因");
+                Cockpit c = s.app();
+                PageApi p = new PageApi(c);
                 eq(0, Json.arr(cams(p).get("list")).size());
-                yes(String.valueOf(page(p, "act", "camSet", "set", Json.map("turn", true)).get("error")).contains("各选一路"), "没拦住");
-                yes(page(p, "act", "camSeat", "id", "9", "seat", "left").get("error") != null, "没有的摄像头也认了");
+                eq(null, cams(p).get("trouble"));
+                String off = "先在“影像”里打开“环视摄像头”";
+                eq(off, cams(p).get("hold"));
+                for (Object[] x : new Object[][]{{"act", "camSet", "set", Json.map("turn", true)}, {"act", "camSet", "set", Json.map("floatWhat", "left")}, {"act", "camTry", "side", "left"}, {"act", "camSure"}})
+                    eq(off, page(p, x).get("error"));
+                yes(page(p, "act", "camSeat", "id", "q4", "seat", "left").get("error") != null, "没打开也认了");
+                c.onUi(() -> { c.cams.spot("slot:cluster/a", 2, "front", "", 400, 300); return null; });
+                await("那一块说了", 2000, () -> off.equals(s.platform().eyes.said.get("slot:cluster/a")));
+                // 小仪表不用摄像头，照样能开
+                eq(null, page(p, "act", "camSet", "set", Json.map("float", true)).get("error"));
+                await("只有它", 2000, () -> panes(s).keySet().equals(java.util.Set.of("float")));
                 s.quit();
             });
 
@@ -130,11 +120,11 @@ final class CamTests {
                 eq(null, page(p, "act", "camSet", "set", Json.map("turn", true)).get("error"));
                 await("左边弹出来", 2000, () -> panes(s).containsKey("center"));
                 Eyes.Pane l = panes(s).get("center");
-                eq("2", l.cam);
+                eq("q7", l.cam);
                 eq("左", l.title);
                 yes(l.x < 200, "左转应该在左边：" + l.x);
                 turn(s, 1);
-                await("换到右边", 2000, () -> panes(s).containsKey("center") && panes(s).get("center").cam.equals("3"));
+                await("换到右边", 2000, () -> panes(s).containsKey("center") && panes(s).get("center").cam.equals("q5"));
                 Eyes.Pane r = panes(s).get("center");
                 yes(r.x + r.w > 2500 && r.x + r.w <= 2736, "右转应该在右边：" + r.x);
                 turn(s, 3);
@@ -150,8 +140,6 @@ final class CamTests {
                 Sim s = UiTests.sim();
                 Cockpit c = s.app();
                 PageApi p = ready(s);
-                // 头一次打开要停着，这里当作以前开成过
-                c.prefs.set("camGood", 1);
                 page(p, "act", "camSet", "set", Json.map("turn", true, "float", true));
                 c.onUi(() -> { c.onBackground(); return null; });
                 yes(c.cams.busy(), "后台服务会退掉");
@@ -174,7 +162,6 @@ final class CamTests {
                 Sim s = UiTests.sim();
                 Cockpit c = s.app();
                 PageApi p = ready(s);
-                c.prefs.set("camGood", 1);
                 page(p, "act", "camSet", "set", Json.map("turn", true));
                 s.set(Sig.GEAR, "D");
                 s.set(Sig.SPEED, 8.0);
@@ -228,7 +215,7 @@ final class CamTests {
                     page(p, "act", "camSet", "set", Json.map("turnSize", z));
                     turn(s, side);
                     int want = side;
-                    await("弹到仪表", 2000, () -> panes(s).containsKey("cluster") && panes(s).get("cluster").cam.equals(want == 2 ? "2" : "3"));
+                    await("弹到仪表", 2000, () -> panes(s).containsKey("cluster") && panes(s).get("cluster").cam.equals(want == 2 ? "q7" : "q5"));
                     Eyes.Pane q = panes(s).get("cluster");
                     yes(!panes(s).containsKey("center"), "只选了仪表，中控也弹了");
                     eq(c.target("cluster").id, q.display);
@@ -277,7 +264,7 @@ final class CamTests {
                 await("记下位置", 2000, () -> Json.num(Json.obj(cams(p).get("set")), "floatX", 1) < .1);
                 eq(100, panes(s).get("float").x);
                 page(p, "act", "camSet", "set", Json.map("floatWhat", "rear"));
-                await("换成后视", 2000, () -> panes(s).get("float").cam.equals("0"));
+                await("换成后视", 2000, () -> panes(s).get("float").cam.equals("q4"));
                 for (int i = 0; i < 44; i++) { s.machine.advance(1500); Thread.sleep(60); }
                 yes(!c.needed(Needs.RPM), "看摄像头还要转速");
                 s.quit();
@@ -330,136 +317,6 @@ final class CamTests {
                 s.quit();
             });
 
-            g.test("头三次打开先记一笔；开着的时候车机重启，下次停用，点再试才恢复", () -> {
-                Sim s = UiTests.sim();
-                PageApi p = ready(s);
-                Cockpit c = s.app();
-                c.onUi(() -> { c.live.settings(c.web()); return null; });
-                page(p, "act", "camTry", "side", "left");
-                await("开出来", 2000, () -> panes(s).containsKey("center"));
-                yes(c.prefs.raw("camMark") != null, "没有先记下");
-                s.reboot("测试");
-                Cockpit d = s.start();
-                PageApi q = new PageApi(d);
-                yes(String.valueOf(cams(q).get("trouble")).contains("车机重启"), "没有停用：" + cams(q).get("trouble"));
-                eq(true, cams(q).get("locked"));
-                yes(page(q, "act", "camTry", "side", "left").get("error") != null, "停用了还能开");
-                page(q, "act", "camAgain");
-                eq(null, cams(q).get("trouble"));
-                for (int i = 1; i <= 3; i++) {
-                    page(q, "act", "camTry", "side", "left");
-                    await("开出来", 2000, () -> panes(s).containsKey("center"));
-                    s.machine.advance(12000);
-                    int n = i;
-                    await("记一次顺利", 3000, () -> d.prefs.num("camGood", 0) == n);
-                    eq(null, d.prefs.raw("camMark"));
-                    await("收", 2000, () -> panes(s).isEmpty());
-                }
-                page(q, "act", "camTry", "side", "left");
-                await("开出来", 2000, () -> panes(s).containsKey("center"));
-                eq(null, d.prefs.raw("camMark"));
-                s.quit();
-            });
-
-            g.test("第一次打开要停好车", () -> {
-                Sim s = UiTests.sim();
-                PageApi p = ready(s);
-                s.set(Sig.SPEED, 40.0);
-                s.set(Sig.GEAR, "D");
-                s.feedOnce();
-                yes(String.valueOf(page(p, "act", "camTry", "side", "left").get("error")).contains("P 挡"), "行驶中第一次也开了");
-                s.app().prefs.set("camGood", 1);
-                eq(null, page(p, "act", "camTry", "side", "left").get("error"));
-                s.quit();
-            });
-
-            g.test("手机远程看：一段一段地来，车上看得见是谁在看，走了就停", () -> {
-                NetTests.Rig r = new NetTests.Rig().pair();
-                ready(r.s);
-                try (CarClient.Stream in = r.cli.open("/api/cam?id=1&w=320", 5000)) {
-                    CamWire.Frame f = CamWire.read(in.in);
-                    eq('J', f.kind);
-                    var img = javax.imageio.ImageIO.read(new ByteArrayInputStream(f.data));
-                    eq(320, img.getWidth());
-                    eq(240, img.getHeight());
-                    long a = f.us;
-                    f = CamWire.read(in.in);
-                    yes(f.us > a, "时刻没有往前走");
-                    await("车上有提示", 2000, () -> panes(r.s).containsKey("note"));
-                    yes(panes(r.s).get("note").title.contains("测试手机"), "没写是谁");
-                    yes(r.c.cams.busy(), "正在看，后台服务会退掉");
-                    eq("[测试手机]", String.valueOf(Json.obj(r.cli.get("/api/state").get("cams")).get("who")));
-                    yes(!r.cli.get("/api/report").toString().contains("who="), "报告里带着手机名");
-                }
-                await("手机走了就停", 4000, () -> r.s.machine.camsOpen.get() == 0 && panes(r.s).isEmpty());
-                r.stop();
-            });
-
-            g.test("手机远程看：车机上能关，正在看的马上断；手机自己改不了这个开关", () -> {
-                NetTests.Rig r = new NetTests.Rig().pair();
-                PageApi p = ready(r.s);
-                eq(403, NetTests.code(() -> r.cli.post("/api/do", Json.map("act", "camSet", "set", Json.map("remote", false)))));
-                yes(asked(r, "remote", false).contains("只能在车机上改"), "手机从网页那条路关掉了");
-                try (CarClient.Stream in = r.cli.open("/api/cam?id=0&w=320", 5000)) {
-                    CamWire.read(in.in);
-                    eq("true", String.valueOf(page(p, "act", "camSet", "set", Json.map("remote", false)).get("ok")));
-                    CamWire.Frame f;
-                    long end = System.currentTimeMillis() + 9000;
-                    do f = CamWire.read(in.in); while (f != null && f.kind != 'E' && System.currentTimeMillis() < end);
-                    yes(f != null && f.text().contains("关掉"), "没有说为什么断");
-                }
-                eq(403, NetTests.code(() -> r.cli.open("/api/cam?id=0&w=320", 3000)));
-                yes(asked(r, "remote", true).contains("只能在车机上改") && asked(r, "ring", true).contains("只能在车机上改"), "手机把车机上关掉的又打开了");
-                eq(403, NetTests.code(() -> r.cli.open("/api/cam?id=0&w=320", 3000)));
-                yes(!asked(r, "floatSize", 2).contains("error"), "别的设置手机也能改");
-                eq(404, NetTests.code(() -> { page(p, "act", "camSet", "set", Json.map("remote", true)); r.cli.open("/api/cam?id=7", 3000); }));
-                CarClient no = new CarClient("127.0.0.1", r.port, null, null);
-                eq(401, NetTests.code(() -> no.open("/api/cam?id=0", 3000)));
-                r.stop();
-            });
-
-            g.test("手机远程看：摄像头坏了会说，四路能一起看", () -> {
-                NetTests.Rig r = new NetTests.Rig().pair();
-                PageApi p = ready(r.s);
-                r.s.machine.camBroken.put("2", "被别的程序占着");
-                try (CarClient.Stream in = r.cli.open("/api/cam?id=2&w=320", 5000)) {
-                    CamWire.Frame f = CamWire.read(in.in);
-                    eq('E', f.kind);
-                    eq("被别的程序占着", f.text());
-                }
-                Object bad = Json.obj(Json.arr(cams(p).get("list")).get(2)).get("bad");
-                eq("被别的程序占着", bad);
-                r.s.machine.camBroken.clear();
-                CarClient.Stream[] in = new CarClient.Stream[4];
-                for (int i = 0; i < 4; i++) in[i] = r.cli.open("/api/cam?id=" + i + "&w=320", 5000);
-                for (int i = 0; i < 4; i++) eq('J', CamWire.read(in[i].in).kind);
-                // 看着的时候别的接口照常
-                yes(!r.cli.get("/api/state").isEmpty(), "状态问不到了");
-                for (CarClient.Stream x : in) x.close();
-                await("都停了", 4000, () -> r.s.machine.camsOpen.get() == 0);
-                r.stop();
-            });
-
-            g.test("手机设置页的小图：车上看得见是谁在看，不看就停，关掉远程看就没有", () -> {
-                NetTests.Rig r = new NetTests.Rig().pair();
-                PageApi p = ready(r.s);
-                byte[][] b = {null};
-                await("有图", 4000, () -> (b[0] = glance(r)) != null);
-                eq(480, javax.imageio.ImageIO.read(new ByteArrayInputStream(b[0])).getWidth());
-                eq("[测试手机]", String.valueOf(cams(p).get("who")));
-                await("车上有提示", 2000, () -> panes(r.s).containsKey("note"));
-                await("不看就停", 9000, () -> r.s.machine.camsOpen.get() == 0 && panes(r.s).isEmpty());
-                eq("[]", String.valueOf(cams(p).get("who")));
-                await("又有图", 4000, () -> glance(r) != null);
-                page(p, "act", "camSet", "set", Json.map("remote", false));
-                eq("[]", String.valueOf(cams(p).get("who")));
-                eq(403, NetTests.code(() -> r.cli.bytes("/api/peek?id=1")));
-                page(p, "act", "camSet", "set", Json.map("remote", true));
-                eq(404, NetTests.code(() -> r.cli.bytes("/api/peek?id=7")));
-                eq(401, NetTests.code(() -> new CarClient("127.0.0.1", r.port, null, null).bytes("/api/peek?id=1")));
-                r.stop();
-            });
-
             g.test("收得慢的手机：丢旧的、从完整的一张接着来，不越积越多", () -> {
                 var line = new CamsLine();
                 byte[] b = new byte[1000];
@@ -509,11 +366,11 @@ final class CamTests {
                 page(p, "act", "camSet", "set", Json.map("turn", true));
                 yes(Cams.wanted(s.app().prefs), "开了转向小窗，开机却不起来");
                 // 左边那一路不认了，转向小窗跟着关
-                page(p, "act", "camSeat", "id", "2", "seat", "");
+                page(p, "act", "camSeat", "id", "q7", "seat", "");
                 eq(false, Json.obj(cams(p).get("set")).get("turn"));
-                page(p, "act", "camLook", "id", "3", "look", Json.map("turn", 90, "zoom", 1.5));
-                page(p, "act", "camLook", "id", "3", "look", Json.map("flip", true));
-                Map<String, Object> k = Json.obj(Json.obj(Json.arr(cams(p).get("list")).get(3)).get("look"));
+                page(p, "act", "camLook", "id", "q5", "look", Json.map("turn", 90, "zoom", 1.5));
+                page(p, "act", "camLook", "id", "q5", "look", Json.map("flip", true));
+                Map<String, Object> k = Json.obj(Json.obj(Json.arr(cams(p).get("list")).get(1)).get("look"));
                 eq(90, k.get("turn"));
                 eq(1.5, k.get("zoom"));
                 eq(true, k.get("flip"));

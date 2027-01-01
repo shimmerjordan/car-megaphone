@@ -337,13 +337,7 @@ public final class WebSim implements HttpServer.Handler {
             case "cam" -> place(Json.str(m, "out", ""), Json.arr(m.get("list")));
             // 副屏的画面报的情况，车上是 WebOut 收的
             case "stat" -> app().stat(Json.str(m, "out", ""), Json.obj(m.get("stat")));
-            case "cams" -> {
-                sim.machine.cams = Json.bool(m, "none", false) ? List.of() : SimEyes.FOUR;
-                sim.machine.camAllowed = Json.bool(m, "allow", true);
-                sim.machine.windowAllowed = Json.bool(m, "window", true);
-                sim.machine.camBroken.clear();
-                if (Json.bool(m, "broken", false)) sim.machine.camBroken.put("3", "被别的应用占着");
-            }
+            case "window" -> sim.machine.windowAllowed = Json.bool(m, "ok", true);
             // 上报日志发到哪里：电脑上假的收件箱。不写就是不能直接发
             case "tell" -> sim.machine.tell = Json.str(m, "to", "").isEmpty() ? null : new com.cockpitlab.core.net.Tell(Json.str(m, "to", ""), "sim");
             case "caps" -> { return caps(); }

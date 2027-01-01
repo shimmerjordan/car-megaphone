@@ -103,9 +103,7 @@ final class Sources implements LocationListener, SensorEventListener {
 
     /** 权限弹窗有了结果 */
     void permission(int code, boolean answered) {
-        if (answered) app.platform().answered(code == ASK_LOCATION ? Manifest.permission.ACCESS_FINE_LOCATION
-                : code == ASK_STORAGE ? Manifest.permission.WRITE_EXTERNAL_STORAGE : Manifest.permission.CAMERA);
-        if (code == CarEyes.ASK) c.cams.refresh();
+        if (answered) app.platform().answered(code == ASK_LOCATION ? Manifest.permission.ACCESS_FINE_LOCATION : Manifest.permission.WRITE_EXTERNAL_STORAGE);
         if (code == ASK_LOCATION) { if (answered) c.prefs.set("gpsAsked", true); gps(); }
         if (code == ASK_STORAGE) { c.refreshShared(); files(); }
     }

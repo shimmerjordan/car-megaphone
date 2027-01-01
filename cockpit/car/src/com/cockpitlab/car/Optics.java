@@ -1,13 +1,7 @@
 package com.cockpitlab.car;
 
-import android.annotation.SuppressLint;
 import android.graphics.Bitmap;
 import android.graphics.SurfaceTexture;
-import android.hardware.camera2.CameraAccessException;
-import android.hardware.camera2.CameraCaptureSession;
-import android.hardware.camera2.CameraDevice;
-import android.hardware.camera2.CameraManager;
-import android.hardware.camera2.CaptureRequest;
 import android.opengl.EGL14;
 import android.opengl.EGLConfig;
 import android.opengl.EGLContext;
@@ -21,10 +15,8 @@ import android.os.HandlerThread;
 import android.os.Message;
 import android.os.Process;
 import android.os.SystemClock;
-import android.util.Size;
 import android.view.Surface;
 
-import com.cockpitlab.core.cam.Cams;
 import com.cockpitlab.core.cam.Eyes;
 import com.cockpitlab.droid.Decoder;
 
@@ -33,7 +25,6 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -41,19 +32,20 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * 摄像头画面的总管：自己一个线程、一套 OpenGL。一路摄像头只开一次，同一张画面分给几个去处：手机、小窗、设置页上的小图。
- * 环视的几路没有摄像头可开，收核心送来的 H.264，一路也只解一次。
+ * 摄像头画面的总管：自己一个线程、一套 OpenGL。收核心送来的 H.264，一路只解一次，同一张画面分给几个去处：手机、小窗、设置页上的小图。
  *
  * 去处那一头不取画面也不会卡住这里：交换画面不等待。界面线程只管递话，从不等这里。
  * 显卡和仪表系统合用，那边一出事，这个线程就可能一直等在显卡里。CarEyes 用 trouble() 看着，不行了就整个丢下，另起一套。
  */
 final class Optics {
-    /** 没人看了还留一会儿。环视的留久一点：隔几秒又打转向，马上就有画面，也少开一次解码器；这时半秒只解一张，不费什么 */
-    private static final long LINGER = 2500, STAY = 8000;
-    /** 这么久没有新的就当画面停了；安卓的摄像头这么久没有画面就重开 */
-    private static final long QUIET = 1000, DEAD = 5000;
-    /** 打不开的隔多久再试：安卓的摄像头、环视的解码器。一直不行就越试越慢 */
-    private static final long AGAIN = 3000, SOON = 700, AGAIN_MOST = 30000;
+    /** 四路都是这么大 */
+    static final int W = 1280, H = 960;
+    /** 没人看了还留一会儿：隔几秒又打转向，马上就有画面，也少开一次解码器；这时半秒只解一张，不费什么 */
+    private static final long STAY = 8000;
+    /** 这么久没有新的就当画面停了 */
+    private static final long QUIET = 1000;
+    /** 解码器打不开、坏了，隔多久再试，一直不行就越试越慢；坏了 FRESH 以上又有人来看，不用等，马上试 */
+    private static final long SOON = 700, MOST = 30000, FRESH = 3000;
     /** 叫解码器收，这么久还没收完就是卡住了。卡住了 JAMS 个就先不开新的，开了也是卡住 */
     private static final long LATE = 2000;
     private static final int JAMS = 3;
@@ -79,7 +71,7 @@ final class Optics {
         volatile boolean left;
         /** 要放进去的框比画面宽多少倍，见 Eyes.Look.corners */
         float wider = 1;
-        /** 慢慢来就行。一路画面的几个去处都这样时，环视只解半秒一张的完整画面 */
+        /** 慢慢来就行。一路画面的几个去处都这样时，只解半秒一张的完整画面 */
         boolean slow;
         /** drawn 说够了，不是出错 */
         private boolean enough;
@@ -100,7 +92,6 @@ final class Optics {
         void gone() { }
     }
 
-    private final CameraManager cm;
     private final Eyes.Back back;
     private final HandlerThread thread = new HandlerThread("optics", Process.THREAD_PRIORITY_DISPLAY);
     final Handler h;
@@ -121,8 +112,7 @@ final class Optics {
     private volatile String sick;
     private int mute;
 
-    Optics(CameraManager cm, Eyes.Back back) {
-        this.cm = cm;
+    Optics(Eyes.Back back) {
         this.back = back;
         thread.start();
         // 这里出了没料到的错，只换掉这一套，不连累整个进程
@@ -160,7 +150,7 @@ final class Optics {
 
     // ------------------------------------------------------------ 加去处、减去处，任何线程
 
-    void add(final String cam, final Size size, final Out o) {
+    void add(final String cam, final Out o) {
         busy = true;
         all.add(o);
         // 正好在丢下这一套的时候来的，当场说，不然谁也不会告诉它
@@ -168,7 +158,7 @@ final class Optics {
             if (o.dead || o.left || over) return;
             try { start(); }
             catch (RuntimeException e) { busy = !feeds.isEmpty(); drop(o); o.broke("画面处理开不起来：" + e.getMessage()); return; }
-            Feed f = feed(cam, size);
+            Feed f = feed(cam);
             f.outs.add(o);
             f.joined();
             if (f.bad != null && !o.failed(f.bad)) { drop(o); f.outs.remove(o); }
@@ -181,23 +171,23 @@ final class Optics {
     }
 
     /** 这一路马上就要看：先开起来。一会儿没有人来看，自己就关了 */
-    void soon(final String cam, final Size size) {
+    void soon(final String cam) {
         busy = true;
         h.post(() -> {
             if (over) return;
             try { start(); } catch (RuntimeException e) { busy = !feeds.isEmpty(); return; }
-            Feed f = feed(cam, size);
+            Feed f = feed(cam);
             f.rush();
             f.open();
         });
     }
 
-    private Feed feed(String cam, Size size) {
+    private Feed feed(String cam) {
         Feed f = feeds.get(cam);
-        if (f == null) feeds.put(cam, f = Cams.ring(cam) ? new Ring(cam, size) : new Camera(cam, size));
+        if (f == null) feeds.put(cam, f = new Feed(cam));
         f.used = SystemClock.uptimeMillis();
         // 又有人要看，就不用再等下一次重试了
-        if (f.bad != null && f.used - f.failedAt > AGAIN) f.bad = null;
+        if (f.bad != null && f.used - f.failedAt > FRESH) f.bad = null;
         busy = true;
         h.removeCallbacks(watch);
         h.postDelayed(watch, 300);
@@ -261,20 +251,18 @@ final class Optics {
     /** 换一块画布接着画。then 里换 */
     void swap(final Out o, final Runnable then) { h.post(() -> { if (!o.dead) { off(o); then.run(); } }); }
 
-    /** 没人看的关掉，断了流的说一声，打不开的过一会儿再试 */
+    /** 没人看的关掉，画面停了的说一声，打不开的过一会儿再试 */
     private final Runnable watch = new Runnable() {
         @Override public void run() {
             long now = SystemClock.uptimeMillis();
             for (Feed f : new ArrayList<Feed>(feeds.values())) {
                 if (f.outs.isEmpty()) {
-                    if (now - f.used > f.stay()) { f.close(); feeds.remove(f.id); }
+                    if (now - f.used > STAY) { f.close(); feeds.remove(f.id); }
                     else if (now - f.used > QUIET) f.left();
                     continue;
                 }
                 if (f.bad != null) { if (now - f.failedAt > f.wait) { f.bad = null; f.open(); } continue; }
-                long still = now - Math.max(f.seen, f.asked);
-                if (still > DEAD && f.fails()) f.fail(f.seen == 0 ? "打开了，但一直没有画面" : "画面断了");
-                else if (still > QUIET && f.seen > 0 && !f.quiet) { f.quiet = true; for (Out o : new ArrayList<Out>(f.outs)) o.quiet(); }
+                if (f.seen > 0 && !f.quiet && now - f.seen > QUIET) { f.quiet = true; for (Out o : new ArrayList<Out>(f.outs)) o.quiet(); }
             }
             if (feeds.isEmpty()) busy = false; else h.postDelayed(this, 300);
         }
@@ -282,48 +270,35 @@ final class Optics {
 
     // ------------------------------------------------------------ 一路画面
 
-    /** 画面从哪里来由下面两种各自去办，都送到 in 里 */
-    private abstract class Feed {
+    /** 收核心送来的，自己解，解好的在 in 里。那边断了由核心去重开，这里一直等着 */
+    private final class Feed {
         final String id;
-        final Size size;
         final List<Out> outs = new ArrayList<Out>();
-        SurfaceTexture st;
-        Surface in;
-        int name;
-        boolean opening, quiet;
+        private SurfaceTexture st;
+        private Surface in;
+        private int name;
+        private Decoder tape;
+        private Eyes.Watch from;
+        boolean quiet;
         /** 第几次打开。上一次的回话来晚了就不理 */
-        int turn;
-        long used, asked, seen, failedAt, wait;
+        private int turn;
+        long used, seen, failedAt, wait;
         String bad;
         /** 来了几张还没取。攒了几张就只画最新的 */
         private int fresh;
+        /** 解码器连着坏了几次；坏的话已经告诉过核心，好了也要说一声；正半秒只解一张 */
+        private int bads;
+        private boolean told, slow;
 
-        Feed(String id, Size size) { this.id = id; this.size = size; }
-
-        abstract boolean running();
-        abstract void begin(int me);
-        /** 停掉来源。放开画布以后要做 then，任何线程 */
-        abstract void end(Runnable then);
-        /** 一直没有画面算不算坏了，要重开 */
-        boolean fails() { return true; }
-        /** 没人看了还留多久；头一次没成隔多久再试 */
-        long stay() { return LINGER; }
-        long again() { return AGAIN; }
-        /** 多了一个去处，少了一个去处 */
-        void joined() { }
-        void left() { }
-        /** 马上要看流畅的 */
-        void rush() { }
+        Feed(String id) { this.id = id; }
 
         void leave(Out o) { if (outs.remove(o)) { used = SystemClock.uptimeMillis(); left(); } }
 
         void open() {
-            if (running() || opening || bad != null) return;
-            opening = true;
+            if (tape != null || bad != null) return;
             quiet = false;
             seen = 0;
             fresh = 0;
-            asked = SystemClock.uptimeMillis();
             try { ready(); } catch (RuntimeException e) { fail("画面处理出错了：" + e.getMessage()); }
         }
 
@@ -339,19 +314,53 @@ final class Optics {
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
             st = new SurfaceTexture(name);
-            st.setDefaultBufferSize(size.getWidth(), size.getHeight());
+            st.setDefaultBufferSize(W, H);
             final Runnable take = () -> { if (me == turn) frame(); };
             st.setOnFrameAvailableListener(x -> { if (me == turn) { fresh++; h.removeCallbacks(take); h.post(take); } }, h);
             in = new Surface(st);
             begin(me);
         }
 
-        void fail(String why) {
+        private void begin(final int me) {
+            int jams = 0;
+            for (Iterator<Decoder> i = old.iterator(); i.hasNext(); ) {
+                long t = i.next().closing();
+                if (t < 0) i.remove(); else if (t > LATE) jams++;
+            }
+            if (jams >= JAMS) { fail("解码器卡住了，等它缓过来"); return; }
+            tape = new Decoder(in, W, H, bads > 1, null, new Decoder.Host() {
+                @Override public void shown() { }
+                @Override public void bad(final String why) { h.post(() -> { if (me == turn) ill(why); }); }
+            });
+            slow = lazy();
+            tape.keys(slow);
+            tap();
+        }
+
+        private void tap() {
+            from = back.raw(id, tape);
+            if (from == null) fail("环视摄像头已经关掉了"); else taps.add(from);
+        }
+
+        private void untap() {
+            if (from == null) return;
+            from.close();
+            taps.remove(from);
+            from = null;
+        }
+
+        /** 解码器不行了。卡住的多半是显卡里的那个，下一次直接换软件的 */
+        private void ill(String why) {
+            bads += tape.stuck() ? 2 : 1;
+            fail(why);
+        }
+
+        private void fail(String why) {
             boolean was = seen > 0;
+            told = true;
             close();
             bad = why;
-            // 一直打不开的，越试越慢，不和原厂的应用抢
-            wait = was || wait == 0 ? again() : Math.min(AGAIN_MOST, wait * 2);
+            wait = was || wait == 0 ? SOON : Math.min(MOST, wait * 2);
             failedAt = SystemClock.uptimeMillis();
             back.cam(id, why);
             for (Out o : new ArrayList<Out>(outs)) if (!o.failed(why)) { drop(o); outs.remove(o); }
@@ -359,32 +368,56 @@ final class Optics {
 
         void close() {
             turn++;
-            opening = false;
+            untap();
+            final Decoder d = tape;
             final Surface a = in;
             final SurfaceTexture b = st;
             final int t = name;
+            tape = null;
             in = null;
             st = null;
             name = 0;
             if (b != null) b.setOnFrameAvailableListener(null);
             final Runnable free = () -> { if (a != null) a.release(); if (b != null) b.release(); };
-            end(() -> {
-                // 画面线程已经走了，就在这里放
+            // 解码器还往这块画布上写，等它停了再放。那时画面线程要是已经走了，就当场放
+            final Runnable then = () -> {
                 if (!h.post(() -> {
                     free.run();
                     if (t != 0 && dpy != null) { EGL14.eglMakeCurrent(dpy, idle, idle, ctx); GLES20.glDeleteTextures(1, new int[]{t}, 0); }
                 })) free.run();
-            });
+            };
+            if (d == null) { then.run(); return; }
+            d.close(then);
+            old.add(d);
         }
 
-        void first() { back.cam(id, null); }
+        /** 几个去处都不着急 */
+        private boolean lazy() {
+            for (Out o : outs) if (!o.slow) return false;
+            return !outs.isEmpty();
+        }
+
+        /** 多了一个去处 */
+        void joined() { if (!lazy()) rush(); }
+
+        /** 少了一个去处 */
+        void left() { if (tape != null && !slow && (outs.isEmpty() || lazy())) tape.keys(slow = true); }
+
+        /** 马上要看流畅的：从手上这一组重新送一遍，不用等下一张完整的 */
+        void rush() {
+            if (tape == null || !slow) return;
+            slow = false;
+            tape.keys(false);
+            untap();
+            tap();
+        }
 
         private void frame() {
             EGL14.eglMakeCurrent(dpy, idle, idle, ctx);
             try { for (; fresh > 0; fresh--) st.updateTexImage(); }
             catch (RuntimeException e) { fail("画面取不出来"); return; }
             long now = SystemClock.uptimeMillis();
-            if (seen == 0) first();
+            if (seen == 0) { bads = 0; if (told) { told = false; back.cam(id, null); } }
             seen = now;
             quiet = false;
             for (Out o : new ArrayList<Out>(outs)) give(o, now);
@@ -466,147 +499,6 @@ final class Optics {
         GLES20.glBindBuffer(kind, v[0]);
         GLES20.glBufferData(kind, bytes, b, GLES20.GL_STATIC_DRAW);
         return v[0];
-    }
-
-    /** 安卓的一路摄像头 */
-    private final class Camera extends Feed {
-        private CameraDevice dev;
-
-        Camera(String id, Size size) { super(id, size); }
-
-        @Override boolean running() { return dev != null; }
-
-        /** 本来就开着、有画面的，不会再报一次，这里补上，免得一直当成没开成 */
-        @Override void joined() { if (dev != null && seen > 0) back.cam(id, null); }
-
-        @SuppressLint("MissingPermission")
-        @Override void begin(final int me) {
-            try {
-                cm.openCamera(id, new CameraDevice.StateCallback() {
-                    @Override public void onOpened(CameraDevice d) {
-                        if (me != turn) { d.close(); return; }
-                        opening = false;
-                        dev = d;
-                        ask(me);
-                    }
-                    @Override public void onDisconnected(CameraDevice d) { d.close(); if (me == turn) fail("被别的应用占去了"); }
-                    @Override public void onError(CameraDevice d, int code) { d.close(); if (me == turn) fail(say(code)); }
-                }, h);
-            } catch (CameraAccessException e) { fail(e.getReason() == CameraAccessException.CAMERA_IN_USE ? say(1) : e.getReason() == CameraAccessException.MAX_CAMERAS_IN_USE ? say(2) : e.getReason() == CameraAccessException.CAMERA_DISABLED ? say(3) : say(4)); }
-            catch (SecurityException e) { fail("没有允许使用摄像头"); }
-            catch (RuntimeException e) { fail("打不开：" + e.getMessage()); }
-        }
-
-        private void ask(final int me) {
-            try {
-                final CaptureRequest.Builder b = dev.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-                b.addTarget(in);
-                dev.createCaptureSession(Collections.singletonList(in), new CameraCaptureSession.StateCallback() {
-                    @Override public void onConfigured(CameraCaptureSession s) {
-                        if (me != turn || dev == null) return;
-                        try { s.setRepeatingRequest(b.build(), null, h); }
-                        catch (CameraAccessException | RuntimeException e) { fail("开始不了：" + e.getMessage()); }
-                    }
-                    @Override public void onConfigureFailed(CameraCaptureSession s) { if (me == turn) fail("这一路的画面格式用不了"); }
-                }, h);
-            } catch (CameraAccessException | RuntimeException e) { fail("开始不了：" + e.getMessage()); }
-        }
-
-        @Override void end(Runnable then) {
-            if (dev != null) { try { dev.close(); } catch (RuntimeException e) { /* 摄像头服务先没了 */ } }
-            dev = null;
-            then.run();
-        }
-    }
-
-    /** 环视的一路：收核心送来的 H.264，自己解。断了由核心去重开，这里一直等着 */
-    private final class Ring extends Feed {
-        private Decoder tape;
-        private Eyes.Watch from;
-        /** 解码器连着坏了几次；坏的话已经告诉过核心，好了也要说一声 */
-        private int bads;
-        private boolean told, slow;
-
-        Ring(String id, Size size) { super(id, size); }
-
-        @Override boolean running() { return tape != null; }
-        @Override boolean fails() { return false; }
-        @Override long stay() { return STAY; }
-        @Override long again() { return SOON; }
-
-        @Override void begin(final int me) {
-            int jams = 0;
-            for (Iterator<Decoder> i = old.iterator(); i.hasNext(); ) {
-                long t = i.next().closing();
-                if (t < 0) i.remove(); else if (t > LATE) jams++;
-            }
-            if (jams >= JAMS) { fail("解码器卡住了，等它缓过来"); return; }
-            final Decoder d = tape = new Decoder(in, size.getWidth(), size.getHeight(), bads > 1, null, new Decoder.Host() {
-                @Override public void shown() { }
-                @Override public void bad(final String why) { h.post(() -> { if (me == turn) ill(why); }); }
-            });
-            opening = false;
-            slow = lazy();
-            d.keys(slow);
-            tap();
-        }
-
-        private void tap() {
-            from = back.raw(id, tape);
-            if (from == null) fail("环视摄像头已经关掉了"); else taps.add(from);
-        }
-
-        private void untap() {
-            if (from == null) return;
-            from.close();
-            taps.remove(from);
-            from = null;
-        }
-
-        /** 解码器不行了。卡住的多半是显卡里的那个，下一次直接换软件的 */
-        private void ill(String why) {
-            bads += tape.stuck() ? 2 : 1;
-            fail(why);
-        }
-
-        @Override void fail(String why) {
-            told = true;
-            super.fail(why);
-        }
-
-        /** 几个去处都不着急 */
-        private boolean lazy() {
-            for (Out o : outs) if (!o.slow) return false;
-            return !outs.isEmpty();
-        }
-
-        @Override void joined() { if (!lazy()) rush(); }
-
-        /** 从手上这一组重新送一遍，不用等下一张完整的 */
-        @Override void rush() {
-            if (tape == null || !slow) return;
-            slow = false;
-            tape.keys(false);
-            untap();
-            tap();
-        }
-
-        @Override void left() { if (tape != null && !slow && (outs.isEmpty() || lazy())) tape.keys(slow = true); }
-
-        @Override void first() { bads = 0; if (told) { told = false; back.cam(id, null); } }
-
-        @Override void end(Runnable then) {
-            untap();
-            Decoder d = tape;
-            tape = null;
-            if (d == null) { then.run(); return; }
-            d.close(then);
-            old.add(d);
-        }
-    }
-
-    private static String say(int code) {
-        return code == 1 ? "被别的应用占着" : code == 2 ? "车机不让同时开这么多路" : code == 3 ? "系统不让用摄像头" : code == 5 ? "系统的摄像头服务出错了" : "摄像头出错了";
     }
 
     /** 在 drawn 里调用：把刚画好的读出来。b 是用来倒一下手的，w×h×4 大 */

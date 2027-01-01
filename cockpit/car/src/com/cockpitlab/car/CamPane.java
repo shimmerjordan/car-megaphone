@@ -12,7 +12,6 @@ import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.util.Size;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -45,7 +44,7 @@ abstract class CamPane {
 
     abstract void move(Eyes.Pane to);
     abstract void close();
-    /** 环视的这一路为什么没有画面，好了是空的 */
+    /** 这一路为什么没有画面，好了是空的 */
     void told(String text) { }
     /** 开着的时候半秒来一次：画面停没停 */
     void check(long now) { }
@@ -105,7 +104,7 @@ abstract class CamPane {
         /** 说过没有画面了，下一张画好了再说有 */
         private volatile boolean hid = true;
 
-        Slot(Eyes.Pane p, final Place at, final Optics optics, Size size, float wider, Eyes.Back back) {
+        Slot(Eyes.Pane p, final Place at, final Optics optics, float wider, Eyes.Back back) {
             super(p);
             this.optics = optics;
             this.at = at;
@@ -118,7 +117,7 @@ abstract class CamPane {
                 @Override void broke(String why) { UI.post(at::anew); super.broke(why); }
             };
             out.wider = wider;
-            optics.add(p.cam, size, out);
+            optics.add(p.cam, out);
         }
 
         @Override void move(Eyes.Pane to) { p = to; }
@@ -136,7 +135,6 @@ abstract class CamPane {
         private static final int FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
         private final Optics optics;
-        private final Size size;
         private final Eyes.Back back;
         private final Presentation pres;
         private Shown out;
@@ -145,10 +143,9 @@ abstract class CamPane {
         private volatile boolean hid;
         private Runnable late = () -> { };
 
-        Dash(App app, Eyes.Pane p, Optics optics, Size size, final Eyes.Back back) {
+        Dash(App app, Eyes.Pane p, Optics optics, final Eyes.Back back) {
             super(p);
             this.optics = optics;
-            this.size = size;
             this.back = back;
             Display d = ((DisplayManager) app.getSystemService(Context.DISPLAY_SERVICE)).getDisplay(p.display);
             if (d == null) throw new IllegalStateException("仪表那块屏不在了");
@@ -166,7 +163,7 @@ abstract class CamPane {
 
         private void place() {
             WindowManager.LayoutParams l = pres.getWindow().getAttributes();
-            l.setTitle("座舱工坊 转向");
+            l.setTitle("鸣野 转向");
             l.gravity = Gravity.TOP | Gravity.START;
             l.x = p.x;
             l.y = p.y;
@@ -216,7 +213,7 @@ abstract class CamPane {
                 @Override void quiet() { optics.blank(this); }
                 @Override boolean failed(String why) { quiet(); return true; }
             };
-            optics.add(p.cam, size, out);
+            optics.add(p.cam, out);
         }
 
         private void stop() {
@@ -261,7 +258,6 @@ abstract class CamPane {
         private final FrameLayout root;
         private final Eyes.Back back;
         private final Optics optics;
-        private final Size size;
         private final int[] room;
         private Shown out;
         /** 现在盖着字，下一张画好了才揭开 */
@@ -272,10 +268,9 @@ abstract class CamPane {
         private int remade;
         private long remadeAt;
 
-        Float(App app, Cockpit c, Eyes.Pane p, Optics optics, Size size, Eyes.Back back) {
+        Float(App app, Cockpit c, Eyes.Pane p, Optics optics, Eyes.Back back) {
             super(p);
             this.optics = optics;
-            this.size = size;
             this.back = back;
             room = app.platform().eyes().room();
             wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
@@ -284,7 +279,7 @@ abstract class CamPane {
             l = new WindowManager.LayoutParams(p.w, p.h, p.x, p.y, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | (page ? WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED : 0) | (words ? WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE : 0), PixelFormat.TRANSLUCENT);
             l.gravity = Gravity.TOP | Gravity.START;
-            l.setTitle("座舱工坊 小窗");
+            l.setTitle("鸣野 小窗");
             root = new FrameLayout(page ? app : plain(app));
             if (words) {
                 root.setBackground(box(0xE6B3261E, round));
@@ -330,7 +325,7 @@ abstract class CamPane {
                         @Override void quiet() { cover("画面停了"); }
                         @Override boolean failed(String why) { cover(why); return true; }
                     };
-                    optics.add(p.cam, size, out);
+                    optics.add(p.cam, out);
                 }
                 @Override public void surfaceDestroyed(SurfaceHolder s) { stop(); }
             });

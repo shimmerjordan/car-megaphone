@@ -275,7 +275,7 @@ public final class DebugApi implements HttpServer.Handler {
                 "theme", "换主题", "qnxlink", "实车数据", "web", "改画面设置", "layoutSave", "存模板", "layoutDrop", "删模板", "fgonly", "仅前台投屏", "install", "安装", "update", "更新",
                 "steerHeat", "方向盘加热", "steerHeatSettings", "打开无障碍设置", "steerHeatDump", "记下空调按钮",
                 "mediaMove", "调整轮播顺序", "mediaDrop", "删除轮播媒体",
-                "camSet", "改摄像头设置", "camSeat", "认摄像头", "camSure", "确认环视的位置", "camLook", "调摄像头画面", "camTry", "试一下转向小窗", "camAsk", "要摄像头权限", "camWindow", "要悬浮窗权限", "camAgain", "重新启用摄像头"};
+                "camSet", "改摄像头设置", "camSeat", "认摄像头", "camSure", "确认环视的位置", "camLook", "调摄像头画面", "camTry", "试一下转向小窗", "camWindow", "要悬浮窗权限", "camAgain", "重新启用摄像头"};
         for (int i = 0; i < a.length; i += 2) if (a[i].equals(act)) return a[i + 1];
         return act;
     }
