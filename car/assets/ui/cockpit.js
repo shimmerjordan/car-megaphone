@@ -227,6 +227,7 @@ function deckSet() {
   var d = S.deck, on = d.want;
   return (d.can === 'os' ? line('这台车机用不了', '需要安卓 9 或更高的系统')
     : line('启用仪表盘功能', on ? d.can ? '还差一步：重新安装一次' : '左上角可以在「喊话」和「座舱」之间切换' : '中控面板、仪表盘、抬头显示、行车影像', sw('deckTurn', on)))
+    + (d.old && d.can !== 'os' ? line('请卸载旧的「座舱工坊」', '它的功能已经合并到鸣野。两个一起开会抢仪表屏，也更卡', btn('deckOld', '去卸载', 'hi')) : '')
     + (on && d.can === 'again' ? line('重新安装', '现在装着的安装包还没有这项功能，覆盖安装一次就好，设置都保留', btn('autoAgain:deck', '重新安装', 'hi')) : '')
     + (on && !d.can ? line('座舱', d.up ? '正在运行' : '没有运行，打开座舱或投屏时自动启动', btn('deckSide:deck', '打开', 'hi')) + line('系统权限', '用到哪项才要哪项', btn('page:perm', '查看')) : '')
     + '<div class="sub">使用前请知道</div>' + deckTerms();
@@ -235,9 +236,15 @@ function deckSet() {
 var DeckDo = {
   deckSide: deckSide,
   deckTurn: function (v) {
+    if (v === '1' && S.deck.old) return sheet('先卸载「座舱工坊」', function () {
+      return '<p class="para">车机里还装着旧的「座舱工坊」，它的功能已经合并到鸣野。两个一起开会抢仪表屏，也更卡。</p><div class="foot">' + btn('deckOld', '去卸载', 'hi') + btn('deckAnyway', '已经卸载，继续') + '</div>';
+    });
     if (v === '1') return deckAskSheet();
     api('deck', {op: 'turn', on: false}).then(function () { toast('仪表盘已关闭，画面已收回'); refresh(); });
   },
+  deckOld: function () { api('deck', {op: 'old'}); },
+  /** 刚在系统里卸掉的，软件过几秒才知道 */
+  deckAnyway: function () { refresh().then(function () { if (S.deck.old) toast('还装着，请先卸载'); else deckAskSheet(); }); },
   deckNo: function () { closeSheet(); if (S.deck.want) api('deck', {op: 'turn', on: false}).then(refresh); },
   deckYes: function () {
     if (deckLeft) return;

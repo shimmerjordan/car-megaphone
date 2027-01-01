@@ -667,15 +667,17 @@ body.show{background:none}
 .qrbug h2{font-size:.42rem}
 .qrbug p{margin-top:.06rem;font-size:.3rem;line-height:1.5;color:var(--t2)}
 /* 使用声明（credit.js） */
-.nt{display:grid;grid-template-columns:11rem minmax(0,1fr);grid-gap:.7rem}
-.nt .told{margin-bottom:.12rem;font-size:.36rem;line-height:1.45}
+/* 左边说明和按钮要一眼看全，右边的名单长，自己滚 */
+.nt{display:grid;grid-template-columns:11.6rem minmax(0,1fr);grid-gap:.7rem;height:7.18rem}
+.nt .told{margin-bottom:.12rem;font-size:.35rem;line-height:1.42}
+.nt .works{overflow-y:auto;padding-right:.2rem}
 #sheet .nt .foot{margin-top:.15rem}
 .who{display:flex;align-items:center;padding:.16rem .24rem;border-radius:.2rem;background:var(--s2)}
 .who img{flex:none;width:2.1rem;height:2.1rem;margin-right:.36rem;border-radius:.12rem;background:#FFF;image-rendering:pixelated}
 .who .b{font-size:.46rem}
 .who p{margin-top:.04rem;font-size:.33rem;line-height:1.45;color:var(--t2)}
-.works>div+div{display:flex;padding:.04rem 0;border-top:1px solid var(--line);font-size:.31rem;line-height:1.32}
-.works>div+div>div{flex:none;width:4.9rem}
+.works>div:not(.sub){display:flex;padding:.04rem 0;border-top:1px solid var(--line);font-size:.31rem;line-height:1.32}
+.works>div:not(.sub)>div{flex:none;width:4.9rem}
 .works p{flex:1;min-width:0;padding-top:.02rem;font-size:.26rem;line-height:1.32;color:var(--t2)}
 .diag{font:400 .27rem/1.55 monospace;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text}
 .ask{display:flex;align-items:center}
@@ -880,8 +882,8 @@ body.show{background:none}
 .notes.few+.para{margin-top:.12rem;font-size:.29rem}
 #sheet .foot+.foot{margin-top:.16rem}
 #sheet .foot+.foot .btn{height:1rem}
-.notes::-webkit-scrollbar{width:.08rem}
-.notes::-webkit-scrollbar-thumb{background:var(--s3)}
+.notes::-webkit-scrollbar,.works::-webkit-scrollbar{width:.08rem}
+.notes::-webkit-scrollbar-thumb,.works::-webkit-scrollbar-thumb{background:var(--s3)}
 .prog{height:.3rem;border-radius:.06rem;background:var(--s3);overflow:hidden;margin:.1rem 0 .2rem}
 .prog i{display:block;height:100%;background:var(--on)}
 

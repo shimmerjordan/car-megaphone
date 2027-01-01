@@ -8,6 +8,7 @@
 var NOTICE = '此为免费分享的开源软件，严禁一切商业盈利行为。如有任何收费均为侵权行为，欢迎向原作者反映，协助索赔。';
 /** 免责说明 */
 var DISCLAIM = '本软件仅供学习，自愿试用，作者不对使用产生的一切损失负责。';
+var ROAD = '开车请以原车仪表和实际路况为准。本软件显示的数据和画面可能延迟、出错、卡住，不能当作驾驶依据。';
 /** 请大家帮着适配别的车型。path = 上报在哪一页，两边不一样 */
 function invite(path) { return '欢迎不同车型的车友测试，在「' + path + '」提交报告，帮助更快适配更多车型。'; }
 var AUTHOR = {name: 'shimmerjordan', web: 'github.com/shimmerjordan', repo: 'github.com/shimmerjordan/car-megaphone', mail: 'shimmerjordan@foxmail.com', community: 'https://www.axureshow.com/project/ez9Ypf0l/'};
@@ -21,14 +22,26 @@ var WORKS = [
   ['QNX Neutrino 官方文档', '车外系统的命令用法'],
   ['engine-sim、brul.app', '声浪参考了它们的方法和玩法，代码、声音、图片都是另做的', 'github.com/ange-yaghi/engine-sim'],
   ['思源黑体、Barlow 等字体', '界面和仪表用，SIL OFL 1.1 许可'],
-  ['自带的趣味提示音', '来自网络，版权归原作者，请勿商用']
+  ['自带的趣味提示音', '来自网络，版权归原作者，请勿商用'],
+  /* 下面这些是仪表盘功能用到的 */
+  ['Tank 400 车模', '作者 teenlin3，CC BY 4.0 许可，改了比例，切开了车门和车轮', 'sketchfab.com/3d-models/5029bd364aa9408aace2e4254fb93e95'],
+  ['Animagine XL 4.0', '画了几套仪表的背景，CreativeML Open RAIL++-M 许可', 'huggingface.co/cagliostrolab/animagine-xl-4.0'],
+  ['tank400-surround-dashcam', '作者 yonah0704，参考了看到环视画面的办法', 'github.com/yonah0704/tank400-surround-dashcam'],
+  ['H9-cluster', '作者 Arkasha18，参考了长城车机内部怎么连', 'github.com/Arkasha18/H9-cluster'],
+  ['haval-app-tool-multimidia', '作者 bobaoapae，参考了长城车机的结构', 'github.com/bobaoapae/haval-app-tool-multimidia'],
+  ['amap-dim-bridge', '作者 monkey-wenjun，参考了高德转向信息的格式', 'github.com/monkey-wenjun/amap-dim-bridge'],
+  ['fdbus', '作者 jeremyczhen，车内总线的消息格式', 'github.com/jeremyczhen/fdbus'],
+  ['zhpilot', '作者 proyy，参考了转速、油门在哪条消息里', 'github.com/proyy/zhpilot'],
+  ['LRCLIB', '播放器不给歌词时从这里找', 'lrclib.net']
 ];
 /* 给本项目提交过代码的人，和 GitHub 上的名单一样。少了谁 contract_test.js 会说 */
 var PEOPLE = ['shimmerjordan', 'BianLei'];
+/* 给过专业知识指导、上车帮忙测试的车友 */
+var FRIENDS = ['@xuxingyang', '@小伟汽车电瓶电器空调', '@阿良', '@zhangyunhao'];
 
 /** 项目一行一个。row(名字, 说明, 网址) 画一行 */
 function worksRows(row) { return WORKS.map(function (x) { return row(x[0], x[1], x[2]); }).join(''); }
-function peopleRow(row) { return row('贡献者', PEOPLE.join('、'), AUTHOR.repo); }
+function peopleRow(row) { return row('贡献者', PEOPLE.join('、'), AUTHOR.repo) + row('感谢车友', FRIENDS.join('、') + ' 等，专业知识指导和上车测试'); }
 
 var noticed = false;
 /**

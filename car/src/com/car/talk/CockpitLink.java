@@ -361,6 +361,29 @@ final class CockpitLink implements ServiceConnection {
         pump.start();
     }
 
-    /** 给界面看的 */
-    JSONObject json() throws JSONException { return new JSONObject().put("on", on()).put("want", wanted()).put("can", can()).put("up", up()); }
+    /** 座舱的诊断包。它在跑就让它现做一份，没在跑是 null。会等，不能在主线程上 */
+    File report() {
+        IBinder b = gate;
+        String s = b == null ? null : Gate.call(b, "{\"act\":\"report\"}");
+        try {
+            File f = s == null ? null : new File(new JSONObject(s).optString("path"));
+            return f != null && f.isFile() ? f : null;
+        } catch (JSONException e) { return null; }
+    }
+
+    /** 以前单独装的那个座舱。两个一起开会抢仪表屏，登录也不够用 */
+    static final String OLD = "com.cockpitlab.car";
+    private boolean old;
+    private long oldAt;
+    private synchronized boolean old() {
+        long now = SystemClock.elapsedRealtime();
+        if (oldAt == 0 || now - oldAt > 5000) {
+            oldAt = now;
+            try { old = app.getPackageManager().getApplicationInfo(OLD, 0).enabled; } catch (PackageManager.NameNotFoundException | RuntimeException e) { old = false; }
+        }
+        return old;
+    }
+
+    /** 给界面看的。old = 以前的「座舱工坊」还装着 */
+    JSONObject json() throws JSONException { return new JSONObject().put("on", on()).put("want", wanted()).put("can", can()).put("up", up()).put("old", old()); }
 }

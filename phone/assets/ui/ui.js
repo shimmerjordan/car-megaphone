@@ -893,7 +893,7 @@ function carOutSheet() {
 
 function credit(t, d, url) { return row(t, d, '', url ? 'web:https://' + url : ''); }
 function noticePage() {
-  return '<div class="nt"><p class="para told">' + NOTICE + '</p><p class="para told">' + DISCLAIM + '</p><p class="para told">' + invite('设置 → 上报问题') + '</p>' + row('交流群与提意见', '加入车友群，反馈问题或提建议', '', 'issues') + row('作者主页', AUTHOR.web, '', 'web:https://' + AUTHOR.web) + row('作者邮箱', AUTHOR.mail, '复制', 'mail') + peopleRow(credit)
+  return '<div class="nt"><p class="para told">' + NOTICE + '</p><p class="para told">' + DISCLAIM + '</p><p class="para told">' + ROAD + '</p><p class="para told">' + invite('设置 → 上报问题') + '</p>' + row('交流群与提意见', '加入车友群，反馈问题或提建议', '', 'issues') + row('作者主页', AUTHOR.web, '', 'web:https://' + AUTHOR.web) + row('作者邮箱', AUTHOR.mail, '复制', 'mail') + peopleRow(credit)
     + '<div class="sub"><span>参考和用到的项目</span></div>' + worksRows(credit) + '</div><div class="foot">' + btn('close', '知道了', 'hi') + '</div>';
 }
 function noticeSeen() { api('me/set', {noticed: true}).then(pull); }

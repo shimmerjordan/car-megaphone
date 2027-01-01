@@ -120,10 +120,12 @@ const lost2 = lostIn(every + bareJava(java), '车机').concat(lostIn(ph + bareJa
 check(!lost2.length, '界面、提示、文档里提到的页面都真的有', [...new Set(lost2)].join('，'));
 
 console.log('== 使用声明');
-const about = vm.runInNewContext(credit + ';({NOTICE,DISCLAIM,AUTHOR,WORKS,PEOPLE})', {}), log = require('child_process').spawnSync('git', ['-C', top, 'log', '--format=%aN'], {encoding: 'utf8'});
+const about = vm.runInNewContext(credit + ';({NOTICE,DISCLAIM,ROAD,AUTHOR,WORKS,PEOPLE,FRIENDS})', {}), log = require('child_process').spawnSync('git', ['-C', top, 'log', '--format=%aN'], {encoding: 'utf8'});
 const people = log.status === 0 ? [...new Set(log.stdout.split('\n').filter(x => x && !/\[bot\]$/.test(x)))] : [];
 check(!lack(people, about.PEOPLE).length, '提交过代码的人都在贡献者里，少了就加进 credit.js（两端各一份）', lack(people, about.PEOPLE).join(' ') || about.PEOPLE.join(' '));
 check(/仅供学习/.test(about.DISCLAIM) && /自愿试用/.test(about.DISCLAIM) && /不对使用产生的一切损失负责/.test(about.DISCLAIM) && every.includes("'</p><p class=\"para told\">' + DISCLAIM") && ph.includes("'</p><p class=\"para told\">' + DISCLAIM"), '免责说明：学习用、自愿试用、不对损失负责，两端都显示');
+check(/以原车仪表/.test(about.ROAD) && /不能当作驾驶依据/.test(about.ROAD) && every.includes("'</p><p class=\"para told\">' + ROAD") && ph.includes("'</p><p class=\"para told\">' + ROAD"), '两端都写明：开车以原车仪表为准');
+check(['xuxingyang', '小伟汽车电瓶电器空调', '阿良', 'zhangyunhao'].every(x => about.FRIENDS.includes('@' + x)) && /teenlin3，CC BY 4\.0/.test(JSON.stringify(about.WORKS)), '感谢了帮忙的车友；车模写明作者和许可');
 check(/^此为免费分享的开源软件，严禁一切商业盈利行为。/.test(about.NOTICE) && /^github\.com\/[\w-]+$/.test(about.AUTHOR.web) && about.AUTHOR.repo.startsWith(about.AUTHOR.web + '/') && /^[\w.-]+@[\w.-]+$/.test(about.AUTHOR.mail) && link.Down.includes('"' + about.AUTHOR.repo.slice(11) + '"'), '作者的主页、项目、邮箱都写了');
 check(/putInt\("noticed", AppVersion\.CODE\)/.test(java.TalkHost) && /getInt\("noticed", 0\) >= AppVersion\.CODE/.test(java.TalkHost) && /putInt\("noticed", AppVersion\.CODE\)/.test(pjava.Host) && /getInt\("noticed", 0\) >= AppVersion\.CODE/.test(pjava.Host) && /"guided", "noticed"[,)]/.test(java.TalkHost), '两端都记着看过的是哪一版，更新以后再弹一次；恢复默认设置不会再弹');
 
@@ -261,6 +263,17 @@ const name = (manifest.match(/versionName="([^"]+)"/) || [])[1], num = (manifest
 check(link.AppVersion.includes('NAME = "' + name + '"') && link.AppVersion.includes('CODE = ' + num + ';'), '版本号两处一致', name + ' / ' + num);
 const parts = all(/android:name="\.(\w+)"/g, manifest);
 check(parts.every(p => java[p]), '清单里的组件都有代码', parts.join(' '));
+
+console.log('== 座舱');
+/* 座舱的组件写在鸣野的清单里，代码在 cockpit/car 下面。CockpitLink 靠清单里有没有它们，判断要不要重新安装 */
+const deckSrc = path.join(ROOT, '../cockpit/car/src/com/cockpitlab/car'), deckParts = all(/android:name="com\.cockpitlab\.car\.([\w$]+)"/g, manifest), deckNeed = all(/"com\.cockpitlab\.car\.([\w$]+)"/g, java.CockpitLink);
+check(deckParts.length > 3 && deckParts.every(x => { const [a, b] = x.split('$'), f = path.join(deckSrc, a + '.java'); return fs.existsSync(f) && (!b || new RegExp('class ' + b + ' ').test(fs.readFileSync(f, 'utf8'))); }), '清单里座舱的组件都有代码', deckParts.join(' '));
+check(!lack(deckNeed, deckParts).length, '判断要不要重新安装时看的组件，清单里都有', lack(deckNeed, deckParts).join(' '));
+check(['MediaListener', 'SteerHeatService'].every(x => new RegExp('com\\.cockpitlab\\.car\\.' + x + '"[^>]*android:enabled="false"').test(manifest)), '读歌名、方向盘加热平时关着，用到才打开');
+const deckText = vm.runInNewContext(cockpit.slice(cockpit.indexOf('var DECK_TERMS'), cockpit.indexOf('function deckTerms')) + ';DECK_TERMS.map(function(x){return x.join("")}).join("")+DECK_DUTY', {});
+check(/以原车仪表/.test(deckText) && /卡住/.test(deckText) && /后视镜/.test(deckText) && /事故/.test(deckText) && /使用者自己承担/.test(deckText) && /errObj\("要先看完说明"\)/.test(java.TalkHost), '打开仪表盘前的免责声明：以原车为准、会卡住、后果自负，没看完后台也不给开');
+const news = fs.readFileSync(path.join(top, 'CHANGELOG.md'), 'utf8').replace(/\r/g, '').split(/^## /m).filter(x => x.startsWith('2.0.0'))[0] || '';
+check(/风险/.test(news) && /以原车仪表为准/.test(news) && /默认关闭/.test(news), '更新记录里写明了仪表盘的风险');
 
 console.log('== 自己换版本');
 const both = [manifest, read('../phone/AndroidManifest.xml')], mine = Object.assign({}, java, link), pj = path.join(ROOT, '../phone/src/com/car/talk/phone');

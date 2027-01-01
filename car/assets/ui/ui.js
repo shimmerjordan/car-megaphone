@@ -868,7 +868,7 @@ var P = {
     return '<div class="gifts"><div><img src="thanks.png"><div><h2>支持作者</h2><p>微信扫码，自愿打赏，不影响任何功能。</p></div></div>'
       + '<div><img class="px" src="community.png"><div><h2>交流群与提意见</h2><p>手机扫码进车友群、提意见或反馈问题。</p></div></div></div>'
       + line('鸣野 ' + esc(U.version), '免费、开源，严禁商业盈利', btn('notice', '使用声明'))
-      + '<div class="sub" style="margin-top:.3rem">参考和用到的项目</div>' + worksRows(credit) + peopleRow(credit)
+      + peopleRow(credit) + '<div class="sub" style="margin-top:.3rem">参考和用到的项目</div>' + worksRows(credit)
       + line('使用提醒', '居民区、学校、医院附近和夜间请少用，行驶中请由乘客操作');
   }
 };
@@ -921,8 +921,8 @@ function carOutSheet() {
 function credit(t, d, url) { return line(t, d + (url ? '<br>' + url : '')); }
 function noticePage() {
   function small(t, d, url) { return '<div><div>' + t + '</div><p>' + d + (url ? '<br>' + url : '') + '</p></div>'; }
-  return '<div class="nt"><div><p class="para told">' + NOTICE + '</p><p class="para told">' + DISCLAIM + '</p><p class="para told">' + invite('设置 → 上报问题') + '</p><div class="who"><img src="community.png"><div><div class="b">' + AUTHOR.name + '</div><p>扫码进群与反馈<br>' + AUTHOR.web + '<br>' + AUTHOR.mail + '</p></div></div>'
-    + '<div class="foot">' + btn('close', '知道了', 'hi') + '</div></div><div class="works"><div class="sub">参考和用到的项目</div>' + worksRows(small) + peopleRow(small) + '</div></div>';
+  return '<div class="nt"><div><p class="para told">' + NOTICE + '</p><p class="para told">' + DISCLAIM + '</p><p class="para told">' + ROAD + '</p><div class="who"><img src="community.png"><div><div class="b">' + AUTHOR.name + '</div><p>扫码进群与反馈<br>' + AUTHOR.web + '<br>' + AUTHOR.mail + '</p></div></div>'
+    + '<div class="foot">' + btn('close', '知道了', 'hi') + '</div></div><div class="works"><p class="para told">' + invite('设置 → 上报问题') + '</p>' + peopleRow(small) + '<div class="sub">参考和用到的项目</div>' + worksRows(small) + '</div></div>';
 }
 function noticeSeen() { api('settings', {noticed: true}).then(refresh); }
 

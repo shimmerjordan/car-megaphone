@@ -6,6 +6,7 @@ import com.car.talk.link.Log;
 
 import org.json.JSONException;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -22,11 +23,12 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
  * 排查问题用的一包，手机来取、上报问题时才现做：
- * 车上各处的状态、车辆信号的流水、车外系统的日志、软件的操作记录和运行记录、检查结果、车机情况、车型配置、信号记忆库、黑匣子。
+ * 车上各处的状态、车辆信号的流水、车外系统的日志、软件的操作记录和运行记录、检查结果、车机情况、车型配置、信号记忆库、黑匣子，开过仪表盘的还有座舱的报告和日志。
  */
 final class LogPack {
     /** 上报最多收 8 MB，手机还要加上它自己的。黑匣子从新到旧放，放到这么大为止 */
@@ -66,6 +68,7 @@ final class LogPack {
             try { put(z, "车机/车型配置.json", Cars.export(c, Cars.now(c).name, car.learned()).json().toString(1)); }
             catch (JSONException | IOException e) { Log.w("LogPack", "车型配置没放进去: " + e); }
             put(z, "车机/信号记忆库.json", Scenes.get(c).book().text());
+            cockpit(c, z);
             List<File> all = new ArrayList<File>();
             for (String k : new String[]{BlackBox.LEARN, BlackBox.TRIAL, BlackBox.BOOT, BlackBox.LOCK}) all.addAll(BlackBox.list(k));
             Collections.sort(all, new Comparator<File>() { @Override public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); } });
@@ -78,6 +81,34 @@ final class LogPack {
             }
         } catch (IOException | RuntimeException e) { f.delete(); throw e; }
         return f;
+    }
+
+    /** 座舱的报告和日志。它在跑就让它现做一份；没在跑，只放它留下的日志。没开过仪表盘的什么也没有 */
+    private static void cockpit(final Context c, ZipOutputStream z) {
+        File kept = new File(c.getFilesDir(), "cockpit/logs");
+        if (!kept.isDirectory()) return;
+        FutureTask<File> now = new FutureTask<File>(new Callable<File>() { @Override public File call() { return CockpitLink.get(c).report(); } });
+        new Thread(now, "cockpit-report").start();
+        File f = null;
+        try { f = now.get(10, TimeUnit.SECONDS); } catch (TimeoutException | InterruptedException | ExecutionException e) { Log.w("LogPack", "座舱没有回答: " + e); }
+        try {
+            if (f == null) {
+                File[] l = kept.listFiles();
+                if (l != null) for (File x : l) try (InputStream in = new FileInputStream(x)) { put(z, "座舱/logs/" + x.getName(), com.cockpitlab.core.log.BlackBox.clean(text(in))); }
+                return;
+            }
+            try (ZipInputStream in = new ZipInputStream(new FileInputStream(f))) {
+                for (ZipEntry e; (e = in.getNextEntry()) != null; ) put(z, "座舱/" + e.getName().replace("车机/", ""), text(in));
+            }
+        } catch (IOException | RuntimeException e) { Log.w("LogPack", "座舱的日志没放进去: " + e); }
+        finally { if (f != null) f.delete(); }
+    }
+
+    private static String text(InputStream in) throws IOException {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        byte[] b = new byte[16384];
+        for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
+        return o.toString("UTF-8");
     }
 
     private static void put(ZipOutputStream z, String name, String text) throws IOException {

@@ -1738,7 +1738,7 @@ public class TalkHost {
         return deck.json().put("read", sp.getInt("cockpit_read", 0) >= COCKPIT_TERMS).put("side", sp.getBoolean("cockpit_side", false)).put("ver", AppVersion.CODE);
     }
 
-    /** op: turn 开、关 / side 在看哪一边，cover = 页面把背景整个盖住了 / full 整屏、退出整屏 / apps 车机里的软件，open 打开一个 */
+    /** op: turn 开、关 / side 在看哪一边，cover = 页面把背景整个盖住了 / full 整屏、退出整屏 / apps 车机里的软件，open 打开一个 / old 去卸载以前的「座舱工坊」 */
     private JSONObject deck(JSONObject b) throws Exception {
         boolean yes = b.optBoolean("on");
         BoardActivity a = inline.get() != null ? null : ui;
@@ -1755,6 +1755,7 @@ public class TalkHost {
                 if (sp.getBoolean("cockpit_side", false) != yes) sp.edit().putBoolean("cockpit_side", yes).apply();          // 下次打开还在这一边
                 break;
             case "full": if (a != null) a.full(yes); break;
+            case "old": return openAppInfo(CockpitLink.OLD);
             case "open": {
                 String why = AppList.open(app, b.optString("id"));
                 if (why != null) return errObj(why);

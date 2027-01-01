@@ -945,6 +945,68 @@ const STEPS = {
     await js('refresh()'); await sleep(200); check(await kind() === '', '关掉以后不再出来');
     await go(base + '&notice=1&theme=light', '#sheet .nt'); await sleep(300); await shot('notice-light');
   },
+  /* 仪表盘：没打开时和以前一样；要看完说明才能打开；座舱那边一次只装一页，离开就拿掉 */
+  async deck() {
+    const base = 'http://127.0.0.1:' + HTTP + '/?bg=0', kind = () => js('sheetKind'), line = async t => (await js(`[].map.call(document.querySelectorAll('.detail .line'),function(e){return e.textContent}).join('\\n')`)).includes(t);
+    const set = async () => { await js(`go('setup');page='deck';V.setup.paint();1`); await sleep(200); }, frames = () => js(`document.querySelectorAll('iframe').length`), src = () => js(`(document.querySelector('.dk iframe')||{getAttribute:function(){return ''}}).getAttribute('src')`);
+    check(!await js(`document.querySelector('#side').innerHTML+document.querySelector('#decks').innerHTML`) && !await js(`document.body.classList.contains('duo')`) && !await frames(), '没打开：左上角没有多东西，也没有座舱的网页');
+    await set();
+    await shot('deck-off');
+    await tap('.detail .sw');
+    check(await kind() === 'deck' && /以原车仪表/.test(await text('#sheet .body')) && /使用者自己承担/.test(await text('#sheet .body')), '打开前先看说明：以原车仪表为准，后果自己承担');
+    await shot('deck-terms');
+    check(await js(`document.querySelector('[data-do=deckYes]').disabled`) && !await js('__mock.deck.want'), '先等几秒，不能直接点过去');
+    const fit = await js(`(function(){var b=document.querySelector('#sheet .body'),s=document.querySelector('#sheet').getBoundingClientRect();return b.scrollHeight<=b.clientHeight+1&&s.top>=0&&s.bottom<=innerHeight?'':[b.scrollHeight,b.clientHeight,s.top,s.bottom].join(' ')})()`);
+    check(!fit, '说明一屏看得全 ' + fit);
+    await js('deckLeft=1;1');
+    check(await till(`!document.querySelector('[data-do=deckYes]').disabled`), '看够时间，按钮亮了');
+    await sleep(600); await tap('[data-do=deckYes]');
+    check(await till(`__mock.deck.want&&__mock.deck.read&&document.body.classList.contains('duo')&&!sheetPaint`), '点了才打开，左上角多出两格');
+    await shot('deck-on');
+    await tap(doing('deckSide:deck'));
+    check(await till(`tab==='deck'&&DK.frame&&DK.frame.className==='on'`) && /\/web\/panel\.html/.test(await src()), '换到座舱，先看面板');
+    await sleep(400); await shot('deck-panel');
+    const odd = [];
+    for (const p of ['cluster', 'hud', 'eyes', 'set', 'panel']) {
+      await tap(`[data-tab="deck:${p}"]`);
+      if (!await till(`DK.at==='${p}'&&DK.frame&&DK.frame.className==='on'`) || await frames() !== 1 || !(await src()).includes(p === 'panel' ? 'panel.html' : 'page=' + p)) odd.push(p + ' ' + await src() + ' ' + await frames());
+    }
+    check(!odd.length, '五页都打得开，一次只有一个网页', odd.join('；'));
+    await js(`bridge('panel').eyes(JSON.stringify([{slot:'a',seat:'left',x:10,y:20,w:300,h:200}]));1`);
+    const eye = await js(`JSON.stringify([__mock.deck.eyes,Math.round(DK.frame.getBoundingClientRect().left*devicePixelRatio)])`).then(JSON.parse);
+    check(eye[0].length === 1 && eye[0][0].x === eye[1] + 10 && eye[0][0].w === 300 && eye[0][0].seat === 'left', '摄像头放哪里，按整块屏的位置报给车机', JSON.stringify(eye));
+    await js(`Mega.full(true);1`);
+    check(await js(`DK.full&&__mock.deck.full&&document.body.classList.contains('whole')`) && await js(`DK.frame.getBoundingClientRect().width>=innerWidth-1`), '面板可以铺满整屏');
+    await js('goBack();1');
+    check(!await js('DK.full') && await js(`tab==='deck'`), '按返回，先退出整屏');
+    await js(`deckGo('cluster');1`); await js('goBack();1');
+    check(await js(`DK.at`) === 'panel' && !await js('goBack()'), '再按回到面板，再按交还给系统');
+    await tap(doing('deckSide:talk'));
+    check(await till(`tab==='setup'`) && !await frames() && await js(`__mock.deck.eyes.length`) === 0, '换回喊话：回到原来那一页，座舱的网页拿掉，摄像头放开');
+    await js(`goSide('cockpit');1`);
+    check(await till(`tab==='deck'`), '点悬浮球、通知能直接过来');
+    await js(`goSide('talk');1`); await set();
+    await tap('.detail .sw');
+    check(await till(`!__mock.deck.want&&!document.body.classList.contains('duo')&&!document.querySelector('[data-do="deckSide:deck"]')`), '关掉：马上恢复原来的界面');
+    await go(base + '&deck=1&side=cockpit', '.dk iframe');
+    check(await till(`DK.frame&&DK.frame.className==='on'`), '上次停在座舱，再打开还在座舱');
+    await go(base + '&deck=again', '#stage'); await set();
+    check(await line('重新安装') && !await js(`document.body.classList.contains('duo')`), '装着的安装包太旧：请重新安装，没装好不显示座舱');
+    await go(base + '&deck=os', '#stage'); await set();
+    check(await line('这台车机用不了') && !await js(`!!document.querySelector('.detail .sw')`), '系统太旧：说清楚，没有开关');
+    await go(base + '&old=1', '#stage'); await set();
+    check(await line('请卸载旧的「座舱工坊」'), '旧的座舱工坊还装着：提醒卸载');
+    await tap('.detail .sw');
+    check(/先卸载/.test(await text('#sheet')) && await kind() !== 'deck', '旧的没卸，先不给打开');
+    await sleep(600); await tap('#sheet ' + doing('deckOld')); await js('__mock.deck.old=false;1'); await tap('#sheet ' + doing('deckAnyway'));
+    check(await till(`sheetKind==='deck'`), '卸掉以后接着看说明');
+    /* 开着的功能缺权限：问一次，说了先不给就不再问 */
+    await go(base + '&deck=1&lack=overlay', '#stage');
+    check(await till(`sheetKind==='perm'`) && /悬浮窗/.test(await text('#sheet .body')), '缺要紧的权限：打开时说一声');
+    await shot('deck-perm');
+    await sleep(600); await tap('#sheet ' + doing('permSkip')); await js('refresh()'); await sleep(300);
+    check(!await js('sheetPaint'), '说了先不给，不再弹');
+  },
   /* 第一次打开的引导：每一步都放得下，能进能退，跳过也算看过 */
   async guide() {
     const base = 'http://127.0.0.1:' + HTTP + '/?bg=0', step = () => js('GD.on?GD.at+1:0'), next = doing('guide:1');

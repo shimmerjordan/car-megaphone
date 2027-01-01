@@ -61,6 +61,12 @@ final class Front {
             case "tools": c.pf.tools(true); return Json.map("ok", true);
             // 系统权限可能刚在鸣野那边给过
             case "perms": return c.onUi(() -> { app.sources().permissions(); return Json.map("ok", true); });
+            // 鸣野打包日志时要的：报告和日志，个人信息已经去掉
+            case "report": {
+                File f = new File(app.getCacheDir(), "cockpit-report.zip");
+                try (FileOutputStream s = new FileOutputStream(f)) { s.write(c.reports.zip(null)); }
+                return Json.map("path", f.getPath());
+            }
             // 现在能不能换新版：在开车、在采集就先不换
             case "hold": return c.onUi(() -> Json.map("why", c.holdUpdate()));
             default: return null;

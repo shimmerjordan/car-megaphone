@@ -722,6 +722,18 @@ public class PureCheck {
         for (int i = 0; i < 6; i++) { at(d).pick(A, home); at(d).opened(B); at(d).shown(B); }
         check(at(d).pick(A, home) == B, "界面每次都出来了，只是没待够 20 秒，不退");
 
+        /* 座舱在另外几个进程里，只看主进程留的这一句：新版放好了、主进程还没重启时，它不能先换过去 */
+        d = box();
+        at(d).on(0);
+        boolean none = !new java.io.File(d, "run").exists() && at(d).on() == 0;
+        at(d).put(B, apk(d, 100), A);
+        int early = at(d).on();
+        at(d).on(B);
+        at(d).put(C, apk(d, 200), B);
+        check(none && early == 0 && at(d).on() == B, "座舱的进程跟着主进程跑同一版；没换过版本的不留文件");
+        at(d).on(0);
+        check(at(d).on() == 0, "主进程退回装着的那一版，座舱也跟着退");
+
         d = box();
         at(d).put(B, apk(d, 100), A);
         java.nio.file.Files.write(d.toPath().resolve("half"), new byte[60]);
