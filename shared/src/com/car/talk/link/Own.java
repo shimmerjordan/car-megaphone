@@ -72,7 +72,8 @@ public final class Own {
     public static WebResourceResponse serve(String url) {
         if (url.startsWith(BASE)) {
             String f = url.substring(BASE.length()).replaceFirst("[?#].*$", "");
-            try { return new WebResourceResponse(mime(f), "utf-8", 200, "OK", Collections.singletonMap("Cache-Control", "no-store"), open(f)); }
+            /* 软件开着时这些不会变，留着：座舱的每一页都要用这里的样式和字体，不用一页读一遍 */
+            try { return new WebResourceResponse(mime(f), "utf-8", 200, "OK", Collections.singletonMap("Cache-Control", "max-age=86400"), open(f)); }
             catch (IOException e) { Log.w("Own", "没有这个文件: " + f); }
         }
         return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", Collections.<String, String>emptyMap(), new ByteArrayInputStream(new byte[0]));

@@ -37,7 +37,7 @@ function paint() {
   put($('.big p'), esc(status(o)));
   put($('.big .foot'), keys(o));
   put($('.tabs'), seg('', part, [['look', '样子'], ['more', HUD ? '位置和亮度' : '选项']], 'part'));
-  if (!busy) put($('.side .scroll'), part === 'look' ? looks() : HUD ? hudMore() : more());
+  if (!busy) put($('.side .scroll'), part === 'look' ? looks() : HUD ? hudMore() : more()); tiny();
   if (!found) find();
   see(o);
   trial(o);
@@ -63,14 +63,17 @@ function see(o) {
     V.ready = () => setTimeout(draw, 600);
   }
   /* 力气留给车上那块屏：这里一秒最多画八张，要用兼容画法的机器一秒一张 */
-  V.calm(Soft.three ? 900 : 125); V.hold(Editor.on || document.hidden); V.set(S.set);
+  V.calm(Soft.three ? 900 : 125); V.hold(Editor.on || document.hidden); V.set(S.set); turn();
 }
 function place() { const e = $('.see'); if (V && e.clientWidth) V.size(Math.floor(Math.min(e.clientWidth, e.clientHeight * V.W / V.H))); }
 window.sliding = () => { Factory.use(S.set); if (V) V.set(S.set); };
 addEventListener('resize', place);
-document.addEventListener('visibilitychange', () => { if (document.hidden) aimOff(); if (V) V.hold(Editor.on || document.hidden); });
-function loop(now) { requestAnimationFrame(loop); if (document.hidden) return; if (Editor.on) { if (!V.demo) Live.frame(); Editor.frame(now); } else if (V && now - loop.at > 90) { loop.at = now; if (!V.demo) Live.frame(); V.tick(now, D); } }
-loop.at = 0;
+document.addEventListener('visibilitychange', () => { if (document.hidden) aimOff(); if (V) V.hold(Editor.on || document.hidden); turn(); });
+/* 编辑时跟着屏幕走，平常一秒十次。用定时器，不叫浏览器每一帧都醒一次；看不见就整个停下 */
+let late = 0, soon = 0;
+function turn() { clearTimeout(late); cancelAnimationFrame(soon); if (!V || held || document.hidden) return; if (Editor.on) soon = requestAnimationFrame(loop); else late = setTimeout(loop, 90); }
+function loop() { const now = performance.now(); if (!V.demo) Live.frame(); if (Editor.on) Editor.frame(now); else V.tick(now, D); turn(); }
+hold = on => { if (on) { aimOff(); if (Editor.on) Editor.close(); } if (V) V.rest(on); turn(); };
 
 // ------------------------------------------------------------------ 投上去、收回来
 
@@ -105,11 +108,12 @@ Object.assign(DO, {
 const thumb = n => '/web/art/thumb/' + n + '.webp';
 /* 模板的小图。HUD 有两种排法，看原厂现在显示什么 */
 const tplPic = (w, id) => thumb(w === 'hud' ? 'hud-' + id + (S.set.hudMid ? '-mid' : '') : 'set-' + id);
-const card = (d, v, name, src, on, x) => '<button data-do=' + d + ' data-v="' + esc(v) + '"' + (on ? ' class=cur' : '') + '>' + (src ? '<img src="' + src + '" alt="">' : '<i></i>') + '<div class="t cut">' + esc(name) + '</div>' + (x || '') + '</button>';
+const card = (d, v, name, src, on, x) => '<button data-do=' + d + ' data-v="' + esc(v) + '"' + (on ? ' class=cur' : '') + '>' + '<img ' + (src[0] === '/' ? 'src' : 'data-mini') + '="' + esc(src) + '" alt="">' + '<div class="t cut">' + esc(name) + '</div>' + (x || '') + '</button>';
 const grid = h => '<div class="looks' + (HUD ? ' hud' : '') + '">' + h + '</div>';
 
-/* 自己拼的没有现成的小图，用真的组件画一张。预览还没打开时先空着，开了会再画 */
+/* 自己拼的没有现成的小图，用真的组件画一张。预览还没打开时先空着，开了再补上；只动这几张，别的小图不重新读 */
 const minis = {};
+function tiny() { document.querySelectorAll('[data-mini]').forEach(e => { const q = e.dataset.mini, l = q === 'own' ? S.set[PAGE + 'Layout'] : (saved().filter(x => x.id === q)[0] || {}).layout, u = l && mini(PAGE, l); if (u && e.src !== u) e.src = u; }); }
 function mini(w, l) {
   const k = w + JSON.stringify([l.items, l.skin, l.c, l.bg]), W = w === 'hud' ? 480 : 1920, H = w === 'hud' ? 240 : 720, win = V && V.win();
   if (minis[k]) return minis[k];
@@ -128,7 +132,7 @@ function mini(w, l) {
 
 function looks() {
   const s = S.set, id = s[PAGE], own = s[PAGE + 'Layout'], mine = saved(), same = q => id === 'own' && own && own.name === q.name && JSON.stringify(own.items) === JSON.stringify(q.layout.items), kept = mine.some(same), from = id === 'own' && own && Templates.get(PAGE, own.base);
-  return (own && !kept || mine.length ? sub('我的') + grid((own && !kept ? card('tpl', 'own', own.name || '自己拼的', mini(PAGE, own), id === 'own') : '') + mine.map(q => card('mine', q.id, q.name, mini(PAGE, q.layout), same(q), '<em data-do=mineDrop data-v="' + esc(q.id) + '">' + svg('x') + '</em>')).join('')) : '')
+  return (own && !kept || mine.length ? sub('我的') + grid((own && !kept ? card('tpl', 'own', own.name || '自己拼的', 'own', id === 'own') : '') + mine.map(q => card('mine', q.id, q.name, q.id, same(q), '<em data-do=mineDrop data-v="' + esc(q.id) + '">' + svg('x') + '</em>')).join('')) : '')
     + (from ? row('改乱了？', '换回“' + from.name + '”原来的样子', btn('恢复', 'reset')) : '')
     + (HUD ? '' : (s.theme === 'photo' && themed() ? row('自选背景', '换图片，挑表的样式', '', 'photoSet') : '') + sub('整套主题') + grid(names('theme').map(q => card('theme', q[0], q[1], thumb(q[0]), !id && s.theme === q[0])).join('')))
     + sub(HUD ? '自带的' : '自由排版，每一块都能改') + grid(Templates.list(PAGE).map(t => card('tpl', t.id, t.name, tplPic(PAGE, t.id), id === t.id)).join(''));
@@ -201,4 +205,4 @@ Object.assign(DO, {
 leaf = () => Editor.on ? Editor.back() : false;
 window.goBack = () => Editor.on ? Editor.back() : Sheet.back();
 addEventListener('pagehide', aimOff);
-Soft.probe(() => { poll(); requestAnimationFrame(loop); });
+Soft.probe(poll);

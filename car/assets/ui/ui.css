@@ -73,9 +73,12 @@ h1,h2,.b{font-family:H,sans-serif;font-weight:700}
 .deck #decks{display:block}
 #decks button{width:100%}
 .whole #rail{display:none}
-.dk{position:relative;flex:1;min-width:0}
-.dk iframe{position:absolute;left:0;top:0;width:100%;height:100%;border:0;opacity:0}
-.dk iframe.on{opacity:1}
+/* 座舱的各页叠在一起，只露出正看着的。看不见的也照样有大小，换回来不用重排 */
+.dk{position:absolute;left:2.4rem;top:0;right:0;bottom:0;visibility:hidden}
+.deck:not(.show) .dk{visibility:visible}
+.whole .dk{left:0}
+.dk iframe{position:absolute;left:0;top:0;width:100%;height:100%;border:0;visibility:hidden}
+.dk iframe.on{visibility:inherit}
 .dk .wait{position:absolute;left:50%;top:50%;margin:-.4rem;font-size:.8rem;line-height:1;color:var(--t3)}
 .dk.seen .wait{display:none}
 /* 座舱没启动：压在页面上面说一声 */

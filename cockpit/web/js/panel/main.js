@@ -8,7 +8,7 @@ const Panel = (function () {
   /* 这几种自己铺到边，不留里边距；写 2 的在右上角要给全屏按钮让 1rem */
   const BLEED = {nav: 1, curve: 1, charge: 1, photo: 1, cam: 1, say: 2, talk: 2, rev: 2, apps: 2, heat: 2};
   let cfg, W = 25, H = 9.8, U = 1, V = 1, rem = 100, dark = q('dark', '1') !== '0', cur = null, pages = {}, held = false, timer = 0, slowAt = -1e9, D = Live.D, busy = 0;
-  me.get = () => cfg; me.page = () => cur; me.rem = () => rem; me.log = t => { if (window.Bridge && Bridge.log) Bridge.log(t); else console.log(t); };
+  me.get = () => cfg; me.page = () => cur; me.rem = () => rem; me.bad = t => { if (window.Bridge && Bridge.bad) Bridge.bad(t); else console.log(t); };
 
   /* ---- 大小。嵌在鸣野里时跟它用同一个 rem */
   function measure() { let px = +q('rem', 0); try { if (!px && parent !== window) px = parseFloat(parent.document.documentElement.style.fontSize); } catch (e) { px = 0; } if (!(px > 0)) px = min(innerWidth / 27.36, innerHeight / 9.8); root.style.fontSize = px + 'px'; rem = px; W = innerWidth / px; H = innerHeight / px; U = (W - 2 * PAD - (Grid.COLS - 1) * GAP) / Grid.COLS; V = (H - PAD - FOOT - (Grid.ROWS - 1) * GAP) / Grid.ROWS; }
@@ -21,7 +21,7 @@ const Panel = (function () {
   me.make = function (o, up) {
     const e = document.createElement('div'); e.className = 'mod m-' + o.k; const s = put(e, o), bare = BLEED[o.k] || o.h < 2 || o.k === 'energy' && s.h > 3.6 && s.h > s.w * .8 || o.k === 'song' && s.h > 4.4 && s.h > s.w * .85, p = bare ? 0 : INNER[cfg.style]; if (!bare) e.style.padding = p + 'rem'; up.appendChild(e);
     const m = {k: o.k, e, q: new K.Ref(e), w: s.w - p * 2 - (BLEED[o.k] > 1 && e.classList.contains('tr') ? 1 : 0), h: s.h - p * 2, c: o.w, r: o.h, p: o.p || {}, style: cfg.style, set: carSet()};
-    try { m.i = Mods[o.k](m) || {}; } catch (x) { m.i = {}; e.textContent = '这一块画不出来'; me.log(`面板 ${o.k}：${x.stack || x}`); } return m;
+    try { m.i = Mods[o.k](m) || {}; } catch (x) { m.i = {}; e.textContent = '这一块画不出来'; me.bad(`面板 ${o.k}：${x.stack || x}`); } return m;
   };
   function build(id) {
     const s = cfg.scenes.filter(x => x.id === id)[0], e = document.createElement('div'); e.className = 'page a-' + s.art; e.style.display = 'none'; e.innerHTML = '<div class=bg><div class=hole></div></div><div class=mods></div>'; e.querySelector('.hole').innerHTML = Skins.art(cfg.style, s.art, W * 100, H * 100); $('#stage').appendChild(e);
@@ -31,7 +31,7 @@ const Panel = (function () {
   const at = d => { const i = cfg.scenes.findIndex(s => s.id === cur.id) + d; return cfg.scenes[i] ? cfg.scenes[i].id : ''; }, need = id => pages[id] || build(id);
   /* 只留左右两页。等手上没事了先画好，滑的时候不卡 */
   let warm = 0; function near() { clearTimeout(warm); warm = setTimeout(() => { if (held || document.hidden) return; if (busy) return near(); const l = [cur.id, at(1), at(-1)]; for (const id in pages) if (l.indexOf(id) < 0) drop(id); const next = l.filter(id => id && !pages[id])[0]; if (next) { build(next); warm = setTimeout(near, 300); } }, 900); }
-  const draw = (p, slow) => { for (const m of p.l) try { if (m.i.f) m.i.f(D); if (slow && m.i.s) m.i.s(D); } catch (x) { m.i = {off: m.i.off}; me.log(`面板 ${m.k}：${x.stack || x}`); } };
+  const draw = (p, slow) => { for (const m of p.l) try { if (m.i.f) m.i.f(D); if (slow && m.i.s) m.i.s(D); } catch (x) { m.i = {off: m.i.off}; me.bad(`面板 ${m.k}：${x.stack || x}`); } };
   me.draw = () => draw(cur, true);
 
   /* 换到哪一页。slide 是从哪边滑进来，空的是淡入 */
@@ -75,7 +75,10 @@ const Panel = (function () {
   function auto(t) {
     if (busy || sheetOn() || G.id != null || ed()) return; const k = Auto.step(state, Auto.read(D), t); if (!k) return; cfg.state = k; const id = cfg.auto ? Auto.pick(cfg, k) : ''; if (id && id !== cur.id) me.show(id); me.save();
   }
-  window.panelHold = on => { held = !!on; if (held) { letGo(); Eyes.off(); clearTimeout(timer); timer = 0; Hist.save(); } else back(); };
+  /* 换到别的页去了，鸣野把这一页先留着：什么都停下，换回来接着动。@return 能留 */
+  window.panelHold = on => { held = !!on; if (!held) { back(); return true; } letGo(); if (busy) settle(); if (ed()) Edit.end(); if (sheetOn()) me.close(); Eyes.off(); clearTimeout(timer); timer = 0; Hist.save(); return true; };
+  /* 马上要换回来了，先去要新的数：露出来时就有，不会先闪一下横杠 */
+  window.warm = () => Live.pull();
   document.addEventListener('visibilitychange', () => { if (document.hidden) { letGo(); Eyes.off(); Hist.save(); } else back(); });
   addEventListener('pagehide', () => { Eyes.off(); Hist.save(); flush(); });
 
@@ -140,7 +143,7 @@ const Panel = (function () {
   function start() {
     let v = null; try { v = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { v = null; } cfg = Grid.clean(v); if (Q.has('style')) cfg.style = q('style'); if (Q.has('scene')) { cfg.at = q('scene'); cfg.auto = false; } if (Q.has('style') || Q.has('scene')) cfg = Grid.clean(cfg); state.now = cfg.state; last = v ? JSON.stringify(cfg) : '';
     if (q('demo') != null) { Live.demo(true, q('demo')); if (q('at')) Live.at = +q('at'); if (q('fix')) Live.fix = JSON.parse(q('fix')); } else Live.connect(q('live'), 50);
-    measure(); D = Live.frame(); Hist.tick(D); me.again(); fullIcon(); tick(); if (Q.has('style') || Q.has('scene')) return;
+    measure(); D = Live.frame(); Hist.tick(D); me.again(); fullIcon(); tick(); if (window.Bridge && Bridge.ready) Bridge.ready(); if (Q.has('style') || Q.has('scene')) return;
     K.call({act: 'panel', do: 'get'}).then(r => { if (!r || !r.v) return; const c = Grid.clean(r.v), s = JSON.stringify(c); if (s === JSON.stringify(cfg) || ed()) return; cfg = c; last = s; state.now = c.state; me.again(); });
   }
   let rs = 0; addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() => { const a = W, b = H, c = rem; measure(); if (abs(a - W) + abs(b - H) > .01 || c !== rem) redo(); fullIcon(); }, 60); });

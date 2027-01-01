@@ -52,7 +52,7 @@ ui() {
   [ -n "${CHROME:-}" ] || { echo "（没给 CHROME，界面检查跳过）"; return; }
   mkdir -p "${SHOTS:=$T}"
   one() { "$NODE" --experimental-websocket --no-warnings test/browser.js "$CHROME" "$(cygpath -m "$SHOTS")" "$1"; }
-  together "${MOST:-3}" 车机界面 one talk,rec sound,song scene learn auto mind setup takes,back morph jig home lay,notice deck guide,cars up light,size phone rev calm dash dcluster dedit,dhud deyes,dset dcar dfiles,dfit dlight
+  together "${MOST:-3}" 车机界面 one talk,rec sound,song scene learn auto mind setup takes,back morph jig home lay,notice deck guide,cars up light,size phone rev calm dash dcluster dedit,dhud deyes,dset dkeep,dcar dfiles,dfit dlight
 }
 
 [ $# -gt 0 ] || set -- logic channel ui

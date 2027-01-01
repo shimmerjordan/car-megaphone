@@ -133,18 +133,23 @@ Object.assign(DO, {
 // ------------------------------------------------------------------ 一直在动的：三维车和一行行的数
 
 /* 只有这两处要用实车数据，没打开就不连 */
-let linked = false, looked = 0, tickAt = 0, lively = 0;
-function wake() { if (!linked) { linked = true; Live.connect('', 120); requestAnimationFrame(loop); } }
-addEventListener('pointerdown', () => { lively = performance.now() + 600; }, true);
-function loop(now) {
-  requestAnimationFrame(loop);
-  const car = at === 'car' && !deep, vals = deep === 'vals';
-  if (document.hidden || !car && !vals || now > lively && now - looked < 120) return;
-  looked = now; Live.frame();
-  if (car && rig && rig.frame(now, D)) lively = now + 600;
-  if (vals && now - tickAt > 400) { tickAt = now; valsTick(now); Values.tick($('.scroll')); }
+let linked = false, tickAt = 0, lively = 0, late = 0, soon = 0;
+const mine = () => at === 'car' && !deep, listed = () => deep === 'vals';
+/** 手在动、车在转的时候跟着屏幕走，别的时候一秒八次；都没打开就停着 */
+function wake() {
+  if (!linked) { linked = true; Live.connect('', 120); }
+  clearTimeout(late); cancelAnimationFrame(soon); if (held || document.hidden || !mine() && !listed()) return;
+  if (performance.now() < lively) soon = requestAnimationFrame(loop); else late = setTimeout(loop, 120);
 }
-document.addEventListener('visibilitychange', () => { if (S) draw(); });
+addEventListener('pointerdown', () => { lively = performance.now() + 600; if (linked) wake(); }, true);
+function loop() {
+  const now = performance.now(); Live.frame();
+  if (mine() && rig && rig.frame(now, D)) lively = now + 600;
+  if (listed() && now - tickAt > 400) { tickAt = now; valsTick(now); Values.tick($('.scroll')); }
+  wake();
+}
+document.addEventListener('visibilitychange', () => { if (S) draw(); if (linked) wake(); });
+hold = () => { if (linked) wake(); };
 
 leaf = () => { if (deep) { go(at); return true; } return at === 'files' && filesUp(); };
 Soft.probe(() => poll().then(() => go(at)));

@@ -261,6 +261,36 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await clean('HUD');
     },
 
+    /* 换来换去：换走的停住先留着，换回来接着用；没人回来看就拿掉 */
+    async dkeep() {
+      const PANEL = `typeof Panel!=='undefined'&&Panel.page()`, to = async p => { await tap(`[data-tab="deck:${p}"]`); if (!await till(`DK.at==='${p}'&&DK.frame&&DK.frame.className==='on'`) || !await wait(p === 'panel' ? PANEL : `typeof S!=='undefined'&&S&&PICKS&&$('#page').children.length>1`)) throw new Error('没换到' + p); await drawn(); };
+      const mark = () => inn('window.__me=1;1'), same = () => inn('window.__me===1'), kept = () => js('DK.kept.map(function(f){return f.page}).join()'), eyes = () => js('__mock.deck.eyes.length'), hid = (p, code) => js(`DK.kept.filter(function(f){return f.page==='${p}'})[0].contentWindow.eval(${JSON.stringify(code)})`), age = () => js('DK.kept.forEach(function(f){f.left-=61000});deckAge();1');
+      await open('set'); await item('car'); await mark();
+      await to('cluster'); await mark();
+      check(await kept() === 'set', '换走的页先留着', await kept());
+      const a = await count('state'); await sleep(2500); const n = await count('state') - a; check(n > 0 && n < 4, '留着的不再问车机，只有正看着的在问', '2.5 秒问了 ' + n + ' 次');
+      await hid('set', `call({act:'state'}).then(function(r){window.__got=r.say[0]});1`); check(await till(`DK.kept[0].contentWindow.eval('window.__got')!=null`), '它以前问的，答复还是回到它自己那里');
+      check(await wait(`(function(){var v=V&&V.win(),c=v&&v.document.querySelector('canvas');return c&&c.width>100})()`), '仪表的大图在画');
+      await inn(`window.__r=0;(function(o){window.requestAnimationFrame=function(f){__r++;return o(f)}})(requestAnimationFrame);1`); await sleep(1000); const r = await inn('__r'); check(r < 3, '放着不动，不让浏览器每一帧都醒', '一秒 ' + r + ' 次');
+      await js(`deckGo('set');1`); check(await same() && await inn(`at==='car'`) && await js(`DK.frame.className==='on'`), '换回来马上就有，还停在刚才那一项');
+      check(await hid('cluster', `V.win().held===true&&V.win().document.querySelector('#s').style.visibility==='hidden'`), '留着的仪表：大图停住、先藏起来');
+      await js(`deckGo('cluster');1`); check(await same() && await wait(`V.win().held===false&&!V.win().document.querySelector('#s').style.visibility`), '再看时，画好新的才露出来');
+      /* 摄像头只给正看着的那一页 */
+      await to('eyes'); await mark(); check(await till('__mock.deck.eyes.length===4'), '影像：四路都要'); await to('set'); check(await eyes() === 0, '换走了，摄像头马上放开');
+      await js(`DK.kept.forEach(function(f){if(f.page==='eyes')f.contentWindow.eval("asked='';held=false;place();held=true")});1`); check(await eyes() === 0, '留着的那一页再来要，也不给');
+      await js(`deckGo('eyes');1`); check(await same() && await eyes() === 4, '换回来接着看'); await js(`deckEye('eye-front','');1`); check(await inn(`$('.cam[data-v=q6]').classList.contains('seen')`), '画面来了照样认得');
+      /* 留几页、留多久 */
+      await to('panel'); await mark(); await to('cluster'); await to('hud'); await to('set'); check(/panel/.test(await kept()) && (await kept()).split(',').length === 3, '面板一直留着，别的最多两页', await kept());
+      await age(); check(await kept() === 'panel', '一分钟没回来看的拿掉，面板还在', await kept()); await js(`deckGo('panel');1`); check(await same(), '回到面板，还是原来那一页');
+      await tap('[data-do="deckSide:talk"]'); check(await till(`tab!=='deck'`) && /panel/.test(await kept()), '去喊话那边，也先留一分钟'); await js(`goSide('cockpit');1`); check(await same(), '马上回来，接着看');
+      await js(`goSide('talk');1`); await age(); check(!await kept(), '一分钟没回座舱，一页不留'); await js(`goSide('cockpit');1`); check(await wait(PANEL) && !await same(), '再来就从头打开');
+      /* 不该留的 */
+      await to('set'); check(await inn(`(function(w){var b=w.Bridge,g='';w.Bridge={bad:function(t){g=t}};w.onerror('错了','a/b.js',1,2);w.Bridge=b;return g})(window)`) === '错了 b.js:1:2', '页面出错会说一声'); await js('DK.frame.bad=true;1'); await to('hud'); check(!/set/.test(await kept()), '出过错的不留，下次从头打开', await kept()); await js('deckTrim();1'); check(!await kept() && await inn('!!S'), '内存紧张：留着的马上全拿掉，正看着的不动');
+      await js(`deckGo('set');deckGo('eyes');1`); check(await wait(`typeof S!=='undefined'&&S&&$('.cam')`) && !/set/.test(await kept()) && await till('__mock.deck.eyes.length===4'), '还没打开好就换走：不留，也不乱');
+      await press('.cam[data-v=q7]'); await to('cluster'); await press(on('edit')); check(await wait(`$('#ed')`) && await till('DK.full'), '打开编辑'); await js(`deckGo('hud');1`); check(!await js('DK.full') && await till(`DK.at==='hud'&&DK.frame.className==='on'`), '编辑到一半换走：存好、收起来，退出整屏'); await js(`deckGo('cluster');1`); check(await wait(`typeof S!=='undefined'&&S&&$('.big .foot .btn')&&!$('#ed')&&!Editor.on`), '回来是平常的样子');
+      await clean('换页');
+    },
+
     /* 影像：四格的位置、一路放大、换边、转向弹出、悬浮窗 */
     async deyes() {
       const eyes = () => js('JSON.stringify(__mock.deck.eyes)').then(JSON.parse), cell = id => js(`(function(){var f=DK.frame.getBoundingClientRect(),r=DK.frame.contentDocument.querySelector('.cam[data-v=${id}]').getBoundingClientRect();return [f.left+r.left,f.top+r.top,r.width,r.height]})()`);

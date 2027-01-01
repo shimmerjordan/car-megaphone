@@ -4,6 +4,6 @@
 <button id=foot><span id=warn></span><span class=mid><span id=dots></span><b id=name></b></span><span id=demo></span></button><button id=full></button>
 <div id=edbar><p>按住拖动换位置，拖边上的竖条改大小</p><button data-do=scene><span id=edname></span>，这一页</button><button data-do=add>加一块</button><button data-do=done class=hi>完成</button></div>
 <div id=mask><div id=sheet></div></div><div id=toast></div><div id=e></div>
-<script>try{if(!window.Bridge&&parent!==window&&parent.bridge)window.Bridge=parent.bridge('panel')}catch(e){}
-window.onerror=function(m,s,l,c){var t=m+' '+String(s).split('/').pop()+':'+l+':'+c;document.getElementById('e').textContent+=t+'\n';if(window.Bridge&&Bridge.log)Bridge.log(t)};</script>
+<script>try{if(!window.Bridge&&parent!==window&&parent.bridge)window.Bridge=parent.bridge('panel',window)}catch(e){}
+window.onerror=function(m,s,l,c){var t=m+' '+String(s).split('/').pop()+':'+l+':'+c;document.getElementById('e').textContent+=t+'\n';if(window.Bridge&&Bridge.bad)Bridge.bad(t)};</script>
 <script src=js/live.js></script><script src=js/panel/grid.js></script><script src=js/panel/kit.js></script><script src=js/panel/skins.js></script><script src=js/panel/hist.js></script><script src=js/panel/mods.js></script><script src=js/panel/more.js></script><script src=js/panel/main.js></script><script src=js/panel/edit.js></script></html>

@@ -2,17 +2,19 @@
 /*
  * 座舱：中控面板、仪表盘、HUD、行车影像。在「设置 → 仪表盘」打开以后才有，没打开时界面和以前一样。
  *
- * 打开后左上角多出「喊话 | 座舱」两格。换到座舱，右边整块是座舱自己的网页（cockpit/web 里的），装在一个 iframe 里，
- * 离开就拿掉，一点内存不占。那些网页和车机说话都经过这里：
- *   bridge(who)  取车上的数据、办事、要摄像头画面
- *   Mega         面板上的喊话、声浪、打开别的软件，用的是鸣野自己的功能
+ * 打开后左上角多出「喊话 | 座舱」两格。换到座舱，右边整块是座舱自己的网页（cockpit/web 里的），一页一个 iframe。
+ * 换走的页先留着：不显示、不更新、不占摄像头，换回来马上就有；过一会儿没人回来看就整个拿掉，内存跟着还回去。
+ * 那些网页和车机说话都经过这里：
+ *   bridge(who, window)  取车上的数据、办事、要摄像头画面
+ *   Mega                 面板上的喊话、声浪、打开别的软件，用的是鸣野自己的功能
  */
 
 /** 各页：编号、名字、图标、网页 */
 var DECK = [['panel', '面板', 'panel', 'panel.html?'], ['cluster', '仪表', 'rev', 'center.html?page=cluster&'], ['hud', 'HUD', 'hud', 'center.html?page=hud&'],
   ['eyes', '影像', 'eye', 'center.html?page=eyes&'], ['set', '设置', 'setup', 'center.html?page=set&']];
-/* at 在看哪一页；talk 喊话那边上次在哪一页；full 整屏；mark 那一页上次知道的样子；side 一打开要去哪一边；down 从什么时候起座舱没在运行 */
-var DK = {at: 'panel', talk: 'talk', frame: null, full: false, mark: '', down: 0, side: (/[?&]side=(\w+)/.exec(location.search) || [])[1] || '', begun: false};
+/* at 在看哪一页；talk 喊话那边上次在哪一页；frame 正看着的 iframe，kept 换走了先留着的那些；full 整屏；side 一打开要去哪一边；down 从什么时候起座舱没在运行。
+   iframe 上记着：page 是哪一页，ok 画出来了，bad 出过错，dark、mark 它知道的深浅色和鸣野那边的样子，left 什么时候换走的 */
+var DK = {at: 'panel', talk: 'talk', frame: null, kept: [], full: false, down: 0, side: (/[?&]side=(\w+)/.exec(location.search) || [])[1] || '', begun: false};
 
 function deckOn() { return !!(S && S.deck && S.deck.on); }
 function deckPage(id) { return DECK.filter(function (x) { return x[0] === id; })[0]; }
@@ -25,6 +27,7 @@ function deckRail() {
   document.body.classList.toggle('duo', on);
   document.body.classList.toggle('deck', deck);
   document.body.classList.toggle('whole', deck && DK.full);
+  if (!on && DK.kept.length) deckAge(true);
   put($('#side'), on ? '<button class="' + (deck ? '' : 'cur') + '" data-do="deckSide:talk">喊话</button><button class="' + (deck ? 'cur' : '') + '" data-do="deckSide:deck">座舱</button>' : '');
   put($('#decks'), deck ? DECK.map(function (x) { return '<button data-tab="deck:' + x[0] + '" class="' + (x[0] === DK.at ? 'cur' : '') + '">' + svg(x[2]) + x[1] + '</button>'; }).join('') : '');
 }
@@ -54,10 +57,10 @@ function deckGo(id) {
   paint();
 }
 
-/** 告诉车机在看哪一边：悬浮球放哪里、背景的视频停不停、摄像头和数据要不要 */
+/** 告诉车机在看哪一边：悬浮球放哪里、背景的视频停不停、数据要不要 */
 function deckSay() {
   var deck = tab === 'deck', rail = $('#rail').getBoundingClientRect().width;
-  api('deck', {op: 'side', on: deck, cover: deck && DK.at !== 'eyes', edge: deck && !DK.full ? Math.round(rail * devicePixelRatio) : 0});
+  api('deck', {op: 'side', on: deck, edge: deck && !DK.full ? Math.round(rail * devicePixelRatio) : 0});
 }
 
 function deckFull(yes) {
@@ -72,7 +75,7 @@ function deckFull(yes) {
 /* 装进 ui.js 的 V 里 */
 var DeckPage = {
   open: function () {
-    $('#view').innerHTML = '<div class="dk"><div class="wait"></div><div class="down"></div></div>';
+    $('#view').innerHTML = '';
     DK.down = 0;
     deckSay();
     deckLoad();
@@ -85,44 +88,108 @@ var DeckPage = {
   timer: deckDown,
   leave: function () {
     DK.full = false;
-    deckDrop();
+    deckRest();
+    DK.kept.forEach(function (f) { f.left = Date.now(); });
     deckSay();
   }
 };
 
-/** 换一页：旧的整个拿掉，它的画布、定时器、图片跟着就没了 */
+/** 放那些页的一块，盖在右边。第一次去座舱才有。它不在 #view 里面：iframe 一挪地方就会从头打开 */
+function deckBox() {
+  var b = $('.dk');
+  if (b) return b;
+  b = document.createElement('div');
+  b.className = 'dk';
+  b.innerHTML = '<div class="wait"><i class="spin"></i></div><div class="down"></div>';
+  return document.body.insertBefore(b, $('#show'));
+}
+
+/** 换一页。还留着的接着看，没有的才从头打开 */
 function deckLoad() {
-  deckDrop();
-  var p = deckPage(DK.at), f = document.createElement('iframe'), at = DK.at;
+  var f = DK.frame, had;
+  if (f && f.page === DK.at && f.ok && !f.bad) return;
+  had = deckKept(DK.at);
+  if (had) DK.kept.splice(DK.kept.indexOf(had), 1);
+  deckRest();
+  f = DK.frame = had || deckMake(DK.at);
+  deckBox().classList.toggle('seen', !!f.ok);
+  if (!f.ok) return;                                                  // 画好了它会说
+  f.className = 'on';
+  f.contentWindow.panelHold(false);
+  deckNews(true);
+}
+function deckKept(id) { return DK.kept.filter(function (f) { return f.page === id; })[0]; }
+function deckMake(id) {
+  var f = document.createElement('iframe');
+  f.page = id;
+  f.dark = S.dark;
+  f.mark = deckMark();
   f.setAttribute('allowtransparency', 'true');
-  f.src = '/web/' + p[3] + 'in=1&dark=' + (S.dark ? 1 : 0) + '&v=' + encodeURIComponent(S.deck.ver || '');
-  f.onload = function () { if (DK.frame === f) { f.className = 'on'; $('.dk').classList.add('seen'); deckNews(true); } };
-  DK.frame = f;
-  DK.dark = S.dark;
-  put($('.dk .wait'), '<i class="spin"></i>');
-  $('.dk').appendChild(f);
-  if (at !== 'eyes') H.eyes('[]');
+  f.src = '/web/' + deckPage(id)[3] + 'in=1&dark=' + (S.dark ? 1 : 0) + '&v=' + encodeURIComponent(S.deck.ver || '');
+  f.onload = function () { deckShow(f); };
+  return deckBox().appendChild(f);
 }
-function deckDrop() {
-  var f = DK.frame;
+/* 手指一按到页签上就先备着，松手时已经好了一截：留着的那页先去要新数，没有的先打开。最后没点成也不要紧，过一分钟就拿掉 */
+document.addEventListener('pointerdown', function (e) {
+  var b = e.target.closest && e.target.closest('[data-tab^="deck:"],[data-do="deckSide:deck"]'), id, f;
+  if (!b || !deckOn()) return;
+  id = b.dataset.tab ? b.dataset.tab.slice(5) : DK.at;
+  if (DK.frame && DK.frame.page === id) return;
+  f = deckKept(id);
+  if (f) { if (f.ok && f.contentWindow.warm) f.contentWindow.warm(); return; }
+  f = deckMake(id);
+  f.left = Date.now();
+  DK.kept.push(f);
+  deckAge();
+});
+/** 露出来。那一页说自己画好了就露，不等它里面的大图、小图都到齐；一直没说的，全部打开完了也露 */
+function deckShow(f) {
+  if (DK.frame !== f || f.className) return;
+  f.className = 'on';
+  deckBox().classList.add('seen');
+  deckNews();
+}
+/** 正看着的收起来。还没画出来的、出过错的不留，下次从头打开 */
+function deckRest() {
+  var f = DK.frame, keep = false;
   if (!f) return;
-  DK.frame = null;
-  DK.mark = '';
+  try { keep = f.contentWindow.panelHold(true) && f.ok && !f.bad && deckOn(); } catch (e) { /* 它的脚本还没到 */ }
   H.eyes('[]');
-  try { if (f.contentWindow.panelHold) f.contentWindow.panelHold(true); } catch (e) { }
-  f.src = 'about:blank';
-  f.remove();
+  DK.frame = null;
+  f.className = '';
+  f.left = Date.now();
+  if (keep) DK.kept.push(f); else deckDrop(f);
+  deckAge();
 }
+/** 整个拿掉，它的画布、定时器、图片跟着就没了 */
+function deckDrop(f) { f.src = 'about:blank'; f.remove(); }
+
+/** 留着的页：在座舱里时面板一直留着，别的最多两页、一分钟。all 是一页都不留：界面不在前面了，内存紧张，或者座舱关掉了 */
+var KEEP_MS = 60000, KEEP_MAX = 2;
+function deckAge(all) {
+  var now = Date.now(), n = 0;
+  DK.kept = DK.kept.reverse().filter(function (f) {                  // 刚换走的在前
+    var main = f.page === 'panel';
+    if (!all && (main && tab === 'deck' || now - f.left < KEEP_MS && (main || ++n <= KEEP_MAX))) return true;
+    deckDrop(f);
+    return false;
+  }).reverse();
+}
+setInterval(function () { if (DK.kept.length) deckAge(); }, 5000);
+document.addEventListener('visibilitychange', function () { if (document.hidden) deckAge(true); });
+/** 车机说内存不够了 */
+window.deckTrim = function () { deckAge(true); };
+
+function deckMark() { return JSON.stringify([Mega.now(), Mega.revNow(), S.quick, DK.full, S.deck.up]); }
 function deckWin() { try { return DK.frame && DK.frame.contentWindow; } catch (e) { return null; } }
 
-/** 鸣野这边变了（开始喊话、换了深浅色），页面要是关心就告诉它 */
+/** 鸣野这边变了（开始喊话、换了深浅色），正看着的那一页要是关心就告诉它 */
 function deckNews(force) {
-  var w = deckWin(), m;
-  if (!w) return;
-  if (S.dark !== DK.dark) { DK.dark = S.dark; if (w.setDark) w.setDark(S.dark); }
-  m = JSON.stringify([Mega.now(), Mega.revNow(), S.quick, DK.full, S.deck.up]);
-  if (m === DK.mark && !force) return;
-  DK.mark = m;
+  var f = DK.frame, w = deckWin(), m = deckMark();
+  if (!w || !f.ok) return;
+  if (S.dark !== f.dark) { f.dark = S.dark; if (w.setDark) w.setDark(S.dark); }
+  if (m === f.mark && !force) return;
+  f.mark = m;
   if (w.megaChanged) w.megaChanged();
 }
 
@@ -152,23 +219,27 @@ function deckBack() {
 
 // ------------------------------------------------------------------ 座舱的页面和车机说话
 
-window.bridge = function (who) {
+/** win 是来要的那一页自己的 window */
+window.bridge = function (who, win) {
+  function mine() { return DK.kept.concat(DK.frame || []).filter(function (f) { return f.contentWindow === win; })[0]; }
   return {
     pull: function (seq) { return H.pull(seq); },
-    /** 答复由 window.got(n, 结果) 送回去；那一页已经走了就算了 */
-    ask: function (n, text) {
-      var f = DK.frame;
-      deckAsk(JSON.parse(text)).then(function (d) { var w = f === DK.frame && deckWin(); if (w && w.got) w.got(n, d); });
-    },
-    /** 位置按那一页自己的坐标给，换成这个窗口里的像素 */
+    /** 答复由 window.got(n, 结果) 送回去；那一页已经拿掉了就算了 */
+    ask: function (n, text) { deckAsk(JSON.parse(text)).then(function (d) { if (mine() && win.got) win.got(n, d); }); },
+    /** 位置按那一页自己的坐标给，换成这个窗口里的像素。只听正看着的那一页的 */
     eyes: function (json) {
-      if (!DK.frame) return;
-      var r = DK.frame.getBoundingClientRect(), k = devicePixelRatio;
+      var f = mine();
+      if (!f || f !== DK.frame) return;
+      var r = f.getBoundingClientRect(), k = devicePixelRatio;
       H.eyes(JSON.stringify(JSON.parse(json).map(function (q) {
         return {slot: q.slot, seat: q.seat || '', view: q.view || '', x: Math.round((r.left + q.x) * k), y: Math.round((r.top + q.y) * k), w: Math.round(q.w * k), h: Math.round(q.h * k)};
       })));
     },
-    log: function (t) { console.log('座舱 ' + who + '：' + t); }
+    /** 这一页画出来了。先备着的那种，没人在看就停住 */
+    ready: function () { var f = mine(); if (!f || f.ok) return; f.ok = true; if (f === DK.frame) deckShow(f); else win.panelHold(true); },
+    log: function (t) { console.log('座舱 ' + who + '：' + t); },
+    /** 这一页出了错：记下来，换走就不留了 */
+    bad: function (t) { var f = mine(); if (f) f.bad = true; this.log(t); }
   };
 };
 /** 出错不用鸣野的提示条，交给那一页自己说 */

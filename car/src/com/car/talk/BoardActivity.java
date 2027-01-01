@@ -56,7 +56,7 @@ public class BoardActivity extends Activity {
     private TalkHost host;
     private static volatile boolean foreground;
     /** 在看座舱那一边；它的页面把背景整个盖住了 */
-    private static volatile boolean deck, cover;
+    private static volatile boolean deck;
     /** 座舱左边那一列标签有多宽 */
     private static volatile int edge;
     /** 界面是否在最前面 */
@@ -118,7 +118,7 @@ public class BoardActivity extends Activity {
         host.attach(this);
         /* 换安装包后个别车机仍会显示旧页面：清缓存，并让地址每次启动都不同 */
         web.clearCache(true);
-        deck = cover = false;                           // 新的页面从喊话那一边开始，到了座舱它会说
+        deck = false;                                   // 新的页面从喊话那一边开始，到了座舱它会说
         String side = getIntent().getStringExtra("side");
         web.loadUrl(Own.BASE + "ui/index.html?v=" + AppVersion.CODE + "." + android.os.Process.myPid()
                 + "&dark=" + (host.dark() ? 1 : 0) + "&bg=" + (host.back.on() ? 1 : 0) + (side == null ? "" : "&side=" + Uri.encode(side)));
@@ -178,16 +178,15 @@ public class BoardActivity extends Activity {
 
     // ---------------------------------------------------------------- 座舱那一边
 
-    /** 页面换了边。left = 左边那一列有多宽，悬浮球不压着它；over = 座舱的页面把背景整个盖住了，背景的视频就先停着 */
-    void side(final boolean yes, final boolean over, final int left) {
+    /** 页面换了边。left = 左边那一列有多宽，悬浮球不压着它。在座舱里背景的视频先停着，把力气留给仪表和摄像头 */
+    void side(final boolean yes, final int left) {
         runOnUiThread(new Runnable() { @Override public void run() {
             deck = yes;
-            cover = yes && over;
             edge = left;
             if (!yes) { eyes.clear(); full(false); }
             if (!foreground) return;
             host.deck.front(yes);
-            host.back.seen(!cover);
+            host.back.seen(!deck);
             FloatBallService.follow();
             applyTheme();
         } });
@@ -332,7 +331,7 @@ public class BoardActivity extends Activity {
         if (web == null) { recreate(); return; }
         if (!sent) host.update().open();
         sent = false;
-        host.back.seen(!cover);
+        host.back.seen(!deck);
         Stage.get().seen(true);
     }
 
@@ -342,6 +341,12 @@ public class BoardActivity extends Activity {
         Stage.get().seen(false);
         host.back.seen(false);
         super.onStop();
+    }
+
+    /** 车机内存紧张：座舱里换走了还留着的页先拿掉 */
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW) evalJs("window.deckTrim && deckTrim()");
     }
 
     @Override public void startActivityForResult(Intent i, int code, Bundle o) {
@@ -356,7 +361,7 @@ public class BoardActivity extends Activity {
         if (web != null) web.postDelayed(eye, 3000);
         checkStore();
         /* 回到前台（如退出 360 环视或休眠唤醒）时若动态背景曾因解码器忙停掉，自动重置重试并拉起 */
-        host.back.seen(!cover);
+        host.back.seen(!deck);
         host.deck.front(deck);
         /* 从系统的悬浮窗授权页回来时，球在这里补上 */
         host.applyBall();
@@ -419,7 +424,7 @@ public class BoardActivity extends Activity {
 
     @Override protected void onDestroy() {
         host.detach(this);
-        deck = cover = false;
+        deck = false;
         host.back.drop(under);
         Stage.get().drop(film);
         if (stuck != null) stuck.dismiss();

@@ -3,7 +3,8 @@
    每一页自己要有：
      paint()          照 S 画一遍。内容没变的不会动，所以随便叫
      DO               点了什么办什么：名字写在 data-do 里，值在 data-v 里
-     leaf()           返回键：这一页里有下一层就退回去，返回 true */
+     leaf()           返回键：这一页里有下一层就退回去，返回 true
+     hold(on)         有自己在动的东西才要：换到别的页了先停下，换回来接着动 */
 'use strict';
 
 const PAGE = (/[?&]page=(cluster|hud|eyes|set)\b/.exec(location.search) || [])[1] || 'cluster';
@@ -12,8 +13,8 @@ const Mega = (() => { try { return parent !== window && parent.Mega || null; } c
 
 const $ = (s, el) => (el || document).querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-/** 内容变了才重画，滚到哪不变 */
-const put = (el, html) => { if (!el || el.h === html) return; const y = el.scrollTop; el.h = html; el.innerHTML = html; el.scrollTop = y; };
+/** 内容变了才重画，滚到哪不变。滚动的位置只在滚过时才动：读一次、写一次，浏览器都要把整页排一遍 */
+const put = (el, html) => { if (!el || el.h === html) return; const y = el.h ? el.scrollTop : 0; el.h = html; el.innerHTML = html; if (y) el.scrollTop = y; };
 const dress = (el, c) => { if (el.className !== c) el.className = c; };
 const unit = () => parseFloat(document.documentElement.style.fontSize);
 
@@ -45,25 +46,35 @@ const fresh = {};
 const names = k => (PICKS[k] || []).map(q => [q.id, q.name]);
 
 function poll() {
-  clearTimeout(pollAt);
+  clearTimeout(pollAt); if (held) return Promise.resolve();
   return Promise.all([call({act: 'state'}), PICKS || call({act: 'looks'})]).then(a => {
+    if (held) return;
     S = a[0]; PICKS = a[1]; lost = 0;
     S.set = Object.assign({}, S.set, fresh);
     if (S.say[0] !== told) { if (told != null && S.say[1]) say(S.say[1]); told = S.say[0]; }
     draw(); cover('');
   }, e => {
     /* 界面不在前面时座舱自己歇着，不算；刚叫起来要几秒，先等着 */
-    if (e.rest) return;
+    if (held || e.rest) return;
     if (!lost) lost = Date.now();
     if (Date.now() - lost > 5000) { S = null; cover(window.Bridge ? SPIN : '<div class=b>座舱没有在运行</div>' + esc(e.error || '') + btn('再试一次', 'retry')); }
-  }).catch(e => setTimeout(() => { throw e; })).then(() => { pollAt = setTimeout(poll, S && hurry() ? 300 : 1000); });
+  }).catch(e => setTimeout(() => { throw e; })).then(() => { clearTimeout(pollAt); if (!held) pollAt = setTimeout(poll, S && hurry() ? 300 : 1000); });
 }
+/* 换到别的页去了，鸣野把这一页先留着：弹层收掉，不再问车机，也不画。换回来时鸣野接着会叫 megaChanged，那里重新问。
+   @return 能不能留。还没问到过状况的不用留，下次从头打开 */
+let held = false, hold = () => {};
+window.panelHold = on => {
+  if (held === on) return !!S; held = on; clearTimeout(pollAt);
+  hold(on); if (on) while (Sheet.close());
+  return !!S;
+};
 const SPIN = '<i class=spin></i>';
-/** 问不到车机时盖在上面的一层，空的是揭开。底下那页留着，问到了接着用。没起来的原因和「再试一次」由鸣野写在下面 */
+/** 问不到车机时盖在上面的一层，空的是揭开。底下那页留着，问到了接着用。没起来的原因和「再试一次」由鸣野写在下面。有东西可看了，就让鸣野把这一页露出来 */
 function cover(html) {
   let b = $('#gone');
   if (!b) { b = document.createElement('div'); b.id = 'gone'; b.className = 'empty'; document.body.appendChild(b); }
   put(b, html); if (b.hidden === !!html) b.hidden = !html;
+  if ((S || lost) && window.Bridge && Bridge.ready) Bridge.ready();
 }
 cover(SPIN);
 /** 正在办一件有进度的事，问得勤一点 */
@@ -79,7 +90,7 @@ function web(set) {
   const done = () => { for (const k in set) if (fresh[k] === set[k]) delete fresh[k]; };
   return run({act: 'web', set}).then(r => { done(); return r; });
 }
-function draw() { if (!S || !PICKS) return; paint(); Sheet.paint(); }
+function draw() { if (!S || !PICKS || held) return; paint(); Sheet.paint(); }
 
 const SAFE = '座舱刚才连着几次没开起来，先不投屏、不连车。解除后再试，还是这样就上报问题';
 const source = n => S.sources.filter(q => q.name === n)[0];

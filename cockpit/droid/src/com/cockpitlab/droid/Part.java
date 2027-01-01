@@ -62,7 +62,7 @@ public final class Part extends InputStream {
     public static WebResourceResponse answer(String type, InputStream in, long from, long total, boolean part) {
         Map<String, String> h = new HashMap<>();
         // 安装包里的东西不会变，留着，列表重画时小图不用再读一遍
-        h.put("Cache-Control", total < 0 ? "max-age=3600" : "no-store");
+        h.put("Cache-Control", total < 0 ? "max-age=86400" : "no-store");
         if (total >= 0) { h.put("Accept-Ranges", "bytes"); h.put("Content-Length", Long.toString(total - from)); }
         if (part) h.put("Content-Range", "bytes " + from + "-" + (total - 1) + "/" + total);
         boolean text = type.startsWith("text") || type.endsWith("json");

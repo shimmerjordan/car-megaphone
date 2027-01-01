@@ -1,11 +1,12 @@
 /*
  * 在电脑浏览器里看界面：node test/preview_server.js [端口]，打开 http://127.0.0.1:8099/
  * 座舱那几页从 cockpit/web 里拿。环境变量 SIM 指向开着的座舱仿真器（python cockpit/tools/build.py sim，http://127.0.0.1:端口）时，那几页里的数据和操作都是真的走一遍。
+ * 环境变量 KEEP 不是空的时，网页能把文件留着不重读，和车机里一样；平常不留，改了文件刷新就看得到。
  * 环境变量 FONT 指向一个思源黑体 Regular 时，用它代替电脑自带的黑体，看到的字和安卓车机一样。
  */
 const http = require('http'), fs = require('fs'), path = require('path');
 const UI = path.join(__dirname, '..', 'assets', 'ui'), port = +process.argv[2] || 8099;
-const MIME = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'application/javascript', '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp'};
+const KEEP = process.env.KEEP ? 'max-age=86400' : 'no-store', MIME = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'application/javascript', '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp'};
 /** 座舱的网页，和要转给仿真器的 */
 const WEB = path.join(__dirname, '../../cockpit/web'), SIM = process.env.SIM || '';
 function deck(f, q, r) {
@@ -14,7 +15,7 @@ function deck(f, q, r) {
   if (at) {
     const p = path.join(at[0], at[1]);
     if (!p.startsWith(at[0]) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { r.writeHead(404); r.end(); return true; }
-    r.writeHead(200, {'Content-Type': MIME[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-store'});
+    r.writeHead(200, {'Content-Type': MIME[path.extname(p)] || 'application/octet-stream', 'Cache-Control': KEEP});
     fs.createReadStream(p).pipe(r);
     return true;
   }
@@ -69,6 +70,6 @@ http.createServer((q, r) => {
   if (f === '/dash.html') b = Buffer.from(String(b).replace('/*ENGINES*/', 'var CARS=' + cars()));
   if (f === '/index.html') b = Buffer.from(String(b).replace('<script src="ui.js">', '<script>window.__SIM=' + !!SIM + ';window.__SAY=' + fs.readFileSync(path.join(UI, '../say/index.json')) + ';window.__RADIO=' + fs.readFileSync(path.join(UI, '../radio.json')) + ';window.__VOICES=' + JSON.stringify(JSON.parse(fs.readFileSync(path.join(UI, '../voices.json'))).list) + ';window.__CARS=' + cars() + '</script><script src="mock_host.js"></script><script src="ui.js">'));
   if (f === '/ui.css' && process.env.FONT) b = Buffer.from('@font-face{font-family:SYS;src:url(/sys.otf)}' + String(b).replace(/"Noto Sans CJK SC"|sans-serif/g, 'SYS,$&'));
-  r.writeHead(200, {'Content-Type': MIME[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-store'});
+  r.writeHead(200, {'Content-Type': MIME[path.extname(p)] || 'application/octet-stream', 'Cache-Control': KEEP});
   r.end(b);
 }).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port + '/'));

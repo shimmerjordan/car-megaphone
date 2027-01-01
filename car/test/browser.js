@@ -945,10 +945,10 @@ const STEPS = {
     await js('refresh()'); await sleep(200); check(await kind() === '', '关掉以后不再出来');
     await go(base + '&notice=1&theme=light', '#sheet .nt'); await sleep(300); await shot('notice-light');
   },
-  /* 仪表盘：没打开时和以前一样；要看完说明才能打开；座舱那边一次只装一页，离开就拿掉 */
+  /* 仪表盘：没打开时和以前一样；要看完说明才能打开；座舱那边一次只露出一页，换走的先留一会儿 */
   async deck() {
     const base = 'http://127.0.0.1:' + HTTP + '/?bg=0', kind = () => js('sheetKind'), line = async t => (await js(`[].map.call(document.querySelectorAll('.detail .line'),function(e){return e.textContent}).join('\\n')`)).includes(t);
-    const set = async () => { await js(`go('setup');page='deck';V.setup.paint();1`); await sleep(200); }, frames = () => js(`document.querySelectorAll('iframe').length`), src = () => js(`(document.querySelector('.dk iframe')||{getAttribute:function(){return ''}}).getAttribute('src')`);
+    const set = async () => { await js(`go('setup');page='deck';V.setup.paint();1`); await sleep(200); }, frames = () => js(`document.querySelectorAll('iframe').length`), seen = () => js(`[].filter.call(document.querySelectorAll('iframe'),function(f){return getComputedStyle(f).visibility==='visible'}).length`), src = () => js(`DK.frame?DK.frame.getAttribute('src'):''`);
     check(!await js(`document.querySelector('#side').innerHTML+document.querySelector('#decks').innerHTML`) && !await js(`document.body.classList.contains('duo')`) && !await frames(), '没打开：左上角没有多东西，也没有座舱的网页');
     await set();
     await shot('deck-off');
@@ -969,10 +969,10 @@ const STEPS = {
     const odd = [];
     for (const p of ['cluster', 'hud', 'eyes', 'set', 'panel']) {
       await tap(`[data-tab="deck:${p}"]`);
-      if (!await till(`DK.at==='${p}'&&DK.frame&&DK.frame.className==='on'`) || await frames() !== 1 || !(await src()).includes(p === 'panel' ? 'panel.html' : 'page=' + p)) odd.push(p + ' ' + await src() + ' ' + await frames());
+      if (!await till(`DK.at==='${p}'&&DK.frame&&DK.frame.className==='on'`) || await seen() !== 1 || await frames() > 4 || !(await src()).includes(p === 'panel' ? 'panel.html' : 'page=' + p)) odd.push(p + ' ' + await src() + ' ' + await seen() + '/' + await frames());
     }
-    check(!odd.length, '五页都打得开，一次只有一个网页', odd.join('；'));
-    await js(`bridge('panel').eyes(JSON.stringify([{slot:'a',seat:'left',x:10,y:20,w:300,h:200}]));1`);
+    check(!odd.length, '五页都打得开，一次只露出一页，留着的不超过三页', odd.join('；'));
+    await js(`bridge('panel',DK.frame.contentWindow).eyes(JSON.stringify([{slot:'a',seat:'left',x:10,y:20,w:300,h:200}]));1`);
     const eye = await js(`JSON.stringify([__mock.deck.eyes,Math.round(DK.frame.getBoundingClientRect().left*devicePixelRatio)])`).then(JSON.parse);
     check(eye[0].length === 1 && eye[0][0].x === eye[1] + 10 && eye[0][0].w === 300 && eye[0][0].seat === 'left', '摄像头放哪里，按整块屏的位置报给车机', JSON.stringify(eye));
     await js(`Mega.full(true);1`);
@@ -990,12 +990,13 @@ const STEPS = {
     await js(`deckGo('cluster');1`); await js('goBack();1');
     check(await js(`DK.at`) === 'panel' && !await js('goBack()'), '再按回到面板，再按交还给系统');
     await tap(doing('deckSide:talk'));
-    check(await till(`tab==='setup'`) && !await frames() && await js(`__mock.deck.eyes.length`) === 0, '换回喊话：回到原来那一页，座舱的网页拿掉，摄像头放开');
+    check(await till(`tab==='setup'`) && !await seen() && await js(`__mock.deck.eyes.length`) === 0, '换回喊话：回到原来那一页，座舱的网页收起来，摄像头放开');
+    await js(`DK.kept.forEach(function(f){f.left-=61000});deckAge();1`); check(!await frames(), '一分钟没回座舱，网页全部拿掉');
     await js(`goSide('cockpit');1`);
     check(await till(`tab==='deck'`), '点悬浮球、通知能直接过来');
     await js(`goSide('talk');1`); await set();
     await tap('.detail .sw');
-    check(await till(`!__mock.deck.want&&!document.body.classList.contains('duo')&&!document.querySelector('[data-do="deckSide:deck"]')`), '关掉：马上恢复原来的界面');
+    check(await till(`!__mock.deck.want&&!document.body.classList.contains('duo')&&!document.querySelector('[data-do="deckSide:deck"]')`) && !await frames(), '关掉：马上恢复原来的界面，座舱的网页一页不留');
     await go(base + '&deck=1&side=cockpit', '.dk iframe');
     check(await till(`DK.frame&&DK.frame.className==='on'`), '上次停在座舱，再打开还在座舱');
     /* 开着的时候，上报多出座舱的几类 */
@@ -2356,7 +2357,7 @@ Object.assign(STEPS, require('./deck.js')({js, go, tap, at, touch, till, sleep, 
 (async () => {
   fs.mkdirSync(out, {recursive: true});
   HTTP = await free(); CDP = await free();
-  const srv = spawn(process.execPath, [path.join(__dirname, 'preview_server.js'), HTTP], {stdio: 'ignore'});
+  const srv = spawn(process.execPath, [path.join(__dirname, 'preview_server.js'), HTTP], {stdio: 'ignore', env: Object.assign({}, process.env, {KEEP: '1'})});
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-chrome-'));
   const cr = spawn(chrome, ['--headless', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--remote-debugging-port=' + CDP, '--user-data-dir=' + prof, '--window-size=' + W + ',' + HH, 'about:blank'], {stdio: 'ignore'});
   const errors = [];

@@ -34,7 +34,7 @@ function off(C, R) {
 // ------------------------------------------------------------------ 把每一格的位置告诉鸣野
 
 function place() {
-  const l = [], C = S.cams, hide = document.hidden || C.trouble;
+  const l = [], C = S.cams, hide = held || document.hidden || C.trouble;
   document.querySelectorAll('.cam').forEach(e => {
     const q = C.list.filter(x => x.id === e.dataset.v)[0], r = e.getBoundingClientRect(), b = e.clientLeft; if (!q || !q.seat || hide || !r.width) return;
     l.push({slot: 'eye-' + q.seat, seat: q.seat, view: q.look.view, x: r.left + b, y: r.top + b, w: r.width - 2 * b, h: r.height - 2 * b});
@@ -105,4 +105,5 @@ Object.assign(DO, {
   camView: v => aim({view: v}, true), camTurn: () => aim({turn: (mine().look.turn + 90) % 360}, true), camFlip: () => aim({flip: !mine().look.flip}, true)
 });
 leaf = () => { if (!eye) return false; DO.eye(eye); return true; };
+hold = on => { if (!on) asked = ''; if (S) place(); };
 poll();

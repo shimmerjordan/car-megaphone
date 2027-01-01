@@ -12,10 +12,10 @@ Soft.probe(function () {
   if (edit) window.tile = (c, it, skin, col) => { if (!fixed) sample(); const g = c.getContext('2d'), k = Math.min(c.width / it.w, c.height / it.h); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.setTransform(k, 0, 0, k, (c.width - it.w * k) / 2, (c.height - it.h * k) / 2); try { Parts.draw(g, it, fixed, skin, col, st); } catch (e) { /* 画不出来就空着 */ } };
   if (edit) window.moving = () => st.moving();
   /* 停着没事时一秒看十次，不看的预览一秒四次。数据要一直取，断了三秒外面会当这一页死了 */
-  const next = () => { const ms = window.held ? 250 : edit ? window.calm || 0 : st.idle && !still ? 100 : 0; if (ms > 20) setTimeout(tick, ms); else requestAnimationFrame(tick); };
+  let late = 0, soon = 0; const next = () => { clearTimeout(late); cancelAnimationFrame(soon); const ms = window.held ? 250 : edit ? window.calm || 0 : st.idle && !still ? 100 : 0; if (ms > 20) late = setTimeout(tick, ms); else soon = requestAnimationFrame(tick); };
   /* 这块屏灭了、又亮了，车机那边来说一声。灭着的时候什么都不做：不取数、不画，视频和摄像头也收掉。
      整页也藏起来：屏一亮，系统先把最后那张原样摆出来，旧车速不能露面，等画好了新的再显 */
-  let dark = false; window.rest = on => { on = !!on; if (on === !!window.held) return; window.held = on; if (on) { dark = true; el.style.visibility = 'hidden'; } st.rest(); };
+  let dark = false; window.rest = on => { on = !!on; if (on === !!window.held) return; window.held = on; if (on) { dark = true; el.style.visibility = 'hidden'; } st.rest(); if (!on) tick(); };
   /* 测画面快慢的时候，仪表放正在测的那个主题，也不自己降帧 */
   let was = null, test = null; const mine = () => { const a = Live.set, b = s === 'cluster' && a.bench; st.test = !!b; if (b && was !== a) { test = Object.assign({}, a, {theme: b, cluster: ''}); st.slow = false; } was = a; return b ? test : a; };
   /* 画到一半出错，这一张就不算，good 一直是假的，外面会当这一页停了 */

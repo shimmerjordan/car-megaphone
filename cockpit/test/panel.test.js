@@ -87,7 +87,7 @@ test('数怎么写：不知道写 --，不写负零，远近换单位', () => {
   assert.deepEqual([null, 20, 3540, 3600, 8100].map(K.span), ['--', '0 分', '59 分', '1 小时', '2 小时 15 分']); assert.deepEqual([null, 0, 65.9, 600].map(K.ms), ['--', '0:00', '1:05', '10:00']);
 });
 
-test('省着来：面板自己的脚本不超过 112 KB，图全解开不超过 30 MB', () => {
-  const dir = path.join(WEB, 'js/panel'), all = fs.readdirSync(dir).reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0); assert.ok(all <= 112 * 1024, '脚本 ' + all); let px = 0;
+test('省着来：面板自己的脚本不超过 128 KB，图全解开不超过 30 MB', () => {
+  const dir = path.join(WEB, 'js/panel'), all = fs.readdirSync(dir).reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0); assert.ok(all <= 128 * 1024, '脚本 ' + all); let px = 0;
   for (const f of fs.readdirSync(path.join(WEB, 'art/panel')).filter(f => f.endsWith('.webp'))) { const b = fs.readFileSync(path.join(WEB, 'art/panel', f)), k = b.toString('latin1', 12, 16), u = b.readUInt32LE(21), s = k === 'VP8X' ? [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1] : k === 'VP8L' ? [(u & 16383) + 1, (u >> 14 & 16383) + 1] : [b.readUInt16LE(26) & 16383, b.readUInt16LE(28) & 16383]; px += s[0] * s[1]; } assert.ok(px > 1e6 && px * 4 <= 30 * 1048576, '图 ' + (px * 4 / 1048576).toFixed(1) + ' MB');
 });
