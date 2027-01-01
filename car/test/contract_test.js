@@ -313,7 +313,7 @@ check(Object.keys(java).some(k => /\.openConnection\(/.test(java[k])) && !naked.
 check(etc.join() === 'FactorySound', '只有“换回原厂锁车音文件”会写车外系统的 /etc', etc.join(' '));
 
 /* 界面检查是按 test.sh 里的名单跑的，新加的一步忘了写进去，就一直没跑过 */
-const walks = all(/^  async (\w+)\(/gm, read('test/browser.js')), named = (read('test.sh').match(/together "[^"]*" \S+ one (.+)/) || ['', ''])[1].split(/[ ,]+/);
+const walks = all(/^  async (\w+)\(/gm, read('test/browser.js')).concat(all(/^    async (\w+)\(/gm, read('test/deck.js'))), named = (read('test.sh').match(/together "[^"]*" \S+ one (.+)/) || ['', ''])[1].split(/[ ,]+/);
 check(walks.length > 9 && !lack(walks, named).length && !lack(named, walks).length, '界面检查的每一步都会跑到', lack(walks, named).concat(lack(named, walks)).join(' ') || walks.length + ' 步');
 
 console.log(bad ? bad + ' 项失败' : '全部通过');

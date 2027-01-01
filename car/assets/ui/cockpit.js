@@ -11,8 +11,8 @@
 /** 各页：编号、名字、图标、网页 */
 var DECK = [['panel', '面板', 'panel', 'panel.html?'], ['cluster', '仪表', 'rev', 'center.html?page=cluster&'], ['hud', 'HUD', 'hud', 'center.html?page=hud&'],
   ['eyes', '影像', 'eye', 'center.html?page=eyes&'], ['set', '设置', 'setup', 'center.html?page=set&']];
-/* at 在看哪一页；talk 喊话那边上次在哪一页；full 整屏；mark 那一页上次知道的样子；side 一打开要去哪一边 */
-var DK = {at: 'panel', talk: 'talk', frame: null, full: false, mark: '', side: (/[?&]side=(\w+)/.exec(location.search) || [])[1] || '', begun: false};
+/* at 在看哪一页；talk 喊话那边上次在哪一页；full 整屏；mark 那一页上次知道的样子；side 一打开要去哪一边；down 从什么时候起座舱没在运行 */
+var DK = {at: 'panel', talk: 'talk', frame: null, full: false, mark: '', down: 0, side: (/[?&]side=(\w+)/.exec(location.search) || [])[1] || '', begun: false};
 
 function deckOn() { return !!(S && S.deck && S.deck.on); }
 function deckPage(id) { return DECK.filter(function (x) { return x[0] === id; })[0]; }
@@ -72,14 +72,17 @@ function deckFull(yes) {
 /* 装进 ui.js 的 V 里 */
 var DeckPage = {
   open: function () {
-    $('#view').innerHTML = '<div class="dk"><div class="wait"></div></div>';
+    $('#view').innerHTML = '<div class="dk"><div class="wait"></div><div class="down"></div></div>';
+    DK.down = 0;
     deckSay();
     deckLoad();
   },
   paint: function () {
     if (!deckOn()) return go(DK.talk);              // 在别处关掉了
     deckNews();
+    deckDown();
   },
+  timer: deckDown,
   leave: function () {
     DK.full = false;
     deckDrop();
@@ -121,6 +124,17 @@ function deckNews(force) {
   if (m === DK.mark && !force) return;
   DK.mark = m;
   if (w.megaChanged) w.megaChanged();
+}
+
+/** 座舱的进程没起来：说一声，别让人对着一屏空数字。平常启动要几秒，先等一等 */
+var DOWN_MS = 8000;
+function deckDown() {
+  var el = $('.dk .down');
+  if (!el) return;
+  DK.down = S.deck.up ? 0 : DK.down || Date.now();
+  put(el, !DK.down || !S.deck.worn && Date.now() - DK.down < DOWN_MS ? ''
+    : '<div class="b">座舱没有启动，现在没有数据</div><div class="d">' + (S.deck.worn ? '连着几次没能启动。喊话不受影响' : '正在再试') + '</div>'
+      + (S.deck.worn ? '<div class="row">' + btn('deckAgain', '再试一次', 'hi') + btn('page:bug', '上报问题') + '</div>' : ''));
 }
 
 /** 座舱里 slot 那一格摄像头为什么没有画面，空的是有了 */
@@ -243,6 +257,7 @@ var DeckDo = {
     api('deck', {op: 'turn', on: false}).then(function () { toast('仪表盘已关闭，画面已收回'); refresh(); });
   },
   deckOld: function () { api('deck', {op: 'old'}); },
+  deckAgain: function () { DK.down = Date.now(); S.deck.worn = false; deckDown(); api('deck', {op: 'again'}).then(refresh); },
   /** 刚在系统里卸掉的，软件过几秒才知道 */
   deckAnyway: function () { refresh().then(function () { if (S.deck.old) toast('还装着，请先卸载'); else deckAskSheet(); }); },
   deckNo: function () { closeSheet(); if (S.deck.want) api('deck', {op: 'turn', on: false}).then(refresh); },

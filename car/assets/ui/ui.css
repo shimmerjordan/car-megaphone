@@ -78,6 +78,13 @@ h1,h2,.b{font-family:H,sans-serif;font-weight:700}
 .dk iframe.on{opacity:1}
 .dk .wait{position:absolute;left:50%;top:50%;margin:-.4rem;font-size:.8rem;line-height:1;color:var(--t3)}
 .dk.seen .wait{display:none}
+/* 座舱没启动：压在页面上面说一声 */
+.dk .down:not(:empty){position:absolute;z-index:1;left:50%;bottom:.4rem;transform:translateX(-50%);padding:.36rem .5rem;border-radius:.3rem;background:var(--s1);color:var(--t1);text-align:center;box-shadow:0 .1rem .5rem rgba(0,0,0,.5)}
+.dk .down .b{font-family:H,sans-serif;font-weight:700;font-size:.42rem;white-space:nowrap}
+.dk .down .d{margin-top:.08rem;color:var(--t2)}
+.dk .down .row{display:flex;margin-top:.28rem}
+.dk .down .btn{flex:1;min-width:3.2rem}
+.dk .down .btn+.btn{margin-left:.24rem}
 .deck,.pic.deck{background:none}
 /* 使用前请看完：弹层里分两列，一屏看得全 */
 .term{padding:.2rem 0;border-bottom:.01rem solid var(--line)}

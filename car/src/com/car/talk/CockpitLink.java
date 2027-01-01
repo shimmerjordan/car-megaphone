@@ -55,6 +55,8 @@ final class CockpitLink implements ServiceConnection {
     private static final long UP_MS = 9000, SCREEN_MS = 3000, LEAVE_MS = 11000;
     /** 换版本以后这么久以内重新起来，才接着投原来那几块屏 */
     private static final long SWAP_MS = 3 * 60000;
+    /** 这么久以内没了的几次算连着的 */
+    private static final long FALL_MS = 300000;
 
     interface Ear {
         /** 连上了、断了 */
@@ -205,13 +207,22 @@ final class CockpitLink implements ServiceConnection {
         say();
     }
 
-    /** 五分钟里没了三次，就先不再自己叫它，等人来点 */
+    /** 五分钟里没了三次，就先不再自己叫它，等人来点。几个人同时在等的，只算一次 */
     private synchronized boolean fell() {
         long now = SystemClock.elapsedRealtime();
-        if (now - fellAt > 300000) falls = 0;
+        if (now - fellAt > FALL_MS) falls = 0;
+        if (falls > 0 && now - fellAt < 1500) return falls > 3;
         fellAt = now;
         if (++falls > 3) { Log.w(TAG, "连着没起来，先不叫了"); return true; }
         return false;
+    }
+    /** 连着几次没起来，不再自己叫了 */
+    private synchronized boolean worn() { return falls > 3 && SystemClock.elapsedRealtime() - fellAt < FALL_MS; }
+
+    /** 有人点了「再试一次」 */
+    void again() {
+        synchronized (this) { falls = 0; }
+        wake("");
     }
 
     /** 座舱自己结束以前留的话，见 CockpitHost */
@@ -286,7 +297,7 @@ final class CockpitLink implements ServiceConnection {
         IBinder b = reach();
         String s = b == null ? null : Gate.call(b, json);
         if (s != null) return s;
-        return "{\"error\":\"" + (!wanted() ? "仪表盘没有打开" : !can().isEmpty() ? "要重新安装一次才能用" : b == null ? "座舱还没启动好，再试一次" : "座舱刚才断开了，再试一次") + "\"}";
+        return "{\"error\":\"" + (!wanted() ? "仪表盘没有打开" : !can().isEmpty() ? "要重新安装一次才能用" : b == null ? worn() ? "座舱连着几次没能启动" : "座舱还没启动好，再试一次" : "座舱刚才断开了，再试一次") + "\"}";
     }
 
     /** 系统权限可能刚给过：座舱在另一个进程里，叫它重新看一遍 */
@@ -297,12 +308,13 @@ final class CockpitLink implements ServiceConnection {
 
     private IBinder reach() {
         IBinder b = gate;
-        if (b != null || !on()) return b;
+        if (b != null || !on() || worn()) return b;
         wake("");
         long end = SystemClock.elapsedRealtime() + UP_MS;
         synchronized (this) {
             for (long left; gate == null && (left = end - SystemClock.elapsedRealtime()) > 0; )
                 try { wait(left); } catch (InterruptedException e) { return null; }
+            if (gate == null && !leaving) { fell(); say(); }
             return gate;
         }
     }
@@ -403,6 +415,8 @@ final class CockpitLink implements ServiceConnection {
         return old;
     }
 
-    /** 给界面看的。old = 以前的「座舱工坊」还装着 */
-    JSONObject json() throws JSONException { return new JSONObject().put("on", on()).put("want", wanted()).put("can", can()).put("up", up()).put("old", old()); }
+    /** 给界面看的。old = 以前的「座舱工坊」还装着，worn = 连着几次没能启动，等人来点 */
+    JSONObject json() throws JSONException {
+        return new JSONObject().put("on", on()).put("want", wanted()).put("can", can()).put("up", up()).put("old", old()).put("worn", !up() && worn());
+    }
 }

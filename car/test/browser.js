@@ -979,6 +979,14 @@ const STEPS = {
     check(await js(`DK.full&&__mock.deck.full&&document.body.classList.contains('whole')`) && await js(`DK.frame.getBoundingClientRect().width>=innerWidth-1`), '面板可以铺满整屏');
     await js('goBack();1');
     check(!await js('DK.full') && await js(`tab==='deck'`), '按返回，先退出整屏');
+    await js(`__mock.deck.dead=true;refresh();1`); await sleep(400);
+    check(!await text('.dk .down'), '座舱刚没了：先等几秒，不急着说');
+    await js(`__mock.deck.worn=true;refresh();1`);
+    check(await till(`/没有启动/.test((document.querySelector('.dk .down')||{}).textContent)`), '连着几次没起来：说清楚，数据是空的'); await shot('deck-down');
+    await tap('.dk .down ' + doing('deckAgain'));
+    check(await till(`__mock.deck.again&&!document.querySelector('.dk .down').textContent`), '能点再试一次');
+    await js(`DK.down=1;deckDown();1`); check(/正在再试/.test(await text('.dk .down')), '还没起来：写着正在再试');
+    await js(`__mock.deck.dead=false;refresh();1`); check(await till(`!document.querySelector('.dk .down').textContent`), '起来了，提示收掉');
     await js(`deckGo('cluster');1`); await js('goBack();1');
     check(await js(`DK.at`) === 'panel' && !await js('goBack()'), '再按回到面板，再按交还给系统');
     await tap(doing('deckSide:talk'));

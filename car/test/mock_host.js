@@ -25,7 +25,7 @@
   };
   /* 仪表盘。?deck=1 开着、again 要重新安装、os 系统太旧；?side=1 上次在座舱那一边；?lack=mic,overlay 缺的权限 */
   var dk = q.get('deck') || '', lack = (q.get('lack') || '').split(',').filter(Boolean), deck = {want: dk === '1' || dk === 'again', can: dk === 'os' || dk === 'again' ? dk : '', read: dk === '1', side: q.has('side'), old: q.has('old'), ver: 1, full: false, eyes: [], calls: []};
-  function deckJson() { var on = deck.want && !deck.can; return {on: on, want: deck.want, can: deck.can, up: on, read: deck.read, side: deck.side, old: deck.old, ver: deck.ver}; }
+  function deckJson() { var on = deck.want && !deck.can; return {on: on, want: deck.want, can: deck.can, up: on && !deck.dead, worn: !!deck.worn, read: deck.read, side: deck.side, old: deck.old, ver: deck.ver}; }
   /* 接着仿真器时，数据从它那里来，攒着等网页来拿 */
   var stream = null, mail = [];
   function pull(after) {
@@ -583,6 +583,7 @@
       if (b.op === 'full') deck.full = b.on;
       if (b.op === 'open') deck.opened = b.id;
       if (b.op === 'old') deck.old = false;
+      if (b.op === 'again') { deck.worn = false; deck.again = true; }
       return {deck: deckJson(), apps: b.op === 'apps' ? [['com.a', '高德地图'], ['com.b', '网易云音乐'], ['com.c', '微信']].map(function (x) { return {id: x[0], name: x[1], icon: '/icon/' + x[0]}; }) : undefined};
     },
     cockpit: function (b) { deck.calls.push(b); return deck.answer ? deck.answer(b) : {error: '座舱还没启动好，再试一次'}; },

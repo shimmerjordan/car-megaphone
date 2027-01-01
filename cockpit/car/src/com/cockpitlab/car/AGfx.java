@@ -9,11 +9,16 @@ import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.util.Log;
 import android.util.LruCache;
 
 import com.cockpitlab.core.gfx.Gfx;
+import com.cockpitlab.droid.Pack;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 
 /**
  * 用安卓画布实现核心的画布接口。对象反复使用，画一帧几乎不产生垃圾。
@@ -36,8 +41,25 @@ final class AGfx implements Gfx {
     private long hash;
 
     static void init(Context ctx) {
-        if (faces == null) faces = new Typeface[]{Typeface.DEFAULT, Typeface.DEFAULT_BOLD,
-                Typeface.createFromAsset(ctx.getAssets(), "fonts/B612-Bold.ttf")};
+        if (faces == null) faces = new Typeface[]{Typeface.DEFAULT, Typeface.DEFAULT_BOLD, digits(ctx)};
+    }
+
+    /** 数字用的字体。自己换过新版以后，它在新的安装包里，系统按名字取不到，所以先抄一份出来。没有就用系统的粗体 */
+    private static Typeface digits(Context ctx) {
+        File f = new File(ctx.getCacheDir(), "B612-Bold.ttf"), part = new File(f.getPath() + ".part");
+        try {
+            if (!f.isFile()) {
+                try (InputStream in = Pack.open("fonts/B612-Bold.ttf"); FileOutputStream out = new FileOutputStream(part)) {
+                    byte[] b = new byte[16384];
+                    for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+                }
+                if (!part.renameTo(f)) throw new IOException("存不进去");
+            }
+            return Typeface.createFromFile(f);
+        } catch (IOException | RuntimeException e) {
+            Log.w("座舱", "数字的字体用不了，改用系统的：" + e);
+            return Typeface.DEFAULT_BOLD;
+        }
     }
 
     static void images(File dir) { imageDir = dir; }
