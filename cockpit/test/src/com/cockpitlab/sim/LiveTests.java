@@ -53,7 +53,7 @@ final class LiveTests {
     private static String pro(String s) { return "Dec 29 18:31:07.260                    PRO.1654907                  PRO      0  broadcast " + s + " ;  "; }
     private static String clst(String s) { return "Dec 29 18:31:07.283                    CLST.471108                 CLST      0  [ADASCANSignalLogHandle][5427]ADAS CAN signale name: " + s; }
     private static String avm(String s) { return "Dec 29 18:31:06.120               vt_avm.380992..0                 slog      0  " + s; }
-    private static final String LESS = "slog2info -b PRO,CLST,GAUGE,HUD,SAFETY,vt_avm,POWM", MORE = LESS + ",avasSvr", AGAIN = "slog2info -b PRO",
+    private static final String LESS = "slog2info -b PRO,CLST,GAUGE,HUD,SAFETY,vt_avm,POWM,WARNING", MORE = LESS + ",avasSvr", AGAIN = "slog2info -b PRO",
             STOOD = "[writeData][358][AVAS-OTHER]receive mode:2, gear:0, speed:0.000, speedValid:1, engineRuning:1, power mode:2, powermodValid:1";
     private static double speed(Sim s) { return s.app().truth.num(Sig.SPEED, s.app().pf.up()); }
     private static String door(int fl, int fr, int rl, int rr, int t) {
@@ -106,6 +106,9 @@ final class LiveTests {
         s.start();
         return s;
     }
+
+    /** 这会儿在开、停着还是充着电，用了多少电 */
+    private static Map<String, Object> use(Sim s) { return Json.obj(s.app().live.get("use")); }
 
     /** 日志里第一条带这几个字的 */
     private static String says(Sim s, String what) {
@@ -330,6 +333,55 @@ final class LiveTests {
                 eq("{}", o.v.toString());
                 CarFile f = Logs.car(CarShelf.FIRST);
                 for (Rule x : f.bus) if (x.what == What.volt12) yes(x.guess && Math.abs(x.num(11114) - 14.114) < .001, "总线上的小电瓶还没核对过");
+            });
+            g.test("充电：慢充、快充都认得，充完、拔了就收回", () -> {
+                Logs p = new Logs();
+                Got o = new Got();
+                String g1 = "Jan 01 12:00:00.000                   GAUGE.684106                GAUGE      0  ProcessNewEnergy energyPre.", g2 = g1 + "PowerPointer 100 energyPre.AvailPower 0 energyPre.PowerBattery_Status 1 energyPre.PowerBattery_Percent 40 energyPre.DriveHabit 255 energyPre.ChrgTime_Hour ",
+                        gun = "Jan 01 12:00:00.000                 WARNING.340025              WARNING      0  [callbackchimeData][634]CChimeClient:OBC2_317 CAN timeoutflag:";
+                // 没插枪：那几个固定的数不是真的
+                p.feed(g1 + "ChrgTime_Min 255 energyPre.ChargeCurrent 61438 energyPre.ChargePower 61438 energyPre.ChargeStatus 255 energyPre.EnergyFlow_Data 0 energyPre.EStabilizerBar_Status 255", 1000, false, o);
+                p.feed(g2 + "255", 1000, false, o);
+                eq("{flow=none, output=0.0, soc=40.0}", o.v.toString());
+                // 插上慢充枪
+                p.feed(gun + "0, sts_flag:0, OBC_ConnectSts:1 !", 2000, false, o);
+                p.feed(g1 + "ChrgTime_Min 35 energyPre.ChargeCurrent 18 energyPre.ChargePower 6 energyPre.ChargeStatus 1 energyPre.EnergyFlow_Data 16 energyPre.EStabilizerBar_Status 255", 2000, false, o);
+                p.feed(g2 + "2", 2000, false, o);
+                eq("{chgAmp=18.0, chgHour=2.0, chgMin=35.0, chgPower=6.0, chgState=1.0, flow=charge, output=0.0, plug=1.0, soc=40.0}", o.v.toString());
+                // 充完了，枪还插着。车载充电机睡着了，写着超时，插没插还是对的
+                p.feed(g1 + "ChrgTime_Min 255 energyPre.ChargeCurrent 61438 energyPre.ChargePower 61438 energyPre.ChargeStatus 3 energyPre.EnergyFlow_Data 0 energyPre.EStabilizerBar_Status 255", 3000, false, o);
+                p.feed(g2 + "255", 3000, false, o);
+                p.feed(gun + "1, sts_flag:0, OBC_ConnectSts:1 !", 3100, false, o);
+                eq("{chgState=3.0, flow=none, output=0.0, plug=1.0, soc=40.0}", o.v.toString());
+                p.feed(gun + "1, sts_flag:0, OBC_ConnectSts:0 !", 4000, false, o);
+                p.feed(g1 + "ChrgTime_Min 255 energyPre.ChargeCurrent 61438 energyPre.ChargePower 61438 energyPre.ChargeStatus 255 energyPre.EnergyFlow_Data 0 energyPre.EStabilizerBar_Status 255", 4000, false, o);
+                eq("{flow=none, output=0.0, plug=0.0, soc=40.0}", o.v.toString());
+                // 快充：慢充枪那个数一直是 0，靠充电状态认
+                p.feed(g1 + "ChrgTime_Min 40 energyPre.ChargeCurrent 170 energyPre.ChargePower 58 energyPre.ChargeStatus 1 energyPre.EnergyFlow_Data 19 energyPre.EStabilizerBar_Status 255", 5000, false, o);
+                eq("{chgAmp=170.0, chgMin=40.0, chgPower=58.0, chgState=1.0, flow=charge, output=0.0, plug=0.0, soc=40.0}", o.v.toString());
+            });
+            g.test("发动机停着：熄了火、锁了车也认得，不然插着枪充电认不出来", () -> {
+                // PRO 的编号和发动机自己的编号：刚通电、没转、在启动、转着、断电、熄火以后、正在停
+                int[][] a = {{4, 0, 0}, {0, 1, 0}, {1, 2, 1}, {2, 3, 2}, {6, 4, 0}, {7, 5, 0}, {8, 6, 8}};
+                for (int[] x : a) {
+                    Got o = new Got();
+                    new Logs().feed(pro("4915229,0 " + x[0]), 1000, false, o);
+                    eq("{eng=" + (double) x[2] + "}", o.v.toString());
+                    o = new Got();
+                    new Logs().feed(avas("ECM_PT7_EngState_PHEV value:" + x[1]), 1000, false, o);
+                    eq("{eng=" + (double) x[2] + "}", o.v.toString());
+                    for (Rule r : Logs.car(CarShelf.FIRST).bus) if (r.what == What.eng) eq((double) x[2], r.num(x[1]));
+                }
+            });
+            g.test("能量往哪边走：两套编号说的是一回事", () -> {
+                int[][] a = {{0, 0}, {15, 41}, {10, 12}, {16, 23}, {18, 48}, {19, 49}, {11, 21}, {23, 53}, {6, 20}, {8, 3}, {3, 32}, {20, 50}, {21, 51}, {22, 52}};
+                for (int[] x : a) {
+                    Got one = new Got(), two = new Got();
+                    new Logs().feed("Jan 01 12:00:00.000                   GAUGE.684106                GAUGE      0  ProcessNewEnergy energyPre.EnergyFlow_Data " + x[0] + " energyPre.EStabilizerBar_Status 255", 1000, false, one);
+                    new Logs().feed(pro("6488088,0 " + x[1]), 1000, false, two);
+                    yes(one.v.size() == 1, x[0] + " 没认出来");
+                    eq(one.v.toString(), two.v.toString());
+                }
             });
             g.test("转向灯：灯泡一亮一灭，还原成开着没有", () -> {
                 Logs p = new Logs();
@@ -828,6 +880,38 @@ final class LiveTests {
                     eq("", says(s, "断了"));
                     eq(1, f.logins());
                     s.quit();
+                }
+            });
+            g.test("熄了火插着枪充电：慢充看枪，快充没有枪的信号，靠电流也认得；拔了马上算完", () -> {
+                try (FakeQnx slow = new FakeQnx(0, false); FakeQnx fast = new FakeQnx(0, false)) {
+                    FakeQnx[] f = {slow, fast};
+                    Sim[] s = new Sim[2];
+                    for (int i = 0; i < 2; i++) {
+                        f[i].log("vt_avm.380992..0", "slog", "[signalAdapter][1032]PEPS2_SysPowerMod value:0");
+                        f[i].log("PRO.1654907", "PRO", "broadcast 4915229,0 7 ;  ");
+                        f[i].log("PRO.1654907", "PRO", "broadcast 7340033,0 350.000000 ;  ");
+                        f[i].log("WARNING.340025", "WARNING", "[callbackchimeData][634]CChimeClient:OBC2_317 CAN timeoutflag:0, sts_flag:0, OBC_ConnectSts:" + (1 - i) + " !");
+                        s[i] = linked(f[i]);
+                    }
+                    long from = System.nanoTime();
+                    long[] at = new long[2];
+                    for (int n = 0; n < 90 && (at[0] == 0 || at[1] == 0); n++) {
+                        for (int i = 0; i < 2; i++) {
+                            f[i].log("PRO.1654907", "PRO", "broadcast 3997716,0 -" + (i == 0 ? 18 : 170) + "." + n % 5 * 2 + "00000 ;  ");
+                            f[i].log("GAUGE.614475", "GAUGE", "ProcessNewEnergy energyPre.ChrgTime_Min " + (i == 0 ? 35 : 40) + " energyPre.ChargeCurrent " + (i == 0 ? 18 : 170) + " energyPre.ChargePower " + (i == 0 ? 6 : 59) + " energyPre.ChargeStatus 1 energyPre.EnergyFlow_Data " + (i == 0 ? 16 : 19) + " energyPre.EStabilizerBar_Status 255");
+                            f[i].log("GAUGE.614475", "GAUGE", "ProcessNewEnergy energyPre.PowerPointer 100 energyPre.AvailPower 0 energyPre.PowerBattery_Status 1 energyPre.PowerBattery_Percent 66 energyPre.DriveHabit 255 energyPre.ChrgTime_Hour " + (i == 0 ? 2 : 0));
+                            if (at[i] == 0 && "charge".equals(Json.str(use(s[i]), "k", ""))) at[i] = (System.nanoTime() - from) / 1000000;
+                        }
+                        Thread.sleep(200);
+                    }
+                    yes(at[0] > 0 && at[1] > 0, "没认出来：慢充 " + use(s[0]) + "，快充 " + use(s[1]));
+                    yes(at[0] < at[1], "有枪的信号应该更快：" + at[0] + " 和 " + at[1]);
+                    eq(List.of(1.0, 155.0), List.of(Json.num(use(s[0]), "gun", 0), Json.num(use(s[0]), "full", 0)));
+                    eq(List.of(0.0, 40.0), List.of(Json.num(use(s[1]), "gun", 0), Json.num(use(s[1]), "full", 0)));
+                    eq("0", "" + s[0].app().live.get("eng"));
+                    slow.log("WARNING.340025", "WARNING", "[callbackchimeData][634]CChimeClient:OBC2_317 CAN timeoutflag:0, sts_flag:0, OBC_ConnectSts:0 !");
+                    await("拔了枪", 3000, () -> "park".equals(Json.str(use(s[0]), "k", "")));
+                    for (Sim x : s) x.quit();
                 }
             });
             g.test("采集的时候日志照常读：采集读到一行借一行；它断了就收起来，采完自己再接", () -> {

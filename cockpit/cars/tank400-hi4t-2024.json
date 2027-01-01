@@ -10,7 +10,7 @@
   "link": {
     "log": "193.18.1.200:23",
     "bus": ["193.18.2.100:60001", "193.18.1.200:60001"],
-    "follow": ["PRO", "CLST", "GAUGE", "HUD", "SAFETY", "vt_avm", "POWM"],
+    "follow": ["PRO", "CLST", "GAUGE", "HUD", "SAFETY", "vt_avm", "POWM", "WARNING"],
     "first": ["avasSvr"]
   },
   "car": {"shown": [1.03, 1.25], "steer": 17.3, "base": 2.85, "tyre": [1.9, 3.2], "top": 6000},
@@ -85,9 +85,9 @@
     {"what": "sign", "prog": "HUD", "line": "limit telltale received. LimitStatus:{v}, LimitValue:#", "if": {"v": "0"}, "bad": "0", "try": true, "note": "没有牌子"},
     {"what": "sign", "prog": "SAFETY", "line": "TT Display: # # # # # # # # # # # # # # # # # # # # # # # # # # # # {a} *+ # {v} # # # + 255", "if": {"a": "113"}, "scale": 5, "bad": "0,32+", "try": true},
 
-    {"what": "eng", "prog": "PRO", "line": "broadcast 4915229,# {v}", "map": {"0": 0, "1": 1, "2": 2, "8": 8}},
-    {"what": "eng", "prog": "avasSvr", "line": "ECM_PT7_EngState_PHEV value:{v}", "map": {"1": 0, "2": 1, "3": 2, "6": 8}, "spare": true},
-    {"what": "eng", "prog": "avasSvr", "line": "[AVAS-OTHER]*engineRuning:{v}", "map": {"1": 0, "2": 1, "3": 2, "6": 8}, "spare": true},
+    {"what": "eng", "prog": "PRO", "line": "broadcast 4915229,# {v}", "map": {"0,4,6,7": 0, "1": 1, "2": 2, "8": 8}, "note": "熄火以后一直是 7，断电、通电的那一下是 6 和 4，都没在转"},
+    {"what": "eng", "prog": "avasSvr", "line": "ECM_PT7_EngState_PHEV value:{v}", "map": {"0,1,4,5": 0, "2": 1, "3": 2, "6": 8}, "spare": true},
+    {"what": "eng", "prog": "avasSvr", "line": "[AVAS-OTHER]*engineRuning:{v}", "map": {"0,1,4,5": 0, "2": 1, "3": 2, "6": 8}, "spare": true},
     {"what": "eng", "prog": "SAFETY", "line": "EngRunningSts = {v}", "map": {"0": 0, "1": 2}, "spare": true, "note": "只有转和不转，晚 0.1 到 0.2 秒"},
     {"what": "hyb", "prog": "PRO", "line": "broadcast 6422537,# {v}", "map": {"0": 0, "1": 1, "2": 2}},
     {"what": "hyb", "prog": "SAFETY", "line": "hybrid_mode = {v}", "map": {"4": 0, "5": 1, "8": 2}},
@@ -96,8 +96,8 @@
     {"what": "volt", "prog": "PRO", "line": "broadcast 7340033,# {v}"},
     {"what": "amp", "prog": "PRO", "line": "broadcast 3997716,# {v} ;$"},
     {"what": "regen", "prog": "PRO", "line": "broadcast 6488086,# {v}", "try": true, "note": "只见过 0 和 4L 里的 2，哪个强哪个弱还不知道"},
-    {"what": "flow", "prog": "GAUGE", "line": "energyPre.EnergyFlow_Data {v}", "map": {"0": "none", "15": "ev", "10": "charge", "11": "idle", "23": "back", "3,6,8": "engine"}},
-    {"what": "flow", "prog": "PRO", "line": "broadcast 6488088,# {v}", "map": {"0": "none", "41": "ev", "12": "charge", "21": "idle", "3,20,32": "engine"}, "spare": true, "note": "另一套编号，3 在两边不是一回事"},
+    {"what": "flow", "prog": "GAUGE", "line": "energyPre.EnergyFlow_Data {v}", "map": {"0": "none", "15": "ev", "10,16,18,19": "charge", "11": "idle", "23": "back", "3,6,8,20-22": "engine"}, "note": "10 是发动机带着充，16 慢充，19 快充，18 也是插着枪充。20 到 22 都是发动机转着在走，差在哪还不知道"},
+    {"what": "flow", "prog": "PRO", "line": "broadcast 6488088,# {v}", "map": {"0": "none", "41": "ev", "12,23,48,49": "charge", "21": "idle", "53": "back", "3,20,32,50-52": "engine"}, "spare": true, "note": "另一套编号，3 在两边不是一回事"},
 
     {"what": "soc", "prog": "GAUGE", "line": "PowerBattery_Percent {v}", "bad": "255"},
     {"what": "soc", "prog": "PRO", "line": "broadcast 3997756,# {v}"},
@@ -127,11 +127,12 @@
 
     {"what": "volt12", "prog": "POWM", "line": "voltage value changed from # to {v}$", "note": "仪表系统自己量的供电电压，和小电瓶接在一起。变了才写，一格约 0.06 伏。十来台车上都一样：没点火 11.7 到 12.5，READY 以后 13 到 14.6，开方向盘加热、空调马上低一格"},
 
-    {"what": "chgState", "prog": "GAUGE", "line": "energyPre.ChargeStatus {v}", "bad": "255", "try": true},
-    {"what": "chgPower", "prog": "GAUGE", "line": "energyPre.ChargePower {v}", "bad": "61438", "try": true, "note": "换算还不知道"},
-    {"what": "chgAmp", "prog": "GAUGE", "line": "energyPre.ChargeCurrent {v}", "bad": "61438", "try": true, "note": "换算还不知道"},
-    {"what": "chgHour", "prog": "GAUGE", "line": "energyPre.ChrgTime_Hour {v}", "bad": "254,255", "try": true},
-    {"what": "chgMin", "prog": "GAUGE", "line": "energyPre.ChrgTime_Min {v}", "bad": "254,255", "try": true},
+    {"what": "plug", "prog": "WARNING", "line": "CAN timeoutflag:#, sts_flag:{a}, OBC_ConnectSts:{v} ", "if": {"a": "0"}, "on": "1", "off": "0", "note": "只管慢充，快充时一直是 0。充完以后车载充电机睡着了，前面写着超时，插没插还是对的"},
+    {"what": "chgState", "prog": "GAUGE", "line": "energyPre.ChargeStatus {v}", "bad": "255", "note": "1 正在充，3 刚充完或者停了，十几秒以后就没有了。快充、慢充都写"},
+    {"what": "chgPower", "prog": "GAUGE", "line": "energyPre.ChargePower {v}", "bad": "61438", "note": "只有整数。和电池电压乘电流比过，差不到 1.1"},
+    {"what": "chgAmp", "prog": "GAUGE", "line": "energyPre.ChargeCurrent {v}", "bad": "61438", "note": "只有整数，没有负的。和电池电流比过，差不到 3"},
+    {"what": "chgHour", "prog": "GAUGE", "line": "energyPre.ChrgTime_Hour {v}", "bad": "254,255"},
+    {"what": "chgMin", "prog": "GAUGE", "line": "energyPre.ChrgTime_Min {v}", "bad": "254,255", "note": "五分钟一跳"},
 
     {"what": "w0", "prog": "PRO", "line": "broadcast 65544,# {v}"},
     {"what": "w1", "prog": "PRO", "line": "broadcast 65545,# {v}"},
@@ -208,7 +209,7 @@
   ],
   "bus": [
     {"what": "rpm", "at": "0x111", "bit": 47, "len": 16, "scale": 0.125, "if": {"bit": 63, "len": 2, "is": "1"}, "note": "发动机停着就没有这个报文"},
-    {"what": "eng", "at": "0x117", "bit": 31, "len": 3, "map": {"1": 0, "2": 1, "3": 2, "6": 8}, "spare": true},
+    {"what": "eng", "at": "0x117", "bit": 31, "len": 3, "map": {"0,1,4,5": 0, "2": 1, "3": 2, "6": 8}, "spare": true},
     {"what": "pedal", "at": "0x60", "bit": 103, "len": 8, "scale": 0.3937007874, "if": {"bit": 127, "len": 1, "is": "1"}},
     {"what": "throttle", "at": "0x271", "bit": 39, "len": 8, "scale": 0.3937007874, "note": "发动机停着就没有这个报文"},
     {"what": "torque", "at": "0x8e", "bit": 27, "len": 12, "scale": 0.25, "add": -224, "note": "在车上读到过 -25 到 318"},
@@ -221,7 +222,7 @@
     {"what": "volt", "at": "0xbe", "bit": 15, "len": 12, "scale": 0.25, "min": 200, "max": 450, "spare": true},
     {"what": "amp", "at": "0xf1", "bit": 15, "len": 14, "scale": 0.2, "add": -1000, "min": -400, "max": 600, "spare": true},
     {"what": "volt12", "at": "0x2bb", "bit": 71, "len": 14, "scale": 0.001, "add": 3, "spare": true, "try": true, "note": "车上叫 U_BATT，换算是猜的：直接按千分之一伏算，READY 时只有 11.1，日志里这时是 13 到 14.6；从 3 伏起算才对得上。还没和日志同时录到过"},
-    {"what": "plug", "at": "0x2fa", "bit": 35, "len": 1, "spare": true, "try": true},
+    {"what": "plug", "at": "0x2fa", "bit": 35, "len": 1, "spare": true, "try": true, "note": "车上叫“请接充电线”，不一定是插着枪"},
     {"what": "accel", "at": "0x245", "bit": 15, "len": 16, "scale": 0.00098, "add": -21.592, "min": -12, "max": 12, "spare": true},
     {"what": "accelY", "at": "0x245", "bit": 31, "len": 16, "scale": 0.00098, "add": -21.592, "min": -12, "max": 12, "try": true, "note": "左右哪边是正还不知道"},
     {"what": "steerAbs", "at": "0xa1", "bit": 15, "len": 15, "scale": 0.1, "spare": true},
