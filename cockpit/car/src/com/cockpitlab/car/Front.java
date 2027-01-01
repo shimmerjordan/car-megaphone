@@ -12,6 +12,7 @@ import com.cockpitlab.core.log.BlackBox;
 import com.cockpitlab.core.net.Garage;
 import com.cockpitlab.core.net.HttpServer;
 import com.cockpitlab.core.net.PageApi;
+import com.cockpitlab.core.panel.PanelBox;
 import com.cockpitlab.core.theme.MediaBox;
 import com.cockpitlab.droid.Pics;
 
@@ -31,6 +32,7 @@ final class Front {
     private final Cockpit c;
     private final PageApi api;
     private final Garage garage;
+    private final PanelBox panel;
     /** 正在导入的那个文件到百分之几，没在导入是 -1 */
     private volatile int done = -1;
 
@@ -39,6 +41,7 @@ final class Front {
         this.c = c;
         api = new PageApi(c);
         garage = new Garage(c, this::small);
+        panel = new PanelBox(c.pf.dir());
         api.extra((act, m) -> { Object o = own(act, m); return o != null ? o : garage.act(act, m); });
     }
 
@@ -65,6 +68,13 @@ final class Front {
             }
             // 现在能不能换新版：在开车、在采集就先不换
             case "hold": return c.onUi(() -> Json.map("why", c.holdUpdate()));
+            // 中控面板：存取排法，切歌，照片有哪些
+            case "panel": return panel.act(m);
+            case "music": {
+                String no = c.onUi(() -> app.sources().player().press(Json.str(m, "do", "")));
+                return no.isEmpty() ? Json.map("ok", true) : Json.map("error", no);
+            }
+            case "photos": return c.onUi(() -> Json.map("list", c.media.list(), "ver", Json.str(c.web(), "mediaVer", "")));
             default: return null;
         }
     }

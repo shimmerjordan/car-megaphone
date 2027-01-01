@@ -99,6 +99,22 @@ final class Player implements MediaSessionManager.OnActiveSessionsChangedListene
 
     boolean allowed() { return allowed; }
 
+    /** 面板上的上一首、播放或暂停、下一首。主线程上调；办成了返回空的，不成说原因 */
+    String press(String what) {
+        if (!allowed) return "要允许“读取通知”才能切歌";
+        Watch w = best;
+        // 停了很久的不算在放，要接着放还是找它
+        if (w == null && order != null) for (MediaController x : order) if (w == null) w = all.get(x.getSessionToken());
+        if (w == null) return "没有在放歌";
+        MediaController.TransportControls t = w.x.getTransportControls();
+        switch (what) {
+            case "prev": t.skipToPrevious(); return "";
+            case "next": t.skipToNext(); return "";
+            case "play": if (w.rank() > 1) t.pause(); else t.play(); return "";
+            default: return "没有这个动作：" + what;
+        }
+    }
+
     @Override public void onActiveSessionsChanged(List<MediaController> now) {
         order = now;
         Map<MediaSession.Token, Watch> old = new HashMap<MediaSession.Token, Watch>(all);
