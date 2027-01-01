@@ -6,10 +6,10 @@ import com.cockpitlab.core.json.Json;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 头几次连总线的保险：走过几次没事、正在走哪条路、是不是锁住了。座舱和鸣野是两个进程，都可能去连，所以合用一个文件，
@@ -86,24 +86,35 @@ public final class BusNotes {
 
     // ------------------------------------------------------------ 同一时刻只有一个在连
 
+    /** 这个进程里占着的。系统的锁是按进程算的：再打开一次、关上，原来那把就没了，所以自己人占着就不去碰那个文件 */
+    private static final Set<String> HELD = new HashSet<String>();
+
     /** 占住，占不到返回 false：另一个进程正连着，或者自己上一条还没断干净 */
-    synchronized boolean take() {
-        if (hold != null) return false;
-        RandomAccessFile f = null;
-        try {
-            f = new RandomAccessFile(door, "rw");
-            FileLock l = f.getChannel().tryLock();
-            if (l != null) { hold = f; return true; }
-        } catch (OverlappingFileLockException e) { /* 同一个进程里的另一份占着，只有测试里会这样 */ }
-        catch (IOException e) { /* 占不了就当有人在用，宁可不连 */ }
-        shut(f);
-        return false;
+    boolean take() {
+        synchronized (HELD) {
+            if (HELD.contains(door.getPath())) return false;
+            RandomAccessFile f = null;
+            try {
+                f = new RandomAccessFile(door, "rw");
+                if (f.getChannel().tryLock() != null) {
+                    hold = f;
+                    HELD.add(door.getPath());
+                    return true;
+                }
+            } catch (IOException e) { /* 占不了就当有人在用，宁可不连 */ }
+            shut(f);
+            return false;
+        }
     }
 
     /** 断开了，让给别人 */
-    synchronized void free() {
-        shut(hold);
-        hold = null;
+    void free() {
+        synchronized (HELD) {
+            if (hold == null) return;
+            shut(hold);
+            hold = null;
+            HELD.remove(door.getPath());
+        }
     }
 
     private static void shut(RandomAccessFile f) { if (f != null) try { f.close(); } catch (IOException e) { /* 锁跟着文件一起没了 */ } }

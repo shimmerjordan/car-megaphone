@@ -5,6 +5,7 @@ import com.cockpitlab.core.json.Json;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -142,6 +143,21 @@ public final class CarFile {
         o.put("keys", c);
         if (!r.isEmpty()) o.put("record", r);
         return o;
+    }
+
+    /** 只读总线上的几样时用的一份：want 都当成主要的，help 照原样留着，日志和适配服务的规则都不要。核对过的才要 */
+    public CarFile only(Collection<What> want, Collection<What> help) {
+        Map<String, Object> o = json();
+        List<Object> l = new ArrayList<Object>();
+        for (Rule r : bus) {
+            if (r.guess || !want.contains(r.what) && !help.contains(r.what)) continue;
+            Map<String, Object> m = new LinkedHashMap<String, Object>(r.json());
+            if (want.contains(r.what)) m.remove("spare");
+            l.add(m);
+        }
+        for (String k : LISTS) o.put(k, k.equals("bus") ? l : new ArrayList<Object>());
+        o.remove("record");
+        try { return of(o); } catch (IOException e) { throw new IllegalStateException(e); }
     }
 
     /** 这种车机用过 */

@@ -2,9 +2,12 @@ package com.cockpitlab.sim;
 
 import com.cockpitlab.core.Cockpit;
 import com.cockpitlab.core.Platform;
+import com.cockpitlab.core.car.CarFile;
+import com.cockpitlab.core.car.CarShelf;
 import com.cockpitlab.core.car.Rule;
 import com.cockpitlab.core.car.Track;
 import com.cockpitlab.core.car.What;
+import com.cockpitlab.core.guard.Prefs;
 import com.cockpitlab.core.json.Json;
 import com.cockpitlab.core.net.PageApi;
 import com.cockpitlab.core.sig.BusFeed;
@@ -12,18 +15,25 @@ import com.cockpitlab.core.sig.BusHost;
 import com.cockpitlab.core.sig.BusNotes;
 import com.cockpitlab.core.sig.Hub;
 import com.cockpitlab.core.sig.KeyFeed;
+import com.cockpitlab.core.sig.Live;
+import com.cockpitlab.core.sig.Motion;
 import com.cockpitlab.core.sig.Needs;
 import com.cockpitlab.core.sig.QnxParser;
 import com.cockpitlab.core.sig.Sig;
 import com.cockpitlab.core.sig.SignalStore;
 import com.cockpitlab.core.sig.Valid;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
@@ -196,15 +206,15 @@ final class BusTests {
         }
     }
 
-    /** 鸣野主进程里的那一份：没有座舱，只要转速；和座舱是同一个目录、同一条总线 */
-    private static final class Other implements BusHost, Hub.Out, AutoCloseable {
+    /** 鸣野主进程里的那一份，声浪用的：没有座舱，只要那几样；和座舱是同一个目录、同一条总线 */
+    private static final class Other implements BusHost, AutoCloseable {
         private final Platform pf;
         private final Rig r;
         private final BusNotes notes;
-        private final Hub hub = new Hub(new Track(Logs.car(CAR)), this);
+        final Motion m = new Motion();
+        private final Hub hub = new Hub(new Track(Motion.rules(Logs.car(CAR))), m);
         final BusFeed feed;
         volatile boolean parked = true;
-        volatile double rpm = Double.NaN;
         volatile String state = "";
         volatile Runnable again;
 
@@ -215,7 +225,12 @@ final class BusTests {
             feed = new BusFeed(this);
             feed.start();
         }
-        void reads() throws Exception { T.await("另一边读到转速，现在是“" + state + "”", 9000, () -> Math.abs(rpm - r.car.get("rpm")) < 2); }
+        double num(What w) { return m.num(w, up()); }
+        String way() { Map<String, Object> f = feed.facts(); return f == null ? null : Json.str(f, "way", null); }
+        void reads() throws Exception { await("读到转速", () -> Math.abs(num(What.rpm) - r.car.get("rpm")) < 2); }
+        void await(String what, Callable<Boolean> x) throws Exception {
+            try { T.await("另一边" + what, 9000, x); } catch (AssertionError e) { throw new AssertionError(e.getMessage() + "，现在是“" + state + "” " + Json.write(feed.facts())); }
+        }
 
         @Override public long up() { return pf.up(); }
         @Override public String boot() { return pf.bootId(); }
@@ -241,13 +256,14 @@ final class BusTests {
         @Override public void step(String s) { }
         @Override public void crash(Throwable e) { e.printStackTrace(); }
 
-        @Override public void num(Sig s, double v, String src, long at) { if (s == Sig.RPM) rpm = v; }
-        @Override public void text(Sig s, String v, String src, long at) { }
-        @Override public void live(String k, Object v, long at, boolean own) { }
-        @Override public void drop(String k) { if (k.equals(Sig.RPM.key)) rpm = Double.NaN; }
-        @Override public void none(String k, long at) { drop(k); }
-
         @Override public void close() { feed.stop(); }
+    }
+
+    private static CarShelf.Box box(String model) {
+        return new CarShelf.Box() {
+            @Override public byte[] open(String n) { try { return Files.readAllBytes(Path.of(n)); } catch (IOException e) { return null; } }
+            @Override public String model() { return model; }
+        };
     }
 
     /** 只测判断，不连总线，时刻自己走 */
@@ -691,8 +707,8 @@ final class BusTests {
                     r.until("走过一次没事", () -> r.c().bus.notes.num("busGoodAsk", 0) == 1);
                     r.b.most = 0;
                     try (Other o = new Other(r)) {
-                        T.await("等着", 3000, () -> o.state.equals("等另一边断开"));
-                        r.stays("座舱接着读", 600, () -> !Double.isNaN(r.rpm()) && Double.isNaN(o.rpm));
+                        o.await("等着", () -> o.state.equals("等另一边断开"));
+                        r.stays("座舱接着读", 600, () -> !Double.isNaN(r.rpm()) && Double.isNaN(o.num(What.rpm)));
                         // 座舱不读了，这边马上接上。开着车也行：座舱走过一次没事了
                         o.parked = false;
                         r.c().onUi(() -> { r.c().bus(false); return null; });
@@ -713,13 +729,119 @@ final class BusTests {
                     }
                     r.says("车机重启了");
                     try (Other o = new Other(r)) {
-                        T.await("也锁住", 3000, () -> o.state.contains("车机重启了"));
+                        o.await("也锁住", () -> o.state.contains("车机重启了"));
                         o.again.run();
-                        r.await("两边里有一边接上", 9000, () -> !Double.isNaN(r.rpm()) || !Double.isNaN(o.rpm));
+                        r.await("两边里有一边接上", 9000, () -> !Double.isNaN(r.rpm()) || !Double.isNaN(o.num(What.rpm)));
                         eq("", r.c().bus.notes.str("busLock", ""));
                     }
                     r.reads();
                 }
+            });
+        });
+
+        SUITES.put("声浪的数据", g -> {
+            g.test("自己读总线：只订要用的那几样，车速、挡位、踏板都对；不要了马上断开，数一个不留", () -> {
+                try (Rig r = new Rig(x -> { })) {
+                    r.reads();
+                    r.until("走过一次没事", () -> r.c().bus.notes.num("busGoodAsk", 0) == 1);
+                    r.c().onUi(() -> { r.c().bus(false); return null; });
+                    T.await("断开", 2000, () -> r.b.links() == 0);
+                    r.b.asked.clear();
+                    r.go(47.25);
+                    r.car.putAll(Map.of("lever", 3.0, "gearNo", 4.0, "brake", 0.0, "eng", 2.0));
+                    Other o = new Other(r);
+                    o.parked = false;
+                    o.reads();
+                    o.await("都对", () -> Math.abs(o.num(What.speed) - 47.25) < 0.1 && o.m.gear(o.up()).equals("D4") && Math.abs(o.num(What.pedal) - 12.6) < 0.7
+                            && Math.abs(o.num(What.throttle) - 7.1) < 0.7 && Math.abs(o.num(What.torque) - 23) < 0.5 && o.num(What.brake) == 0 && o.num(What.eng) == 2);
+                    eq(10, r.subs(2).size());
+                    eq(List.of(), r.subs(1));
+                    r.car.putAll(Map.of("brake", 1.0, "pedal", 0.0));
+                    r.go(46);
+                    o.await("跟着变", () -> o.num(What.brake) == 1 && o.num(What.pedal) == 0 && Math.abs(o.num(What.speed) - 46) < 0.1 && o.m.age(What.speed, o.up()) < 500);
+                    // 发动机停了，纯电接着跑：转速是 0，车速、踏板照样有
+                    r.car.putAll(Map.of("rpm", 0.0, "eng", 0.0));
+                    o.await("发动机停着", () -> o.num(What.rpm) == 0 && Math.abs(o.num(What.speed) - 46) < 0.1 && Double.isNaN(o.num(What.torque)));
+                    o.close();
+                    T.await("断开", 1000, () -> r.b.links() == 0);
+                    for (What w : new What[]{What.speed, What.rpm, What.pedal, What.brake}) yes(Double.isNaN(o.num(w)), w + " 还在");
+                    eq("", o.m.gear(o.up()));
+                }
+            });
+            g.test("信号服务一秒才给一次：改听原始报文，车速和轮子对得上，一秒变很多次", () -> {
+                try (Rig r = new Rig(x -> x.b.every = 1000)) {
+                    r.await("指针要用，改听原始报文", 9000, () -> r.goes(RAW));
+                    r.until("走过一次没事", () -> r.c().bus.notes.num("busGood", 0) == 1);
+                    r.c().onUi(() -> { r.c().bus(false); return null; });
+                    r.go(50);
+                    r.car.put("lever", 3.0);
+                    try (Other o = new Other(r)) {
+                        o.parked = false;
+                        o.await("走原始报文", () -> RAW.equals(o.way()) && Math.abs(o.num(What.speed) - 50) < 0.1);
+                        Set<Double> seen = new HashSet<>();
+                        for (int i = 0; i < 40; i++) { r.go(50 + i * 0.25); Thread.sleep(50); seen.add(o.num(What.speed)); }
+                        yes(seen.size() > 15, "两秒里只变了 " + seen.size() + " 次");
+                    }
+                }
+            });
+            g.test("座舱给的：只拿变了的，收回的马上没有；它卡住、重启、日志断了，旧的都不算数", () -> {
+                Motion m = new Motion();
+                Live l = new Live("一");
+                long t = 50000;
+                l.alive(t);
+                l.put("speed", 40, t);
+                l.text("gear", "D3", t);
+                l.give("pedal", 20.0, t, true);
+                l.json("why", Json.map("rpm", "发动机停着"), t);
+                m.take(l.diff(m.after(), t, 0), t);
+                eq(40.0, m.num(What.speed, t));
+                eq(20.0, m.num(What.pedal, t));
+                eq("D3", m.gear(t));
+                eq("发动机停着", m.why(What.rpm));
+                // 踏板踩着不动，一直算数；车速两秒没有新的就不算
+                for (int i = 0; i < 30; i++) { t += 100; l.alive(t); m.take(l.diff(m.after(), t, t), t); }
+                eq(20.0, m.num(What.pedal, t));
+                yes(Double.isNaN(m.num(What.speed, t)), "旧的车速还在");
+                l.put("speed", 41, t);
+                l.drop("pedal");
+                m.take(l.diff(m.after(), t, t), t);
+                eq(41.0, m.num(What.speed, t));
+                yes(Double.isNaN(m.num(What.pedal, t)), "收回的踏板还在");
+                // 座舱卡住了
+                l.give("pedal", 30.0, t, true);
+                m.take(l.diff(m.after(), t, t), t);
+                yes(!Double.isNaN(m.num(What.pedal, t + 1000)) && Double.isNaN(m.num(What.pedal, t + 1600)), "卡住了还算数");
+                // 它那边日志断了：从日志来的不算，总线来的还算
+                t += 7000;
+                m.take("", t);
+                eq("", m.gear(t));
+                eq(30.0, m.num(What.pedal, t));
+                // 它重新启动过，号码从头数
+                Live n = new Live("二");
+                n.alive(t);
+                n.text("gear", "P", t);
+                for (int i = 0; i < 40; i++) n.put("fuel", i, t);
+                m.take(n.diff(m.after(), t, t), t);
+                m.take(n.diff(m.after(), t, t), t);
+                eq("P", m.gear(t));
+                yes(Double.isNaN(m.num(What.pedal, t)), "上一次的还在");
+            });
+            g.test("用哪份配置：和座舱挑得一样；车主选过的听车主的；别的车没有", () -> {
+                File home = new File(tmp(), "app");
+                String model = Logs.car(CAR).models.get(0);
+                CarShelf a = new CarShelf(home, box(model));
+                eq(CAR, a.now().id);
+                yes(a.now().fits(model) && !a.picked(), "挑错了");
+                CarFile f = Motion.rules(a.now());
+                eq(0, f.lines.size() + f.keys.size());
+                for (Rule x : f.bus) eq(x.what.name().matches("w\\d|accel"), x.spare);
+                yes(f.bus.stream().noneMatch(x -> x.guess || x.what == What.volt12), "多要了别的");
+                CarShelf b = new CarShelf(home, box("别的车机"));
+                yes(!b.now().fits("别的车机") && !b.picked(), "别的车也用了");
+                new Prefs(new File(home, "settings.json")).set("spec", "other");
+                CarShelf c = new CarShelf(home, box(model));
+                eq("other", c.now().id);
+                eq(null, Motion.rules(c.now()));
             });
         });
 

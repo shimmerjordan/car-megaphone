@@ -30,25 +30,43 @@ public final class CarShelf {
     /** 选了哪一份；哪几条规则车主看过，说对还是不对 */
     private static final String PICK = "spec", SAID = "specSaid.";
 
+    /** 安装包里的文件，没有的是 null；这是哪种车机 */
+    public interface Box {
+        byte[] open(String name);
+        String model();
+    }
+
     private final Platform pf;
     private final Prefs prefs;
     private final File dir;
+    private final Box box;
     private volatile CarFile now;
     /** 出了什么事，要记进日志的一句话 */
     private volatile String note = "";
     /** 上次在 U 盘和下载目录里找到的，按编号取 */
     private final Map<String, File> found = new LinkedHashMap<String, File>();
 
-    public CarShelf(Platform pf, Prefs prefs) {
+    public CarShelf(final Platform pf, Prefs prefs) {
+        this(pf, prefs, pf.dir(), new Box() {
+            @Override public byte[] open(String name) { return pf.asset(name); }
+            @Override public String model() { return pf.model(); }
+        });
+    }
+
+    /** 座舱没在跑的时候，只来看看正用着哪一份（{@link #now}、{@link #picked}），别的都不能叫。home 是座舱的目录 */
+    public CarShelf(File home, Box box) { this(null, new Prefs(new File(home, "settings.json")), home, box); }
+
+    private CarShelf(Platform pf, Prefs prefs, File home, Box box) {
         this.pf = pf;
         this.prefs = prefs;
-        dir = new File(pf.dir(), "cars");
+        this.box = box;
+        dir = new File(home, "cars");
     }
 
     /** 正用着的这一份。读不出来就退回坦克 400 的，不能让软件打不开 */
     public synchronized CarFile now() {
         if (now != null) return now;
-        if (pf.asset("cars/" + FIRST + ".json") == null) return now = CarFile.NONE;
+        if (box.open("cars/" + FIRST + ".json") == null) return now = CarFile.NONE;
         String id = prefs.str(PICK, "");
         if (id.isEmpty()) id = fit();
         try { return now = load(id); }
@@ -64,7 +82,7 @@ public final class CarShelf {
     /** 中控首页要知道的几样。手机的安装包里没有配置，是 null */
     public Map<String, Object> brief() {
         CarFile f = now();
-        return f.none() ? null : Json.map("id", f.id, "name", f.name, "fits", f.fits(pf.model()), "any", f.models.isEmpty(), "checked", f.checked(pf.build()), "picked", picked());
+        return f.none() ? null : Json.map("id", f.id, "name", f.name, "fits", f.fits(box.model()), "any", f.models.isEmpty(), "checked", f.checked(pf.build()), "picked", picked());
     }
 
     /** 说一次就清掉，没有就是空的 */
@@ -72,7 +90,7 @@ public final class CarShelf {
 
     /** 自带的里面，车机型号对得上的那一份 */
     private String fit() {
-        for (String id : BUILT) try { if (load(id).fits(pf.model())) return id; } catch (IOException e) { note = id + " 读不出来：" + e.getMessage(); }
+        for (String id : BUILT) try { if (load(id).fits(box.model())) return id; } catch (IOException e) { note = id + " 读不出来：" + e.getMessage(); }
         return FIRST;
     }
 
@@ -85,7 +103,7 @@ public final class CarShelf {
 
     private String text(String id) throws IOException {
         if (!built(id)) return text(file(id));
-        byte[] b = pf.asset("cars/" + id + ".json");
+        byte[] b = box.open("cars/" + id + ".json");
         if (b == null) throw new IOException("安装包里没有");
         return new String(b, "UTF-8");
     }
@@ -179,12 +197,12 @@ public final class CarShelf {
         List<Object> a = new ArrayList<Object>();
         for (CarFile f : all()) a.add(card(f));
         CarFile f = now();
-        return Json.map("now", f.id, "picked", picked(), "model", pf.model(), "build", pf.build(), "fits", f.fits(pf.model()), "checked", f.checked(pf.build()), "list", a);
+        return Json.map("now", f.id, "picked", picked(), "model", box.model(), "build", pf.build(), "fits", f.fits(box.model()), "checked", f.checked(pf.build()), "list", a);
     }
 
     /** 给人看的几项。文件是别人写的，页面上要当普通的字来放 */
     private Map<String, Object> card(CarFile f) {
-        return Json.map("id", f.id, "name", f.name, "author", f.author, "note", f.note, "rev", f.rev, "built", built(f.id), "fits", f.fits(pf.model()), "any", f.models.isEmpty(), "checked", f.checked(pf.build()),
+        return Json.map("id", f.id, "name", f.name, "author", f.author, "note", f.note, "rev", f.rev, "built", built(f.id), "fits", f.fits(box.model()), "any", f.models.isEmpty(), "checked", f.checked(pf.build()),
                 "knows", f.knows(false), "tries", f.knows(true), "said", said(f.id).size(), "log", f.log);
     }
 
@@ -283,7 +301,7 @@ public final class CarShelf {
             int rev = (int) Json.num(m, "rev", 0), had = 0;
             for (CarFile f : mine) if (f.id.equals(id) || f.id.startsWith(id + "-")) had = Math.max(had, f.rev);
             l.add(Json.map("id", id, "name", CarFile.words(m, "name", 40), "author", CarFile.words(m, "author", 30), "note", CarFile.words(m, "note", 300), "rev", rev,
-                    "fits", Json.arr(m.get("models")).contains(pf.model()), "had", had));
+                    "fits", Json.arr(m.get("models")).contains(box.model()), "had", had));
         }
         return l;
     }
@@ -309,7 +327,7 @@ public final class CarShelf {
         o.put("id", tail(id, name + pf.installId()));
         o.put("rev", Integer.parseInt(new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date(pf.wall()))));
         List<Object> models = new ArrayList<Object>(f.models);
-        if (!pf.model().isEmpty() && !models.contains(pf.model())) models.add(pf.model());
+        if (!box.model().isEmpty() && !models.contains(box.model())) models.add(box.model());
         o.put("models", models);
         // 自己读一遍，读不懂的不能给别人
         String s = Json.pretty(CarFile.of(o).json());
