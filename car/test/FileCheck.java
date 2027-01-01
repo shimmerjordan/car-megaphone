@@ -159,7 +159,8 @@ public class FileCheck {
         for (String x : new String[]{"7340033,0 348.250000", "3997716,0 -21.200000", "7012365,0 139", "9999999,0 5"}) c.line(raw("PRO.1634418", "broadcast " + x + " ;"), 6500);
         String shown = "";
         for (Object[] o : c.shown()) shown += o[0] + "=" + o[1] + o[2] + " ";
-        check(shown.contains("左前胎压=276kPa") && shown.contains("充电功率=6kW") && shown.contains("续航=510km") && shown.contains("剩余充电时间=254小时") && shown.contains("右后胎压=kPa") && shown.contains("电池电压=348.25V 电池电流=-21.2A 小电瓶电压=13.9V"), "只拿来看的：" + shown);
+        check(shown.contains("左前胎压=276kPa") && shown.contains("充电功率=6kW") && shown.contains("续航=510km") && shown.contains("剩余充电时间=254小时") && shown.contains("右后胎压=kPa") && shown.contains("电池电压=348.25V 电池电流=-21.2A"), "只拿来看的：" + shown);
+        check(!shown.contains("小电瓶") && !shown.contains("13.9"), "PRO 7012365 是油箱里的油位，不能当小电瓶电压");
         check(CarFile.neat("0.500000", 1).equals("0.5") && CarFile.neat("100", 1).equals("100") && CarFile.neat("100", 0.1).equals("10") && CarFile.neat("-0.001", 1).equals("0") && CarFile.neat("300", 10).equals("3000"), "给人看的数最多两位小数");
         check(!c.line(raw("OTHER.9", "[signalAdapter][1]BCM3_DoorLockSts value:1"), 7000) && c.locked == null, "同样的字，别的程序打的不算");
         c.line(raw("avasSvr.1749122", "[signalAdapter][222]ESP_FD2_VehSpd value:0.000000"), 7100);
