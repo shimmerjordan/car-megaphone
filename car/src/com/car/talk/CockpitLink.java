@@ -207,6 +207,12 @@ final class CockpitLink implements ServiceConnection {
         say();
     }
 
+    /** 它自己停掉服务以后，这次连接就作废了，以后再起来也不会来说一声。放掉重新连，不然它回来了这边也不知道 */
+    @Override public void onBindingDied(ComponentName n) {
+        unbind();
+        if (on()) bind();
+    }
+
     /** 五分钟里没了三次，就先不再自己叫它，等人来点。几个人同时在等的，只算一次 */
     private synchronized boolean fell() {
         long now = SystemClock.elapsedRealtime();
