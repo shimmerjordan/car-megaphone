@@ -56,8 +56,6 @@ final class CockpitLink implements ServiceConnection {
     private static final long UP_MS = 9000, SCREEN_MS = 3000, LEAVE_MS = 11000;
     /** 让它走，连同卡住了再结束它，一共最多这么久 */
     static final long GONE_MS = LEAVE_MS + 1500;
-    /** 读歌名、方向盘加热那两个服务关了以后，系统过这么久才知道 */
-    private static final long LATE_MS = 13000;
     /** 换版本以后这么久以内重新起来，才接着投原来那几块屏 */
     private static final long SWAP_MS = 3 * 60000;
     /** 这么久以内没了的几次算连着的 */
@@ -148,9 +146,6 @@ final class CockpitLink implements ServiceConnection {
                 unbind();
             }
         }
-        /* 系统知道那两个服务关了以前，还会为它们把进程拉起来 */
-        SystemClock.sleep(LATE_MS);
-        synchronized (knob) { if (!wanted()) cut(app); }
     }
 
     /** 让它走，不再回来：系统也不许自己把它拉起来，读歌名、方向盘加热那两个服务一起关。会等，不能在主线程上 */
@@ -162,12 +157,17 @@ final class CockpitLink implements ServiceConnection {
         leave(why, false);
     }
 
-    /** 读歌名、方向盘加热要系统一直连着一个服务，不用的时候在系统里也看不见它 */
+    /**
+     * 读歌名、方向盘加热要系统一直连着一个服务，不用的时候在系统里也看不见它。关有两种写法，安卓 9 上差别很大：
+     * 写明“停用”，系统十秒左右松手，不再为它拉起进程。读歌名用这种，再打开时系统自己会接上。
+     * 写“照清单来”（清单里也是关着），系统不松手，进程没了还会拉起来，来了自己会走，见 com.cockpitlab.car.App.spare。
+     * 方向盘加热只能用这种：写明停用的话，无障碍那边一直以为还连着，再打开也不接，要人到系统设置里关了再开，或者重启车机。
+     */
     void allow(String name, boolean yes) {
         if (!can().isEmpty()) return;
         try {
-            app.getPackageManager().setComponentEnabledSetting(new ComponentName(app.getPackageName(), name),
-                    yes ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP);
+            app.getPackageManager().setComponentEnabledSetting(new ComponentName(app.getPackageName(), name), yes ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    : name.equals(HEAT) ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
         } catch (RuntimeException e) { Log.w(TAG, name + " 开关不了: " + e); }
     }
 
@@ -180,7 +180,8 @@ final class CockpitLink implements ServiceConnection {
             if (!wanted() && sp.contains(ON) && pids(app, "cockpit").size() > 0) bind();
             return;
         }
-        Perms.show(app);            // 完全退出时关掉的那两个服务，打开了就还给它
+        /* 完全退出时放的记号撤掉，关掉的那两个服务还给它 */
+        if (!Rescue.away(app)) { CockpitHost.rest(app, false); Perms.show(app); }
         boolean swap = replaced || Math.abs(System.currentTimeMillis() - sp.getLong(SWAP_AT, 0)) < SWAP_MS;
         if (sp.contains(SWAP_AT)) sp.edit().remove(SWAP_AT).apply();
         if (boot) wake(CockpitService.AUTO); else if (swap) wake(CockpitService.SWAP); else bind();

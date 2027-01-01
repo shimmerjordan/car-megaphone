@@ -34,6 +34,7 @@ public final class SteerHeatService extends AccessibilityService {
 
     static boolean ready() { return live != null; }
 
+    @Override public void onCreate() { super.onCreate(); App.spare(); }
     @Override protected void onServiceConnected() {
         live = this;
         Cockpit c = cockpit();

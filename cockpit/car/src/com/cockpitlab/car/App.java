@@ -6,6 +6,9 @@ import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
 import android.webkit.WebView;
 
 import com.cockpitlab.core.Cockpit;
@@ -55,6 +58,15 @@ public final class App extends ContextWrapper {
                 if (c != null) { c.box.crash("线程 " + t.getName(), e); c.past.bye("崩溃了：" + e.getClass().getSimpleName()); }
             } finally { old.uncaughtException(t, e); }
         });
+    }
+
+    /**
+     * 读歌名、方向盘加热这两个服务一被系统拉起来就叫。仪表盘关掉以后，系统还会为它们起进程：什么都不做，马上走。
+     * 系统会再试，一次比一次隔得久（1 秒、4 秒、16 秒……），每次都这样走掉。CockpitService 也在的话，由它自己收拾。
+     */
+    static void spare() {
+        if (host.wanted()) return;
+        new Handler(Looper.getMainLooper()).postDelayed(() -> { if (!host.wanted() && (one == null || one.cockpit == null)) Process.killProcess(Process.myPid()); }, 500);
     }
 
     /** 主线程调用 */
