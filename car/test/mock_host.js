@@ -586,7 +586,8 @@
       if (b.op === 'again') { deck.worn = false; deck.again = true; }
       return {deck: deckJson(), apps: b.op === 'apps' ? [['com.a', '高德地图'], ['com.b', '网易云音乐'], ['com.c', '微信']].map(function (x) { return {id: x[0], name: x[1], icon: '/icon/' + x[0]}; }) : undefined};
     },
-    cockpit: function (b) { deck.calls.push(b); return deck.answer ? deck.answer(b) : {error: '座舱还没启动好，再试一次'}; },
+    /* dead：true 是没起来，'rest' 是界面不在前面、它自己歇着 */
+    cockpit: function (b) { deck.calls.push(b); if (deck.dead) return {error: '座舱还没启动好，再试一次', rest: deck.dead === 'rest'}; return deck.answer ? deck.answer(b) : {error: '座舱还没启动好，再试一次'}; },
     perms: function (b) {
       if ('skip' in b) d.permSkip = b.skip;
       function one(id, name, why, must) { return {id: id, name: name, why: why, ok: lack.indexOf(id) < 0, must: must}; }

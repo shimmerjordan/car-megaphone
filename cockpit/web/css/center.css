@@ -4,6 +4,8 @@ body{--warn:#FFC53D;--no:#FF6A58}
 body.light{--warn:#8A5A00;--no:#C02E1C}
 #page{flex:1;min-width:0;display:flex}
 #page>.empty{flex:1}
+#gone{position:fixed;z-index:7;left:0;top:0;right:0;bottom:0;height:auto;background:var(--bg)}
+#gone[hidden]{display:none}
 .empty .btn.hi{color:var(--onT)}
 .no{color:var(--no)!important}
 /* 影像页：画面在网页底下，格子是透明的，格子外面才有底色 */

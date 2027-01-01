@@ -173,6 +173,15 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await press(on('safeOff')); check(await wait(`!S.safe`) && /投到仪表/.test(await keys()), '自己能解除安全模式');
       await change(`S.parked=false`); await wait('S.parked===false'); await press(on('edit'));
       check(await toast('停好车再编辑') && !await has('#ed'), '开着车不给编辑');
+      /* 座舱断开又回来 */
+      const gone = `!$('#gone').hidden`;
+      await js(`__mock.deck.dead='rest';1`); await sleep(1300); await inn('if(lost)lost=1'); await sleep(1100);
+      check(!await inn(gone) && await inn('!!S'), '界面不在前面、座舱自己歇着：画面不动');
+      await js(`__mock.deck.dead=true;1`); await wait('lost>0'); await inn('lost=1');
+      check(await wait(gone + `&&!S&&!!$('#gone .spin')`), '座舱没了：盖一层等着');
+      await js(`__mock.deck.dead=false;1`);
+      check(await wait(`$('#gone').hidden&&S&&$('.see').firstChild&&V`) && await keys() === '编辑 投到仪表', '回来了：揭开，接着用', await keys());
+      await press(on('theme', 'race')); await webbed({theme: 'race'}, '回来以后照样能换');
       await clean('仪表');
     },
 

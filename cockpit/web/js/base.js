@@ -38,8 +38,8 @@ const call = o => new Promise((ok, no) => {
   fetch('/call', {method: 'POST', body: JSON.stringify(o)}).then(r => r.json()).then(end, () => no({error: '座舱没有在运行'}));
 });
 
-/* S 是车机那边的全部状况；PICKS 是有哪些主题、颜色可以挑 */
-let S = null, PICKS = null, busy = 0, pollAt = 0, told = null, fails = 0;
+/* S 是车机那边的全部状况；PICKS 是有哪些主题、颜色可以挑；lost 是从什么时候起问不到的 */
+let S = null, PICKS = null, busy = 0, pollAt = 0, told = null, lost = 0;
 /* 改了还没送到的设置：这时候问回来的是旧值，先不听它的 */
 const fresh = {};
 const names = k => (PICKS[k] || []).map(q => [q.id, q.name]);
@@ -47,15 +47,25 @@ const names = k => (PICKS[k] || []).map(q => [q.id, q.name]);
 function poll() {
   clearTimeout(pollAt);
   return Promise.all([call({act: 'state'}), PICKS || call({act: 'looks'})]).then(a => {
-    S = a[0]; PICKS = a[1]; fails = 0;
+    S = a[0]; PICKS = a[1]; lost = 0;
     S.set = Object.assign({}, S.set, fresh);
     if (S.say[0] !== told) { if (told != null && S.say[1]) say(S.say[1]); told = S.say[0]; }
-    draw();
+    draw(); cover('');
   }, e => {
-    /* 座舱刚叫起来要几秒，先等着 */
-    if (++fails > 6) { S = null; put($('#page'), '<div class=empty><div class=b>座舱没有在运行</div>' + esc(e.error || '') + btn('再试一次', 'retry') + '</div>'); }
-  }).then(() => { pollAt = setTimeout(poll, S && hurry() ? 300 : 1000); });
+    /* 界面不在前面时座舱自己歇着，不算；刚叫起来要几秒，先等着 */
+    if (e.rest) return;
+    if (!lost) lost = Date.now();
+    if (Date.now() - lost > 5000) { S = null; cover(window.Bridge ? SPIN : '<div class=b>座舱没有在运行</div>' + esc(e.error || '') + btn('再试一次', 'retry')); }
+  }).catch(e => setTimeout(() => { throw e; })).then(() => { pollAt = setTimeout(poll, S && hurry() ? 300 : 1000); });
 }
+const SPIN = '<i class=spin></i>';
+/** 问不到车机时盖在上面的一层，空的是揭开。底下那页留着，问到了接着用。没起来的原因和「再试一次」由鸣野写在下面 */
+function cover(html) {
+  let b = $('#gone');
+  if (!b) { b = document.createElement('div'); b.id = 'gone'; b.className = 'empty'; document.body.appendChild(b); }
+  put(b, html); if (b.hidden === !!html) b.hidden = !html;
+}
+cover(SPIN);
 /** 正在办一件有进度的事，问得勤一点 */
 const hurry = () => S.outs.some(o => o.state === 'trial') || S.job && !S.job.over || S.bench && S.bench.on || S.steerHeat && S.steerHeat.busy || S.cams && S.cams.ring && S.cams.ring.busy || S.importing >= 0;
 
@@ -194,7 +204,7 @@ document.addEventListener('pointercancel', e => { if (drag && drag.id === e.poin
 // ------------------------------------------------------------------ 每一页都有的动作
 
 const DO = {
-  retry: () => { fails = 0; put($('#page'), '<div class=empty><i class=spin></i></div>'); poll(); },
+  retry: () => { lost = 0; cover(SPIN); poll(); },
   set: (v, el) => web({[el.dataset.k]: v}),
   sw: v => web({[v]: !S.set[v]}),
   mend, page: v => { if (Mega) Mega.go(v); },
@@ -205,4 +215,4 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-do]'
 let leaf = () => false;
 window.goBack = () => Sheet.back() || leaf();
 /** 鸣野那边变了。权限可能刚给过，重新看一遍 */
-window.megaChanged = () => { if (S) poll(); };
+window.megaChanged = () => { if (S || lost) poll(); };
