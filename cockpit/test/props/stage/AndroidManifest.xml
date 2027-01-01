@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 模拟器自检用的道具：左侧栏上的空调按钮、一个假播放器、一张假地图 -->
+<!-- 模拟器自检用的道具：左侧栏上的空调按钮、一个假播放器 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.cockpitlab.props" android:versionCode="1" android:versionName="1">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="28" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -7,8 +7,5 @@
     <application android:label="自检道具" android:theme="@android:style/Theme.Material.NoActionBar">
         <service android:name=".DockService" android:exported="true" />
         <service android:name=".PlayerService" android:exported="true" />
-        <activity android:name=".MapActivity" android:exported="true" android:launchMode="singleTask">
-            <meta-data android:name="distractionOptimized" android:value="true" />
-        </activity>
     </application>
 </manifest>

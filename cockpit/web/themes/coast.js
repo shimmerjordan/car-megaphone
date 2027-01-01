@@ -20,7 +20,7 @@
   }
   const cut = (s, n) => s && s.length > n ? s.slice(0, n - 1) + '…' : s || '';
   Theme('coast', {
-    name: '海岸', tip: '日落海滨大道，小地图加星级', color: '#ff8a5c', window: {x: 640, y: 130, w: 640, h: 440},
+    name: '海岸', tip: '日落海滨大道，小地图加星级', color: '#ff8a5c',
     need: ['gps'],
     car: {box: [652, 150, 616, 534], look: {sky: '#6a4a9a', hor: '#ffb48a', gnd: '#2a1a30', key: '#ffc79a', keyDir: [-.5, .42, -.62], box: 1.1, exposure: 1.15, shadow: .92}, cam: {yaw: .56, pitch: .11, dist: 13.5, fov: .4, hor: .2622}},
     loop: 1, wall: {pic: 'wall.webp', over: 0},

@@ -9,7 +9,7 @@
   /* 又有导航又有歌时，同一个位置六秒换一次；停着不换 */
   const other = (D, n) => n && D.title && D.real > 1 ? Math.floor(D.t / 6) % 2 : 0;
   Theme('grim', {
-    note: 572, name: '黑堂', tip: '黄铜仪表和烛光圣堂', color: '#e0912f', window: {x: 640, y: 130, w: 640, h: 440}, frame: 'frame.webp',
+    note: 572, name: '黑堂', tip: '黄铜仪表和烛光圣堂', color: '#e0912f', frame: 'frame.webp',
     loop: 1, wall: {pic: 'wall.webp', over: 0},
     key: (D, S) => P2.key(D) + '|' + D.title + '|' + D.artist + '|' + D.nav.cur + '|' + P2.flash('grim', D.warn.join(), D.t) + '|' + other(D, S.nav()),
     /* 刻度、字都是刻在象牙盘上的，画一次 */
@@ -38,14 +38,13 @@
       /* 四驱，下面是车报过的桥锁，两个字竖着写 */
       const on = (y, h) => { P2.rr(g, 1285, y - h / 2, 32, h, 4); g.fillStyle = '#1a0d05'; g.fill(); g.strokeStyle = AM; g.lineWidth = 1.6; g.stroke(); }; const i4 = ['2H', '4H', '4L'].indexOf(D.four); if (i4 >= 0) { on(262 + i4 * 46, 32); P2.t(g, D.four, 1301, 263 + i4 * 46, 23, AM, {glow: ['#ff7a10', 10]}); } D.locks.forEach((q, i) => { const y = 430 + i * 54; if (q[1]) on(y, 50); [q[0][0], '锁'].forEach((c, j) => P2.t(g, c, 1301, y - 10 + j * 22, 19, q[1] ? AM : 'rgba(36,21,9,.86)', q[1] ? {glow: ['#ff7a10', 10]} : null)); });
       /* 底下的荧光屏：左边怎么走（没有就写歌），右边模式和钟 */
-      const Y = 611, bad = S.mapped && w.length; let x = 702; if (bad) { g.fillStyle = P2.flash('grim', w.join(), D.t) ? GR : '#38c878'; g.fillRect(692, 594, 316, 34); P2.t(g, w.slice(0, 3).join(' '), 850, Y, 23, '#03180b', {max: 304}); }
-      else if (n) { P2.arrow(g, n.icon, x + 16, Y, 34, GR, {glow: [GR, 8]}); x += 42; x += P2.t(g, P2.far(n), x, Y, 34, GR, CR({a: 'l', glow: [GR, 8], max: 116})) + 12; P2.t(g, n.road, x, Y, 22, GR, {a: 'l', max: 1012 - x}); }
+      const Y = 611; let x = 702; if (n) { P2.arrow(g, n.icon, x + 16, Y, 34, GR, {glow: [GR, 8]}); x += 42; x += P2.t(g, P2.far(n), x, Y, 34, GR, CR({a: 'l', glow: [GR, 8], max: 116})) + 12; P2.t(g, n.road, x, Y, 22, GR, {a: 'l', max: 1012 - x}); }
       else if (D.title) { P2.icon(g, 'note', x + 10, Y, 24, GR); P2.t(g, D.title, x + 32, 601, 21, GR, {a: 'l', max: 276, glow: [GR, 6]}); P2.t(g, D.artist, x + 32, 623, 17, DIM, {a: 'l', max: 276}); }
       else P2.t(g, '总续航 ' + P2.n(D.range) + ' km', x, Y, 23, GR, {a: 'l', max: 300, glow: [GR, 6]});
       P2.t(g, D.clock, 1222, Y, 40, GR, CR({a: 'r', glow: [GR, 8], max: 92})); if (other(D, n)) { P2.t(g, D.title, 1120, 601, 19, GR, {a: 'r', max: 200}); P2.t(g, D.artist, 1120, 623, 17, DIM, {a: 'r', max: 200}); } else { P2.t(g, (D.mode || '--') + ' ' + (D.hyb || '--'), 1120, 601, 21, GR, {a: 'r', max: 200}); P2.t(g, '本次 ' + P2.n(D.trip, 1) + '  ' + D.air, 1120, 623, 17, DIM, {a: 'r', max: 210}); }
       g.fillStyle = 'rgba(0,14,6,.30)'; for (let y = 588; y < 634; y += 3) g.fillRect(687, y, 546, 1);
       thermo(g, D.temps[0], 1177); thermo(g, D.temps[1], 1239); if (D.temps[2]) tab(g, D.temps[2]);
-      if (!S.mapped) w.slice(0, 3).forEach((q, k) => paper(g, q, 684 + k * 74, 122, [-.018, .014, -.006][k]));
+      w.slice(0, 3).forEach((q, k) => paper(g, q, 684 + k * 74, 122, [-.018, .014, -.006][k]));
     },
     fast: [
       {box: [203, 180, 384, 384], key: D => D.kmh + (D.over ? '!' : '') + P2.step(sp(D.spdF), .25), draw(g, D, S) { tubes(g, D.kmh.length > 2 ? D.kmh.slice(-3) : (' ' + D.kmh).slice(-3).padStart(3), D.over); pin(g, L, S.sweep > 0 ? A0 + (A1 - A0) * S.sweep : sp(D.spdF)); }},
@@ -53,7 +52,7 @@
       {box: [589, 227, 60, 292], key: D => { const i = 'PRNDM'.indexOf(D.gear || '?'); if (i < 0) { lever = -1; return ''; } lever = lever < 0 || Math.abs(lever - i) < .02 ? i : i + (lever - i) * Math.exp(-D.dt / .09); return D.gear + D.gearN + lever.toFixed(2); }, draw(g, D) {
         g.translate(589, 227 + lever * 54.5); P2.rr(g, 9, 10, 42, 54, 6); g.fillStyle = P2.lg(g, 0, 10, 0, 64, ['#3a2414', '#140a05', '#2a190d']); g.fill(); g.strokeStyle = '#d99a3c'; g.lineWidth = 2; g.stroke(); const m = D.gear === 'R' ? '#ff5a3a' : '#ffbe50'; P2.t(g, D.gear, D.gearN ? 24 : 30, 38, 34, m, {f: F.cond, glow: [m, 12]}); if (D.gearN) P2.t(g, D.gearN, 41, 45, 21, m);
       }},
-      P2.strip({box: [700, 524, 520, 40], col: INK, dm: INK, size: 25, small: 18, on: (D, S) => !S.mapped, bg(g) { g.drawImage(P2.spr('grS', 1, 520, 40, sheet), 700, 524); }})
+      P2.strip({box: [700, 524, 520, 40], col: INK, dm: INK, size: 25, small: 18, bg(g) { g.drawImage(P2.spr('grS', 1, 520, 40, sheet), 700, 524); }})
     ].concat(P2.dial({x: R.x, y: R.y, r: 190, lit: (g, a, b, q) => P2.arc(g, R.x, R.y, 181, a, b, 8, q.neg ? '#12806a' : q.hot ? RD : 'rgba(36,21,9,.62)'), pin: (g, a) => pin(g, R, a),
       one(g, D, q) { P2.rich(g, q[0] + ' ' + D.pw.u, R.x, R.y - 22, 72, q[2] ? LM : GR, {num: C, zh: C, small: 34}); P2.t(g, q[1], R.x, R.y + 18, 19, q[2] ? LM : LB); },
       rp(g, D) { P2.num(g, D.rp.text, R.x - 51, R.y - 24, 56, GR, C); }, el(g, D, q) { P2.num(g, q[0], R.x + 51, R.y - 24, 56, q[2] ? LM : GR, CR({tab: 2})); P2.t(g, q[1] + ' kW', R.x + 51, R.y + 9, 17, q[2] ? LM : LB); },

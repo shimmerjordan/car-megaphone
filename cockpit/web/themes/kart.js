@@ -65,23 +65,22 @@
   /* 成绩牌：开着时是用时和里程，越野时是坡度，停着时是这次用了多少电 */
   const board = D => D.temps.map(q => [q.name, q.t, P2.heat(q, '#fff')]).concat(D.pw.id === 'use' && D.us.on ? (D.us.kind === 'charge' ? [['充进', D.us.sum + ' kWh', '#8ff0c8'], ['充了', D.us.time.replace(/ /g, ''), C.gold]] : [['用了', D.us.sum + ' kWh', C.gold], ['测了', D.us.time.replace(/ /g, ''), '#fff'], ['还能用', D.us.left.replace(/ /g, '') || '--', '#8ff0c8']]) : D.off && D.pitch != null ? [['坡度', Math.round(D.pitchF) + '°', C.gold], ['侧倾', Math.round(D.rollF) + '°', '#8ff0c8'], ['本次', P2.n(D.trip, 1) + ' km', '#fff']] : [['用时', P2.time(D.tripT).replace(/ /g, ''), C.gold]].concat(lap.best == null ? [] : [['百公里', lap.best.toFixed(1) + ' 秒', '#8ff0c8']], [['本次', P2.n(D.trip, 1) + ' km', '#fff']]), [['总里程', P2.n(D.odo) + ' km', '#fff']]);
   const th = {
-    note: 550, name: '卡丁', tip: '道具格、氮气条和圈速', color: '#ff5d8f', window: {x: 612, y: 124, w: 680, h: 440}, loop: 1, wall: {pic: 'wall.webp', over: 0}, need: ['tilt', 'gps'],
+    note: 550, name: '卡丁', tip: '道具格、氮气条和圈速', color: '#ff5d8f', loop: 1, wall: {pic: 'wall.webp', over: 0}, need: ['tilt', 'gps'],
     car: {box: BOX, look: {style: 'toon', outline: 2.6, outlineColor: INK, sky: '#ffffff', hor: '#fff2ea', gnd: '#c9d3ea', key: '#fffaf0', keyDir: [-.46, .77, .44], shadow: .6}, cam: {yaw: .42, pitch: .125, dist: 10, fov: 2 * Math.atan(BOX[3] / 2 / 1100), hor: (246 - BOX[1]) / BOX[3]}},
     key: (D, S) => P2.key(D) + '|' + [D.title, D.artist, D.pw.id === 'use' ? board(D).join() : '', D.off ? Math.round(D.pitchF) + ',' + Math.round(D.rollF) : '', P2.time(D.tripT), lap.best].join('|'),
     /* 顶上一道深色的棚檐：原厂的挡位和灯都是浅色的，压在白云上看不清 */
-    base(g, D, S) {
+    base(g) {
       g.fillStyle = 'rgba(30,22,70,.30)'; for (let i = 0; i < 48; i++) { g.beginPath(); g.arc(20 + i * 40, 109, 20, 0, Math.PI); g.fill(); } for (let i = 0; i < 48; i++) { g.beginPath(); g.arc(20 + i * 40, 104, 18, 0, Math.PI); g.closePath(); g.fillStyle = i % 2 ? '#fff8ea' : [C.pink, C.gold, C.sky, C.mint][(i >> 1) % 4]; g.fill(); g.lineWidth = 4; g.strokeStyle = INK; g.stroke(); }
       g.fillStyle = '#2d2560'; g.fillRect(0, 0, 1920, 105); g.fillStyle = '#342b6d'; for (let i = -2; i < 50; i += 2) P2.poly(g, [[i * 40, 0], [i * 40 + 40, 0], [i * 40 + 10, 105], [i * 40 - 30, 105]]), g.fill(); g.fillStyle = INK; g.fillRect(0, 102, 1920, 5);
-      if (S.mapped) { const w = th.window; g.clearRect(w.x, w.y, w.w, w.h); }
     },
     slow(g, D, S) {
-      const m = S.mapped, n = S.nav(), W = D.warn; if (m) { const w = th.window; for (const [d, c] of [[15, INK], [10, '#ffffff'], [5, INK]]) { P2.rr(g, w.x - d, w.y - d, w.w + 2 * d, w.h + 2 * d, 26 + d); g.save(); g.clip(); g.fillStyle = c; g.fillRect(w.x - d, w.y - d, w.w + 2 * d, w.h + 2 * d); g.restore(); } g.save(); g.globalCompositeOperation = 'destination-out'; P2.rr(g, w.x, w.y, w.w, w.h, 26); g.fill(); g.restore(); }
+      const n = S.nav(), W = D.warn;
       /* 原厂的 READY、示廓灯、EV 亮着时，后面垫一块深色 */
       const dark = (x, y, w, h) => { P2.rr(g, x - w / 2, y - h / 2, w, h, 9); g.fillStyle = 'rgba(42,34,80,.82)'; g.fill(); }; if (D.live) { dark(449, 129, 100, 28); if (D.pos) dark(1744, 268, 58, 32); if (D.engOn === false) dark(216, 568, 52, 30); }
-      /* 道具格下面：路名、歌名。地图开着时，提醒也放这里 */
+      /* 道具格下面：路名、歌名 */
       let y = 288; const strip = (ic, s, col, fg) => { const w = Math.min(330, P2.w(g, s, 21, HAN) + 50); plate(g, 262, y - 16, w, 32, col, 8); P2.icon(g, ic, 285, y, 21, fg || '#fff', {lw: 2.6}); P2.t(g, s, 302, y + 1, 21, fg || '#fff', Object.assign({a: 'l', max: 286}, HAN)); y += 40; };
-      if (W.length && m) strip('warn', W[0] + (W.length > 1 ? '  还有 ' + (W.length - 1) + ' 条' : ''), C.gold, INK); if (n && n.road) strip('flag', n.road, n.icon === 'rear' ? C.red : '#1f8fe0'); if (D.title && y < 330) strip('note', D.title + (D.artist ? '  ' + D.artist : ''), '#8354e8');
-      if (W.length && !m) W.slice(0, 3).forEach((s, i) => { const t = s + (i === 2 && W.length > 3 ? '  还有 ' + (W.length - 3) + ' 条' : ''), w = Math.min(560, P2.w(g, t, 25, HAN) + 74), y = 146 + i * 44; plate(g, 960 - w / 2 - 5, y - 19, w, 38, C.gold, 10); P2.icon(g, 'warn', 960 - w / 2 + 26, y - 1, 27, C.red, {lw: 2.8}); P2.t(g, t, 960 + 14, y + 1, 25, INK, Object.assign({max: w - 70}, HAN)); });
+      if (n && n.road) strip('flag', n.road, n.icon === 'rear' ? C.red : '#1f8fe0'); if (D.title && y < 330) strip('note', D.title + (D.artist ? '  ' + D.artist : ''), '#8354e8');
+      W.slice(0, 3).forEach((s, i) => { const t = s + (i === 2 && W.length > 3 ? '  还有 ' + (W.length - 3) + ' 条' : ''), w = Math.min(560, P2.w(g, t, 25, HAN) + 74), y = 146 + i * 44; plate(g, 960 - w / 2 - 5, y - 19, w, 38, C.gold, 10); P2.icon(g, 'warn', 960 - w / 2 + 26, y - 1, 27, C.red, {lw: 2.8}); P2.t(g, t, 960 + 14, y + 1, 25, INK, Object.assign({max: w - 70}, HAN)); });
       /* 胎压像名次牌，有问题的那只排到最前面 */
       const T = D.tyre.map((t, i) => ({t, n: ['左前', '右前', '左后', '右后'][i], c: [C.pink, C.sky, C.gold, C.mint][i]})).sort((a, b) => (b.t.bad ? 1 : 0) - (a.t.bad ? 1 : 0)); T.forEach((q, i) => { const x = 178 - i * 5 + (q.t.bad ? 14 : 0), y = 366 + i * 34; plate(g, x, y - 14, 178, 28, q.t.bad ? C.red : 'rgba(42,34,80,.86)', 7); g.save(); slant(g, x, y - 14, 178, 28, 7); g.clip(); g.fillStyle = q.t.bad ? '#fff' : q.c; g.beginPath(); g.moveTo(x, y - 14); g.lineTo(x + 66, y - 14); g.lineTo(x + 59, y + 14); g.lineTo(x, y + 14); g.fill(); g.restore(); P2.t(g, q.n, x + 34, y + 1, 19, q.t.bad ? C.red : INK, HAN); P2.t(g, P2.n(q.t.p, 1), x + 92, y + 1, 21, '#fff', NUM); P2.t(g, q.t.t == null ? '' : Math.round(q.t.t) + '°', x + 146, y + 1, 18, q.t.bad ? '#fff' : '#c9c4ee', NUM); });
       /* 两只瓶子和旁边的数 */

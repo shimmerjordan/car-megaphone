@@ -21,7 +21,7 @@ function fresh() {
   return c;
 }
 const c = fresh();
-const {THEMES, Stage, Live, P2, K2, SKINS, Templates} = vm.runInContext('({THEMES, Stage, Live, P2, K2, SKINS: typeof SKINS === "undefined" ? {} : SKINS, Templates})', c);
+const {THEMES, Stage, Live, P2, K2, SKINS, Templates, Fade} = vm.runInContext('({THEMES, Stage, Live, P2, K2, SKINS: typeof SKINS === "undefined" ? {} : SKINS, Templates, Fade})', c);
 /* 每个主题一份；照片那个主题有几种表，各算一份 */
 const ALL = Object.keys(THEMES).filter(k => k !== 'photo').map(k => [k, {theme: k}]).concat(Object.keys(SKINS).map(s => ['photo ' + s, {theme: 'photo', photoSkin: s}]));
 const setting = o => Object.assign({cluster: '', clusterNav: 'turn', car: 'none', wallDim: 0, mediaList: []}, o);
@@ -170,6 +170,13 @@ test('刚投上的头八秒写一行“仅供参考”，过了就拿掉；换�
 }));
 
 /* ---- 没人看的、用不着的，都要让出来 */
+test('淡边的图片和三维车：两张遮罩取都有的地方，最底下那张写 source-over，不然车机的 Chrome 66 一点都不显示', () => {
+  const how = z => { const e = {style: {}}; Fade.css(e, z); return [e.style.webkitMaskImage.split('linear-gradient').length - 1, e.style.webkitMaskComposite, e.style.opacity]; }, z = {w: 400, h: 200, a: 80, f: 10};
+  assert.deepEqual(how(z), [2, 'source-in, source-over', '0.8']);
+  assert.deepEqual(how(Object.assign({fs: 'lr'}, z)), [1, '', '0.8']);
+  assert.deepEqual(how(Object.assign({}, z, {f: 0})), [0, '', '0.8']);
+});
+
 test('屏灭了什么都不做：不取数、不画，视频和摄像头收掉；亮了接着来', () => {
   const p = fresh(), asked = [], cams = [], layout = {bg: 'scene', skin: 'clean', items: [{k: 'cam', x: 200, y: 200, w: 400, h: 300, p: {seat: 'left'}}, {k: 'speed', x: 900, y: 200, w: 300, h: 200}]}; let todo = [], no = 0, pulls = 0;
   const later = (f, ms) => { todo.push([clock + ms, f, ++no]); return no; }, live = ms => { for (const end = clock + ms; clock < end;) { clock++; const l = todo.filter(q => q[0] <= clock); todo = todo.filter(q => q[0] > clock); l.forEach(q => q[1]()); } }, last = l => l[l.length - 1];

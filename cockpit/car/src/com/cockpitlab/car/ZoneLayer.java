@@ -10,7 +10,7 @@ import android.graphics.PorterDuffXfermode;
 import android.graphics.Shader;
 import android.widget.FrameLayout;
 
-/** 网页底下的一块原生画面（地图、视频、摄像头）：自己的透明度、边缘淡化和上下次序。只影响这一块，不碰底下的原厂画面。 */
+/** 网页底下的一块原生画面（视频、摄像头）：自己的透明度、边缘淡化和上下次序。只影响这一块，不碰底下的原厂画面。 */
 final class ZoneLayer extends FrameLayout {
     /** 越大越靠上，和网页里组件的次序一致 */
     private int z;

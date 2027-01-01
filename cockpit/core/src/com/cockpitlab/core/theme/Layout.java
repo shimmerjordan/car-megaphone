@@ -92,15 +92,15 @@ public final class Layout {
         return false;
     }
 
-    /** 0.5 及以前存的区域，写法是 what:x,y,w,h[,不透明度,淡化]，用分号隔开。认不出来返回 null */
+    /** 0.5 及以前存的区域，写法是 what:x,y,w,h[,不透明度,淡化]，用分号隔开。认不出来、只有地图的返回 null */
     public static Map<String, Object> old(boolean hud, String zones, boolean frame, String skin) {
         List<Object> items = new ArrayList<Object>();
         for (String s : zones.split(";")) {
             int i = s.indexOf(':');
             if (i <= 0) continue;
             String what = s.substring(0, i).trim();
-            // 原厂的转向灯一直看得见，不再重复画
-            if (what.equals("turn")) continue;
+            // 原厂的转向灯一直看得见，不再重复画；地图画面这台车取不到，没有了
+            if (what.equals("turn") || what.equals("map")) continue;
             String[] n = s.substring(i + 1).split(",");
             if (n.length != 4 && n.length != 6) return null;
             Map<String, Object> q = new LinkedHashMap<String, Object>(), p = new LinkedHashMap<String, Object>();
@@ -119,6 +119,7 @@ public final class Layout {
             if (!p.isEmpty()) q.put("p", p);
             items.add(q);
         }
+        if (items.isEmpty() && zones.contains("map:")) return null;
         return clean(hud, Json.map("name", "", "base", "", "bg", "none", "skin", skin, "items", items));
     }
 

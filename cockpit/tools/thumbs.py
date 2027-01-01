@@ -13,14 +13,13 @@ OUT = ROOT / 'web/art/thumb'
 CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 # 图片视频组件里放的样图、每个主题停在演示的第几秒（挑一个好看的时刻）。HUD 停在发动机在转的时候，三个数都有；“导航”停在有车道的时候
 MEDIA, AT = 'web/art/photo/scene.webp', {'coast': 41, 'kart': 26, 'block': 26, 'suit': 44}
-# 原厂画面垫在底下，地图和摄像头的位置画个样子：真的画面在车上是系统贴上去的，这里没有
+# 时间停在十点零八分，什么时候画都一样
+CLOCK = '(() => { const D = Date, at = +new D(2027, 0, 1, 10, 8); window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(at); } static now() { return at; } }; })()'
+# 原厂画面垫在底下，摄像头的位置画个样子：真的画面在车上是系统贴上去的，这里没有
 UNDER = r'''(() => { const hud = /s=hud/.test(location.search), W = hud ? 480 : 1920, H = hud ? 240 : 720, st = window.stage, D = st.D || Live.D, put = z => { const c = document.createElement('canvas'); c.width = W; c.height = H; c.style.cssText = 'position:absolute;left:0;top:0;z-index:' + z; document.body.appendChild(c); return c.getContext('2d'); };
   Factory.use(st.set); const b = st.board, s = Factory.from(D), g = put(-1); if (hud) { Factory.road(g, W, H, null, 0); Factory.hudOver(put(50), s); } else if (b.items.length) Factory.clusterUnder(g, s);
-  for (const {q} of b.items) if (q.k === 'map' || q.k === 'cam') { const g = put(q.k === 'cam' ? 49 : -1); g.save(); P2.rr(g, q.x, q.y, q.w, q.h, 6); g.clip(); g.translate(q.x, q.y); if (q.k === 'map') {
-      const m = Math.max(q.w, q.h) / 100; g.fillStyle = '#e9edf0'; g.fillRect(0, 0, q.w, q.h); g.fillStyle = '#cfe6cf'; g.fillRect(q.w * .62, 0, q.w * .4, q.h * .34); g.fillStyle = '#bfdcf0'; g.fillRect(0, q.h * .72, q.w * .3, q.h * .3); g.lineCap = 'round';
-      const l = (p, w, c) => { g.beginPath(); p.forEach((k, i) => g[i ? 'lineTo' : 'moveTo'](k[0] * q.w, k[1] * q.h)); g.strokeStyle = c; g.lineWidth = w * m; g.stroke(); }; for (const p of [[[-.1, .3], [1.1, .22]], [[.24, -.1], [.3, 1.1]], [[.8, -.1], [.74, 1.1]], [[-.1, .66], [1.1, .58]], [[-.1, .92], [1.1, .86]]]) { l(p, 5, '#c9d0d6'); l(p, 3.6, '#fff'); }
-      const way = [[.52, 1.1], [.52, .62], [.77, .6], [.8, -.1]]; l(way, 5, '#1f7f45'); l(way, 3.4, '#34c46e'); g.translate(q.w * .52, q.h * .74); g.fillStyle = '#2b7bff'; g.strokeStyle = '#fff'; g.lineWidth = m; g.beginPath(); g.moveTo(0, -5 * m); g.lineTo(3.6 * m, 4 * m); g.lineTo(0, 2 * m); g.lineTo(-3.6 * m, 4 * m); g.closePath(); g.fill(); g.stroke();
-    } else { Factory.road(g, q.w, q.h, null, 0); const r = (q.p || {}).seat === 'right'; g.fillStyle = '#d9dcde'; g.beginPath(); g.moveTo(r ? 0 : q.w, q.h * .3); g.quadraticCurveTo(r ? q.w * .15 : q.w * .85, q.h * .5, r ? q.w * .14 : q.w * .86, q.h); g.lineTo(r ? 0 : q.w, q.h); g.fill(); } g.restore(); } })()'''
+  for (const {q} of b.items) if (q.k === 'cam') { const g = put(49), r = (q.p || {}).seat === 'right'; g.save(); P2.rr(g, q.x, q.y, q.w, q.h, 6); g.clip(); g.translate(q.x, q.y); Factory.road(g, q.w, q.h, null, 0);
+    g.fillStyle = '#d9dcde'; g.beginPath(); g.moveTo(r ? 0 : q.w, q.h * .3); g.quadraticCurveTo(r ? q.w * .15 : q.w * .85, q.h * .5, r ? q.w * .14 : q.w * .86, q.h); g.lineTo(r ? 0 : q.w, q.h); g.fill(); g.restore(); } })()'''
 
 
 class Files(http.server.SimpleHTTPRequestHandler):
@@ -66,7 +65,7 @@ def wanted():
     for t in themes: yield t, 1920, 720, f's=cluster&theme={t}'
     for which, i in re.findall(r"add\('(cluster|hud)', '(\w+)'", (ROOT / 'web/js/templates.js').read_text(encoding='utf-8')):
         for name in ('hud-' + i, f'hud-{i}-mid') if which == 'hud' else ('set-' + i,):
-            yield (name, *((480, 240) if which == 'hud' else (1920, 720)), f's={which}&{which}={i}&theme=offroad&map=1&media=a.webp')
+            yield (name, *((480, 240) if which == 'hud' else (1920, 720)), f's={which}&{which}={i}&theme=offroad&media=a.webp')
 
 
 def skins():
@@ -84,7 +83,7 @@ def main():
         for _ in range(100):
             try: api('version'); break
             except OSError: time.sleep(.1)
-        t = Tab(json.loads(api('new?about:blank', 'PUT'))['webSocketDebuggerUrl']); t.call('Page.enable'); t.call('Emulation.setDefaultBackgroundColorOverride', color={'r': 0, 'g': 0, 'b': 0, 'a': 255})
+        t = Tab(json.loads(api('new?about:blank', 'PUT'))['webSocketDebuggerUrl']); t.call('Page.enable'); t.call('Page.addScriptToEvaluateOnNewDocument', source=CLOCK); t.call('Emulation.setDefaultBackgroundColorOverride', color={'r': 0, 'g': 0, 'b': 0, 'a': 255})
         for name, w, h, q in wanted():
             if only and name not in only: continue
             at = AT.get(name, 12 if re.match('hud-(?!navi)', name) else 26)

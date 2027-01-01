@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""车机模拟器里再看几样要和别的应用打交道的：方向盘加热、地图画面、图片视频、歌名歌词、高德导航、车内总线。
-空调、播放器、地图是 test/props 里的假应用，车上的日志和总线从电脑上假的 QNX 来，和实车走同一条路。
+"""车机模拟器里再看几样：方向盘加热、图片视频、会动的背景、充电画面、歌名歌词、高德导航、车内总线。
+空调、播放器是 test/props 里的假应用，车上的日志和总线从电脑上假的 QNX 来，和实车走同一条路。
 先构建 python tools/build.py car-test sim hvac stage，再 python tools/emu.py start。
 
   python tools/smoke_more.py               全部
-  python tools/smoke_more.py heat map      只看这几样，可选 heat map media music navi can boot
+  python tools/smoke_more.py heat media    只看这几样，可选 heat media motion charge music navi can boot
 
 截图放在 out/smoke/ 里。
 """
@@ -18,8 +18,8 @@ import traceback
 
 import emu
 import smoke
-from smoke import CAR, OUT, adb, finish, note, nodes, say, sh, shot
-from smoke_cam import Page, Qnx, pixels, ready, wait
+from smoke import CAR, OUT, adb, finish, note, say, sh
+from smoke_cam import Page, Qnx, pixels, ready, rich, wait
 
 HVAC, PROPS = 'com.gwm.app.hvac', 'com.cockpitlab.props'
 
@@ -128,19 +128,7 @@ def warm(c, q, me, r):
     q.gear('P')
 
 
-# ---------------------------------------------------------------- 仪表上放别的应用的画面
-
-PINK, CYAN = (208, 16, 208), (16, 208, 208)
-
-
-def near(p, want, tol=40):
-    return all(abs(a - b) <= tol for a, b in zip(p[:3], want))
-
-
-def share(box, want):
-    """这一块里有几成是这个颜色"""
-    p = pixels('cluster', box)
-    return sum(near(x, want) for x in p) / len(p)
+# ---------------------------------------------------------------- 仪表上的画面
 
 
 def look(name):
@@ -173,61 +161,17 @@ def item(k, x, y, w, h, **kw):
     return dict({'k': k, 'x': x, 'y': y, 'w': w, 'h': h, 'a': 100, 'f': 0, 'p': {}}, **kw)
 
 
-def map_(c, q, me):
-    """允许截屏的弹窗：点取消、勾上不再显示再点开始、重启应用以后不再问"""
-    # 应用自己的说明里画了一个一样的框，所以只认系统的
-    asked = lambda want: [(x, y) for t, x, y in nodes('com.android.systemui') if re.fullmatch('(?i)' + want, t)]
-    set_ = lambda: c.get('/api/state')['web']
-    page = Page('center.html')
+def moves(box=(640, 160, 1280, 520)):
+    """这一块半秒里有几成的点变了，画面杂不杂"""
+    a = pixels('cluster', box)
+    time.sleep(.5)
+    b = pixels('cluster', box)
+    return sum(any(abs(x - y) > 6 for x, y in zip(p[:3], r[:3])) for p, r in zip(a, b)) / len(a) if len({(r >> 4, g >> 4, x >> 4) for r, g, x, _ in a}) > 20 else 0
 
-    def ask():
-        page.run("mapAsk()")
-        time.sleep(.5)
-        page.run("[].filter.call(document.querySelectorAll('button'), b => b.textContent === '下一步')[0].click()")
-    ask()
 
-    def hit(want, done=lambda: True):
-        """点系统确认框里的一处，慢的时候没点到就再点"""
-        for i in range(3):
-            at = wait(lambda: asked(want), 15 if i == 0 else 2, .3)
-            if at:
-                smoke.tap(*at[0])
-                time.sleep(.6)
-            else:
-                smoke.patient(nodes())
-            if wait(done, 8):
-                return
-    if not say(wait(lambda: asked('start now|立即开始'), 15, .3), '点了“下一步”，系统的确认框出来了', smoke.screen):
-        return
-    shot('地图-确认框')
-    hit('cancel|取消', lambda: '没有允许' in (set_().get('mapMessage') or ''))
-    say(wait(lambda: '没有允许' in (set_().get('mapMessage') or ''), 8), '点了取消，说清楚没有允许、该怎么点', str(set_().get('mapMessage')))
-    ask()
-    hit('don.t show again|不再显示')
-    hit('start now|立即开始', lambda: set_().get('mapOk'))
-    say(set_().get('mapOk'), '勾上“不再显示”，点了“立即开始”，授权到手', str(set_().get('mapMessage')))
-    cluster(c)
-    own(c, item('map', 640, 160, 640, 400))
-    sh(f'am start --user {me} -n {PROPS}/.MapActivity')
-    box = (650, 170, 1270, 550)
-    say(wait(lambda: share(box, PINK) > .5 and share(box, CYAN) > .05, 12), '仪表上看到了中控上的地图', f'{share(box, PINK):.2f} {share(box, CYAN):.2f}')
-    look('地图-仪表')
-    a = lambda x, y: pixels('cluster', (x - 8, y - 8, x + 8, y + 8))[0][3]
-    own(c, item('map', 640, 160, 640, 400, a=60, f=30))
-    at = [(960, 360), (648, 360), (620, 360)]
-    say(wait(lambda: 140 < a(*at[0]) < 168 and a(*at[1]) < 50 and a(*at[2]) == 0, 8), '地图能调透明度，边缘淡开，外面没有黑块', str([a(*p) for p in at]))
-    look('地图-淡开')
-    # 应用重开：以前勾过，不再弹窗，自己接上，也不把应用带到地图前面
-    own(c, item('map', 640, 160, 640, 400))
-    leave(me)
-    sh(f'am start -W -n {CAR}/.MainActivity')
-    c2 = smoke.link()
-    sh(f'am start --user {me} -n {PROPS}/.MapActivity')
-    say(wait(lambda: next(o['state'] for o in c2.get('/api/state')['outs'] if o['id'] == 'cluster') == 'on', 20), '应用重开，仪表自己投了回去')
-    say(wait(lambda: share(box, PINK) > .5, 12), '地图也自己接上，没有再问', str(set_().get('mapMessage')))
-    say('MapActivity' in sh('dumpsys activity activities | grep mResumedActivity'), '接地图时，中控上还是导航')
-    c2.do('web', set={'cluster': '', 'theme': 'titan'})
-    sh(f'am start --user {me} -n {CAR}/.MainActivity')
+def told(c, t):
+    """日志里有这几个字的"""
+    return [x['msg'] for x in c.get('/api/logs', after=0, limit=300)['items'] if t in x['msg']]
 
 
 def media(c, q, me):
@@ -235,27 +179,53 @@ def media(c, q, me):
     for n in ('h265.mp4', 'h264.mp4'):
         c.push((smoke.ROOT / 'test/props/video' / n).read_bytes(), 'media', n)
     page = cluster(c)
-    box = (640, 160, 1280, 520)
-
-    def moves():
-        a = pixels('cluster', box)
-        time.sleep(.5)
-        b = pixels('cluster', box)
-        return len({(r >> 4, g >> 4, x >> 4) for r, g, x, _ in a}) > 20 and sum(p != r for p, r in zip(a, b)) > len(a) / 20
     for n in ('h265.mp4', 'h264.mp4'):
         own(c, item('media', 640, 160, 640, 360, p={'file': n}))
-        say(wait(moves, 15), f'{n[:4].upper()} 的视频在仪表上放着', page.run("document.body.innerText"))
+        say(wait(lambda: moves() > .05, 15), f'{n[:4].upper()} 的视频在仪表上放着', page.run("document.body.innerText"))
         look('视频-' + n[:4])
     a = lambda x, y: pixels('cluster', (x - 8, y - 8, x + 8, y + 8))[0][3]
     own(c, item('media', 640, 160, 640, 360, p={'file': 'h265.mp4'}, a=50, f=40, fs='lr'), item('speed', 860, 260, 200, 160))
     say(wait(lambda: 110 < a(700 + 200, 180) < 145 and a(650, 340) < 45 and a(620, 340) == 0, 10), '视频能调透明度，只淡左右两边，外面没有黑块', str([a(900, 180), a(650, 340), a(620, 340)]))
     look('视频-淡开')
     own(c, item('media', 640, 160, 640, 360, p={'file': 'h265.mp4'}), bg='theme')
-    say(wait(moves, 15), '有主题打底，视频也露得出来')
+    say(wait(lambda: moves() > .05, 15), '有主题打底，视频也露得出来')
     look('视频-主题里')
+    # 铺满、不透明的单独一层；这台机器上单独一层不出画面，几秒里会自己换回来
+    own(c, item('media', 0, 0, 1920, 720, p={'file': 'h264.mp4'}), item('speed', 860, 560, 200, 120), bg='black')
+    say(wait(lambda: moves() > .05, 20), '铺满整屏的视频放着', str(told(c, '视频')[:4]))
+    note('怎么放的：' + '；'.join(told(c, '视频出来了')[:1] + told(c, '换一种放法')[:1]))
+    look('视频-铺满')
     c.do('web', set={'cluster': '', 'theme': 'titan'})
     for n in ('h265.mp4', 'h264.mp4'):
         c.do('mediaDrop', name=n)
+
+
+def motion(c, q, me):
+    """会动的背景：放得出来；关掉就停在一张画上"""
+    page = cluster(c)
+    q.gear('P')
+    c.do('web', set={'cluster': '', 'theme': 'titan', 'motion': True})
+    say(wait(lambda: moves() > .15, 20), '背景动起来了', f"{page.run('stage.wallError')} {told(c, '视频')[:3]}")
+    look('背景-动')
+    c.do('web', set={'motion': False})
+    say(wait(lambda: moves() < .03 and rich(pixels('cluster')), 10), '关掉就停在一张画上')
+
+
+def charge(c, q, me):
+    """充电画面：停着、发动机没转、电一直往电池里进，十几秒后换上；挂了 D 挡马上换回来"""
+    page = cluster(c)
+    c.do('web', set={'cluster': '', 'theme': 'titan', 'charge': True})
+    q.gear('P')
+    for k, v in (('rpm', 0), ('soc', 64), ('volt', 380), ('amp', -18)):
+        q.say(k, v)
+    on = lambda: page.run('stage.charging')
+    say(wait(on, 60), '停着充电，仪表换成充电画面', str(page.run("(D => ({chg: D.chg, use: Live.get('use')}))(Live.D)")))
+    time.sleep(3)
+    look('充电')
+    q.gear('D')
+    say(wait(lambda: not on(), 5, .2), '挂了 D 挡，马上换回来')
+    q.gear('P')
+    q.say('amp', 0)
 
 
 def music(c, q, me):
@@ -351,7 +321,7 @@ def boot(c, q, me):
     c.do('stop', out='cluster')
 
 
-PARTS = {'heat': heat, 'map': map_, 'media': media, 'music': music, 'navi': navi, 'can': can, 'boot': boot}
+PARTS = {'heat': heat, 'media': media, 'motion': motion, 'charge': charge, 'music': music, 'navi': navi, 'can': can, 'boot': boot}
 
 
 def main():

@@ -1,4 +1,4 @@
-/* 画表盘用的零件：文字、弧、刻度、指针、图标、转向箭头、限速牌、小地图。所有主题共用。 */
+/* 画表盘用的零件：文字、弧、刻度、指针、图标、转向箭头、限速牌。所有主题共用。 */
 'use strict';
 const TAU = Math.PI * 2, RAD = Math.PI / 180;
 const F = {tech: 'Rajdhani', orb: 'Orbitron', cond: '"Barlow Condensed"', cute: '"Baloo 2"', rom: 'Cinzel', out: 'Kanit', crt: 'VT323', hex: '"Chakra Petch"', cat: '"ZCOOL KuaiLe"', song: '"Noto Serif SC"', brush: '"Ma Shan Zheng"', sys: '"Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif'};
@@ -151,9 +151,9 @@ const P2 = {
   trip(D) {
     if (D.pw.id === 'use') return P2.facts(D).slice(1); const l = D.split ? [] : P2.facts(D).slice(1), U = D.us; if (D.trip != null) l.push(['本次', P2.n(D.trip, 1), 'km']); if (U.kind === 'drive' && U.per) l.push(['百公里', U.per, 'kWh']); if (D.tripFuel != null) l.push(['百公里', D.tripFuel.toFixed(1), 'L']); return l.length ? l.slice(0, 3) : [['本次', '--', 'km']];
   },
-  /* 停着时的一条：这次停车用了多少、测了多久、还能用多久，几格平分。o：box 框，bg(g, n) 画底子，n 是几格；size 数多大，其余同 rich；on(D, S) 什么时候显示 */
+  /* 停着时的一条：这次停车用了多少、测了多久、还能用多久，几格平分。o：box 框，bg(g, n) 画底子，n 是几格；size 数多大，其余同 rich；on(D, S) 什么时候显示，不写就是一直 */
   strip(o) {
-    const [x, y, w, h] = o.box, list = D => P2.facts(D).slice(o.from == null ? 1 : o.from); return {box: o.box, key: (D, S) => D.pw.id === 'use' && o.on(D, S) ? list(D).join() : '', draw(g, D) { const l = list(D), c = w / l.length; if (!l.length) return; if (o.bg) o.bg(g, l.length); l.forEach((q, i) => P2.rich(g, q.join(' '), x + c * (i + .5), y + h / 2 + 1, o.size || 25, o.col, Object.assign({max: c - 16}, o))); }};
+    const [x, y, w, h] = o.box, list = D => P2.facts(D).slice(o.from == null ? 1 : o.from); return {box: o.box, key: (D, S) => D.pw.id === 'use' && (!o.on || o.on(D, S)) ? list(D).join() : '', draw(g, D) { const l = list(D), c = w / l.length; if (!l.length) return; if (o.bg) o.bg(g, l.length); l.forEach((q, i) => P2.rich(g, q.join(' '), x + c * (i + .5), y + h / 2 + 1, o.size || 25, o.col, Object.assign({max: c - 16}, o))); }};
   },
   /* 坡度、侧倾：窗口两边的弧形刻度，左右各一小块，主题放进 fast 里。on(D, S)：什么时候显示 */
   tilts(o, on) {

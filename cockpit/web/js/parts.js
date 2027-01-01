@@ -1,7 +1,7 @@
 /* 自绘画面用的组件。每个组件一个 draw(g, w, h, D, L, p, S)，左上角是 (0,0)，多大都要排得下。
    key() 返回的字串变了才重画，所以会动的数要先取整。L 是样式（颜色、字体），p 是这个组件自己的选项。
    need 是取起来费事的数里用到哪几个：rpm pedal throttle torque steer tilt gps，还有 slow（水温、变速箱油温、机盖，哪个画面都取），车机只取现在用得到的。pw 是画了动力表。
-   {name 名字, cat 分类, size {c: 仪表上的默认大小, h: HUD 上的}, styles [[编号, 名字]], opts 额外的选项, live 由别处画的（地图、图片视频、摄像头、三维车）} */
+   {name 名字, cat 分类, size {c: 仪表上的默认大小, h: HUD 上的}, styles [[编号, 名字]], opts 额外的选项, live 由别处画的（图片视频、摄像头、三维车）} */
 'use strict';
 const STYLES = {
   clean: {name: '清晰', tx: '#f2f8fd', ac: '#4fc3ff', a2: '#ffb04a', ok: '#4fe3a4', bad: '#ff5a4a', f: F.cond},
@@ -19,8 +19,8 @@ function lookOf(id, col, hud, card) {
   L.hud = hud; L.card = card; L.dm = P2.rgba(L.tx, hud ? .9 : card ? .74 : .88); L.off = P2.rgba(L.tx, hud ? .2 : .17); L.w = 700; L.edge = hud || card === 'solid' ? 0 : card ? .06 : .11; return L;
 }
 const Parts = (function () {
-  /* 选项 rest（这时让位）和 only（只在这时画）能写的情况，写几个用空格隔开：nav 有导航，dir 有方向数据，lane 有车道，alert 有提醒或者前面有电子眼，park 停着看用电 */
-  const WHEN = {nav: (D, S) => !!S.nav(), dir: D => D.heading != null, lane: D => !!(D.nav.lanes && D.nav.lanes.length), alert: (D, S) => { const n = S.nav(); return D.warn.length > 0 || !!(n && n.eye && n.eye.d < 1000); }, park: D => D.pw.id === 'use'};
+  /* 选项 rest（这时让位）和 only（只在这时画）能写的情况，写几个用空格隔开：nav 有导航，dir 有方向数据，lane 有车道，alert 有提醒或者前面有电子眼，warn 有提醒，park 停着看用电 */
+  const WHEN = {nav: (D, S) => !!S.nav(), dir: D => D.heading != null, lane: D => !!(D.nav.lanes && D.nav.lanes.length), alert: (D, S) => { const n = S.nav(); return D.warn.length > 0 || !!(n && n.eye && n.eye.d < 1000); }, warn: D => D.warn.length > 0, park: D => D.pw.id === 'use'};
   const when = (t, D, S) => t.split(' ').some(k => WHEN[k] && WHEN[k](D, S)), away = (p, D, S) => !!(p.rest && when(p.rest, D, S) || p.only && !when(p.only, D, S));
   const all = {}, ids = [], def = (id, d) => { const key = d.key; if (key) d.key = (D, p, S) => away(p, D, S) ? '让' : (S && S.which === 'hud' && d.glass && d.glass.key || key).call(d, D, p, S); d.id = id; d.size = d.size || {c: [300, 200], h: [90, 60]}; d.styles = d.styles || [['', '默认']]; all[id] = d; ids.push(id); };
   const num = v => v == null || isNaN(v) ? '--' : '' + Math.round(v), cl = (v, a, b) => Math.max(a, Math.min(b, v)), GEARS = ['P', 'R', 'N', 'D', 'M'];
@@ -153,7 +153,7 @@ const Parts = (function () {
     key: (D, p) => { const q = D.light; return q ? (p.s === 'all' && D.lights || [q]).map(q => [q.c, q.s, q.dir, q.wait].join()).join(';') : 'x'; },
     draw(g, w, h, D, L, p) {
       const q = D.light, s = sty(this, p); if (!q) { if (!p.hush) idle(g, w, h, L, '前方没有红绿灯'); return; } const c = LAMP[q.c] || L.dm, t = q.s == null ? '' : '' + q.s;
-      const lamp = (x, y, r, on, k) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = on ? k : P2.rgba(k, .16); if (on) { g.save(); g.shadowColor = k; g.shadowBlur = r * .7; g.fill(); g.restore(); if (q.dir != null && r > 9) P2.arrow(g, q.dir, x, y, r * 1.35, L.hud ? '#000' : '#10151b'); } else g.fill(); };
+      const lamp = (x, y, r, on, k) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = on ? k : P2.rgba(k, .16); if (on) { g.save(); g.shadowColor = k; g.shadowBlur = r * .35; g.fill(); g.restore(); if (q.dir != null && r > 9) P2.arrow(g, q.dir, x, y, r * 1.35, L.hud ? '#000' : '#10151b'); } else g.fill(); };
       if (s === 'all') { const l = D.lights || [q], n = l.length, u = Math.min(w / n, h * 1.5), x0 = (w - u * n) / 2; l.forEach((e, i) => { const k = LAMP[e.c], x = x0 + u * (i + .5), f = h * .4; P2.arrow(g, e.dir || 9, x, h * .3, h * .5, k); T(g, L, e.s == null ? '' : '' + e.s, x, h * .78, f, k, {max: u * .9}); }); return; }
       if (s === 'ring') { const r = Math.min(w, h) * .47; P2.arc(g, w / 2, h / 2, r * .9, 0, 360, r * .16, P2.rgba(c, .25)); P2.arc(g, w / 2, h / 2, r * .9, 0, q.s == null ? 360 : 360 * Math.min(1, q.s / 60), r * .16, c, 'round'); T(g, L, t || '灯', w / 2, h / 2 + r * .05, r * 1.05, c, {max: r * 1.4}); return; }
       if (s === 'three') { const v = w < h * 1.5, r = v ? Math.min(h / 7.4, w * .16) : Math.min(h * .3, w / 11), x0 = v ? r * 1.5 : r * 1.35, y0 = v ? h / 2 : h / 2; P2.pill(g, v ? x0 : x0 + r * 2.4, y0, v ? r * 2.7 : r * 7.6, v ? r * 7.6 : r * 2.7, L.hud ? null : 'rgba(8,11,15,.8)', L.dm, 1.4, r * .8); ['red', 'yellow', 'green'].forEach((k, i) => lamp(v ? x0 : x0 + i * r * 2.4, v ? y0 + (i - 1) * r * 2.4 : y0, r, q.c === k, LAMP[k])); const x = v ? r * 3.3 : r * 8.2; T(g, L, t, x + (w - x) / 2, h / 2 + 1, fit(g, L, '88', (w - x) * .94, h * .9), c, glow(L, c, 8)); return; }
@@ -185,7 +185,6 @@ const Parts = (function () {
     }});
   def('sapa', {name: '服务区', cat: '导航', has: D => D.nav.sapa, size: {c: [330, 80], h: [120, 34]}, opts: {hush: '前面没有时不显示'}, key: D => D.nav.sapa ? P2.dist(D.nav.sapa.d) + D.nav.sapa.n : 'x',
     draw(g, w, h, D, L, p) { const q = D.nav.sapa; if (!q) { if (!p.hush) idle(g, w, h, L, '前面没有服务区'); return; } const a = Math.min(h * .8, w * .26); P2.rr(g, 0, (h - a) / 2, a, a, a * .18); g.fillStyle = L.hud ? P2.rgba(L.ok, .25) : '#1c7a4a'; g.fill(); P2.t(g, 'P', a / 2, h / 2 + a * .04, a * .72, '#fff', {f: F.cond}); T(g, L, P2.dist(q.d), a * 1.25, h * .32, h * .42, L.tx, {a: 'l', max: w - a * 1.3}); Z(g, L, q.n || '服务区', a * 1.25, h * .76, h * .28, L.dm, {a: 'l', max: w - a * 1.3}); }});
-  def('map', {name: '地图画面', cat: '导航', live: 1, one: 1, size: {c: [640, 400], h: [150, 110]}});
 
   /* ---------------------------------------------------------------- 音乐、画面 */
   const mm = s => s == null || !(s >= 0) ? '--:--' : Math.floor(s / 60) + ':' + ('0' + Math.floor(s % 60)).slice(-2);
@@ -226,9 +225,10 @@ const Parts = (function () {
     return [[P2.pw(D)[1], D.pw.text, 'kW']].concat((U.kind === 'charge' ? [['充进', U.sum, 'kWh'], ['充了', U.time, ''], ['电量', num(D.soc), '%', 'ok']] : [['空调', e(U.ac), 'kW', 'ac'], all && ['低压电器', U.low, 'kW', 'a2'], [U.name || '这次停车', e(U.sum), 'kWh'], ['测了', U.time, ''], ['还能用', U.left, ''], run && ['转速', D.rp.text, 'rpm']]).filter(q => q && q[1]));
   };
   /* 水温、变速箱油温，车报了小电瓶就再加一样。条上的细线是偏高的地方 */
-  def('temp', {need: ['slow'], name: '水温油温', cat: '车', size: {c: [330, 110], h: [86, 52]}, styles: [['bars', '横条'], ['num', '数字'], ['arc', '弧条']], key: D => D.temps.map(q => q.t + q.lv).join(),
+  def('temp', {need: ['slow'], name: '水温油温', cat: '车', size: {c: [330, 110], h: [86, 52]}, styles: [['bars', '横条'], ['num', '数字'], ['arc', '弧条'], ['line', '一行']], key: D => D.temps.map(q => q.t + q.lv).join(),
     draw(g, w, h, D, L, p, S) {
       const s = sty(this, p), l = D.temps, n = l.length, c = q => P2.heat(q, L.tx), dm = q => P2.heat(q, L.dm), tall = h > w * .9;
+      if (s === 'line') { const o = Object.assign({dm: L.dm, num: {f: L.f, w: L.w, italic: L.it}, zh: {f: zf(L), w: L.zw || 700}}, ink(L, h * .6)), z = Math.min(h * .66, 100 * w / P2.temps(g, l, 0, 0, 100, o)); P2.temps(g, l, w / 2, h / 2 + 1, z, Object.assign({col: L.tx}, o)); return; }
       if (s === 'bars') {
         const rh = h / n, z = Math.min(rh * .7, w * .14), k = sm(L, Math.min(rh * .46, w * .085)), x = Math.max(...l.map(q => P2.w(g, q.name, k, {f: zf(L), w: L.zw || 700}))) + k * .5, W = w - x - Math.max(...l.map(q => P2.w(g, q.hot ? '118°' : q.t, z, {f: L.f, w: L.w, italic: L.it}))) - z * (L.it ? .42 : .25), bh = Math.max(4, rh * .17);
         l.forEach((q, i) => { const y = rh * (i + .5); Z(g, L, q.name, 0, y, k, dm(q), {a: 'l'}); T(g, L, q.t, w - (L.it ? z * .16 : 0), y, z, c(q), {a: 'r'}); if (W < 24) return; P2.rr(g, x, y - bh / 2, W, bh, bh / 2); g.fillStyle = L.off; g.fill(); if (q.hot) { g.fillStyle = P2.HEAT[0].warn; g.fillRect(x + W * .75, y - bh, 1.5, bh * 2); } if (q.v != null) { P2.rr(g, x, y - bh / 2, Math.max(bh, W * q.k), bh, bh / 2); g.fillStyle = P2.heat(q, L.ac); g.fill(); } }); return;

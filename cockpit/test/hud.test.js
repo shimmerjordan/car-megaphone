@@ -27,7 +27,7 @@ function clear(l, s) {
 }
 
 test('两种排法都不压原厂的字', () => {
-  assert.equal(ids.length, 10);
+  assert.equal(ids.length, 9);
   for (const hudMid of [false, true]) for (const id of ids) clear(Templates.get('hud', id, set({hudMid})), set({hudMid}));
 });
 
@@ -83,6 +83,14 @@ test('自己拼的排法不跟着换；网页不认识的组件丢掉', () => {
   const ok = Object.assign({}, own, {items: own.items.slice(0, 1)});
   assert.equal(Templates.known(ok), ok);
   for (const w of ['cluster', 'hud']) for (const t of Templates.list(w)) for (const mid of [false, true]) for (const q of Templates.get(w, t.id, set({hudMid: mid})).items) assert.ok(Parts.all[q.k], t.id + ' 用了没有的组件 ' + q.k);
+});
+
+test('自带的仪表模板都写着水温；以前选了“地图”的换成“清晰”，排法里地图那块丢掉', () => {
+  const heat = q => q.k === 'temp' || q.k === 'status' && !(q.p && q.p.hush) || q.k === 'data' && q.p.d.includes('water');
+  for (const t of Templates.list('cluster')) assert.ok(Templates.get('cluster', t.id).items.some(heat), t.name + ' 没写水温');
+  for (const hudMid of [false, true]) assert.equal(Templates.now('hud', set({hud: 'map', hudMid})).id, 'clean');
+  const l = {bg: 'none', skin: 'clean', c: '', items: [{k: 'map', x: 612, y: 128, w: 690, h: 452}, {k: 'nav', x: 630, y: 140, w: 300, h: 200}]};
+  assert.deepEqual(plain(Templates.now('cluster', {cluster: 'own', clusterLayout: l}).items), [l.items[1]]);
 });
 
 /* ---------------------------------------------------------------- 画出来是什么样 */

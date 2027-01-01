@@ -523,9 +523,9 @@ final class NetTests {
                     eq(id, Json.obj(r.cli.get("/api/state").get("web")).get(k));
                 }
                 r.cli.post("/api/do", Json.map("act", "web", "set", Json.map("clusterNav", "turn")));
-                r.cli.post("/api/do", Json.map("act", "web", "set", Json.map("theme", "cat", "hud", "map")));
+                r.cli.post("/api/do", Json.map("act", "web", "set", Json.map("theme", "cat", "hud", "race")));
                 Map<String, Object> web = Json.obj(r.cli.get("/api/state").get("web"));
-                eq("cat map turn", Json.str(web, "theme", "") + " " + Json.str(web, "hud", "") + " " + Json.str(web, "clusterNav", ""));
+                eq("cat race turn", Json.str(web, "theme", "") + " " + Json.str(web, "hud", "") + " " + Json.str(web, "clusterNav", ""));
                 // 手机和车机改的是同一份排法
                 com.cockpitlab.core.net.PageApi carPage = new com.cockpitlab.core.net.PageApi(r.c);
                 Map<String, Object> l = Json.map("bg", "scene", "skin", "tech", "items", List.of(Json.map("k", "gear", "x", 360, "y", 140, "w", 180, "h", 90, "a", 80, "f", 10)));

@@ -14,12 +14,12 @@ const Feed = window.Feed = (function () {
 /* ---------------------------------------------------------------- 三块屏 */
 const SCR = {
   hud: {name: 'HUD', w: 480, h: 240, src: 'out.html?s=hud', disp: 3, layers: ['road', 'ours', 'over']},
-  cluster: {name: '仪表', w: 1920, h: 720, src: 'out.html?s=cluster', disp: 2, layers: ['under', 'hole', 'ours', 'over', 'mask']},
+  cluster: {name: '仪表', w: 1920, h: 720, src: 'out.html?s=cluster', disp: 2, layers: ['under', 'ours', 'over', 'mask']},
   center: {name: '中控', w: 2880, h: 1080, src: 'center.html', disp: 0, layers: ['dock', 'ours']}
 };
-let truth = null, view = localStorage.view || 'all'; const show = Object.assign({under: 1, ours: 1, over: 1, mask: 1}, JSON.parse(localStorage.show || '{}')), stats = {}, holes = {};
+let truth = null, view = localStorage.view || 'all'; const show = Object.assign({under: 1, ours: 1, over: 1, mask: 1}, JSON.parse(localStorage.show || '{}')), stats = {};
 /* 页面里的 Bridge：车机里由安卓提供，这里由仿真器顶上 */
-window.bridge = q => { const s = /s=hud/.test(q) ? 'hud' : /s=cluster/.test(q) ? 'cluster' : 'center'; return {ready() {}, stat(j) { stats[s] = JSON.parse(j); }, log(t) { console.warn(s, t); say(SCR[s].name + '：' + t, 9000); }, hole(j) { holes[s] = j ? JSON.parse(j) : null; }, cam(j) { ask(s, j ? JSON.parse(j) : []); }}; };
+window.bridge = q => { const s = /s=hud/.test(q) ? 'hud' : /s=cluster/.test(q) ? 'cluster' : 'center'; return {ready() {}, stat(j) { stats[s] = JSON.parse(j); }, log(t) { console.warn(s, t); say(SCR[s].name + '：' + t, 9000); }, cam(j) { ask(s, j ? JSON.parse(j) : []); }}; };
 for (const k in SCR) {
   const s = SCR[k], d = s.el = document.createElement('div'), n = s.in = document.createElement('div'), c = s.cap = document.createElement('div'); d.className = 'scr'; n.className = 'in'; n.style.width = s.w + 'px'; n.style.height = s.h + 'px'; c.className = 'cap'; d.appendChild(n); $('#m').appendChild(d); $('#m').appendChild(c); s.ctx = {};
   for (const l of s.layers) { if (l === 'ours') { const f = s.frame = document.createElement('iframe'); f.width = k === 'center' ? 2736 : s.w; f.height = s.h; if (k === 'center') f.style.left = '144px'; f.src = s.src; n.appendChild(f); if (k === 'hud') f.style.mixBlendMode = 'screen'; continue; } const e = document.createElement('canvas'); e.width = s.w; e.height = s.h; e.dataset.l = l; n.appendChild(e); s.ctx[l] = e.getContext('2d'); if (k === 'hud' && l === 'over') e.style.mixBlendMode = 'screen'; }
@@ -68,7 +68,7 @@ const SLOTS = {cluster: {}, hud: {}}, asked = {}; let up = false; function ask(o
     if (e.im && !on) { e.im.remove(); e.im = null; e.seen = 0; } if (!on) continue;
     if (!e.im) { const im = e.im = new Image(), next = () => { if (im.parentNode) im.src = '/cam/slot?where=' + encodeURIComponent(e.at) + '&t=' + Date.now(); }; im.onload = () => { e.seen = performance.now(); setTimeout(next, 60); }; im.onerror = () => setTimeout(next, 200); S.in.insertBefore(im, S.frame); next(); }
     const f = Math.min(p.w, p.h) * (p.feather || 0) / 100, m = a => `linear-gradient(${a},transparent,#000 ${f}px,#000 calc(100% - ${f}px),transparent)`;
-    Object.assign(e.im.style, {position: 'absolute', left: p.x + 'px', top: p.y + 'px', width: p.w + 'px', height: p.h + 'px', opacity: (p.opacity == null ? 100 : p.opacity) / 100, webkitMaskImage: !f ? '' : p.sides === 'lr' ? m('90deg') : p.sides === 'tb' ? m('180deg') : m('90deg') + ',' + m('180deg'), webkitMaskComposite: 'source-in'});
+    Object.assign(e.im.style, {position: 'absolute', left: p.x + 'px', top: p.y + 'px', width: p.w + 'px', height: p.h + 'px', opacity: (p.opacity == null ? 100 : p.opacity) / 100, webkitMaskImage: !f ? '' : p.sides === 'lr' ? m('90deg') : p.sides === 'tb' ? m('180deg') : m('90deg') + ',' + m('180deg'), webkitMaskComposite: 'source-in, source-over'});
   }
   for (const k in old) if (old[k].im) old[k].im.remove();
 }
@@ -92,7 +92,7 @@ let last = 0; function frame(t) {
   requestAnimationFrame(frame); if (t - last < 30) return; const s = truth && truth.replay ? taped(truth, Math.min(.2, (t - last) / 1000)) : truth; last = t;
   for (const k of ['cluster', 'hud']) {
     const x = SCR[k], w = x.frame.contentWindow, open = !s || s.windows.includes(k), ice = s && (s.frozen.includes(x.disp) || s.jam === x.disp), low = s && s.hidden && s.hidden.includes(k); x.frame.style.visibility = show.ours && (open || ice) && !low ? '' : 'hidden'; if (w) w.held = !x.on || !open || !!ice;
-    for (const l in x.ctx) if (l !== 'mask') { const g = x.ctx[l]; g.clearRect(0, 0, x.w, x.h); if (!x.on) continue; g.save(); if (l === 'under' && show.under) Factory.clusterUnder(g, s); else if (l === 'over' && show.over) (k === 'hud' ? Factory.hudOver : Factory.clusterOver)(g, s); else if (l === 'road') { Factory.road(g, x.w, x.h, s, t); if (holes.hud && show.ours) { const h = holes.hud; Factory.map(g, h[0], h[1], h[2], h[3], s); } } else if (l === 'hole' && holes.cluster && show.ours && open) { const h = holes.cluster; Factory.map(g, h[0], h[1], h[2], h[3], s); } g.restore(); }
+    for (const l in x.ctx) if (l !== 'mask') { const g = x.ctx[l]; g.clearRect(0, 0, x.w, x.h); if (!x.on) continue; g.save(); if (l === 'under' && show.under) Factory.clusterUnder(g, s); else if (l === 'over' && show.over) (k === 'hud' ? Factory.hudOver : Factory.clusterOver)(g, s); else if (l === 'road') Factory.road(g, x.w, x.h, s, t); g.restore(); }
     const q = stats[k] || {}; x.cap.innerHTML = '<b>' + x.name + '</b><span>' + (ice ? '<i>画面冻住了</i>' : low ? '<i>投到了原厂画面下面的那块屏，看不见</i>' : !open ? '没有投屏' : (q.fps || 0) + ' 帧/秒　每帧 ' + (q.ms || 0) + ' 毫秒') + '</span>' + (q.err ? '<i>' + q.err + '</i>' : '');
   }
   SCR.cluster.ctx.mask.canvas.style.display = show.mask ? '' : 'none'; windows(s && show.ours && s.panes || []); slots(s); SCR.center.cap.innerHTML = '<b>中控</b>'; SCR.center.frame.style.visibility = s && !s.app ? 'hidden' : '';
@@ -128,9 +128,9 @@ $$('#side [data-t]').forEach(e => e.onclick = () => { const k = e.dataset.t, v =
 const hudMid = n => !(n.hudDrv > 0 || n.hudNavi > 0); $('#hudmid').onclick = () => { const v = truth && hudMid(truth.in) ? 1 : 0; hold.hudDrv = hold.hudNavi = performance.now() + 500; act({set: {hudDrv: v, hudNavi: v}}); };
 $$('#scene button').forEach(b => b.onclick = () => act({do: 'scene', id: b.dataset.s})); $$('#lever button').forEach(b => b.onclick = () => send('lever', b.dataset.v)); $$('#turn button').forEach(b => b.onclick = () => send('turn', truth && truth.in.turn === +b.dataset.v ? 0 : b.dataset.v));
 $$('[data-d]').forEach(b => b.onclick = () => act({do: b.dataset.d})); $$('[data-j]').forEach(b => b.onclick = () => act({do: 'jam', display: truth && truth.jam === +b.dataset.j ? -1 : +b.dataset.j})); $('#cut').onclick = () => act({do: 'cut', on: !(truth && truth.logOff)}); $('#adp').onchange = e => act({do: 'keys', fault: e.target.value});
-$('#nowin').onclick = e => act({do: 'window', ok: !e.target.classList.toggle('on')});
 $('[data-c=restore]').onclick = () => call({act: 'restore'}); $('[data-c=project]').onclick = async () => { for (const [out, k] of [['cluster', 2], ['hud', 3]]) { await call({act: 'unlock', out}); if (await call({act: 'project', out, display: k, parked: true})) await call({act: 'confirm', out}); } };
 post('/sim/do', {do: 'caps'}).then(l => { for (const c of l) $('#cap').add(new Option(c.id + '　' + c.mb + ' MB', c.id)); }); $('#capgo').onclick = () => truth && truth.replay ? act({do: 'stopReplay'}) : $('#cap').value ? act({do: 'replay', id: $('#cap').value}) : say('先选一个采集');
+$('#nowin').onclick = e => act({do: 'window', ok: !e.target.classList.toggle('on')});
 /* 键盘开车 */
 const keys = {}; let drive = {throttle: 0, brake: 0, wheel: 0}; const KEY = {ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1};
 addEventListener('keydown', e => { if (KEY[e.key] && !/INPUT|SELECT/.test(e.target.tagName)) { keys[e.key] = 1; e.preventDefault(); } }); addEventListener('keyup', e => { delete keys[e.key]; }); addEventListener('blur', () => { for (const k in keys) delete keys[k]; });

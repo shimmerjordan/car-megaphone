@@ -74,12 +74,12 @@
     const now = [D.mode, D.four, [D.lockF, D.lockR].join(), D.steerHeat, D.title, null, D.tyre.some(t => t.bad)], was = watch.key; watch.key = now; if (!was) return; const i = now.findIndex((v, n) => v !== was[n] && v != null && was[n] != null); if (i < 0) return;
     const lock = [['前桥锁', D.lockF], ['后桥锁', D.lockR]].filter(q => q[1]).map(q => q[0]).join(' '), text = [D.mode && D.mode + '模式', D.four && '四驱 ' + D.four, lock, '方向盘加热 ' + (D.steerHeat ? '开' : '关'), D.title, null, D.tyre.some(t => t.bad) ? '胎压异常' : '胎压正常'][i]; if (text) { watch.at = D.t; watch.slot = i; watch.text = text; }
   }
-  const BAR = 636, COL = S => S.mapped ? 1500 : 960, power = (D, S) => D.pw.on ? S.sweep || D.pw.k : 0;
+  const BAR = 636, power = (D, S) => D.pw.on ? S.sweep || D.pw.k : 0;
   /* 十个图标，两排，半个半个地减 */
   function ten(g, m, v, x, y, dim) { for (let i = 0; i < 10; i++) { const h = Math.max(0, Math.min(2, v == null ? 0 : Math.round(v / 5) - i * 2)); g.drawImage(P2.spr('blk-' + dim + h, 'x', 36, 36, q => spell(q, m, 0, 0, X, (k, a, b) => k === 'k' ? INK : h > 1 || h === 1 && (dim === 'half' ? a < 5 : b > 4) ? INKS[k] : '#3b3e47')), x + i % 5 * 32, y + (i > 4 ? 0 : 36)); } }
   const lowOf = v => v != null && v <= 20;
   function chat(D, S) {
-    const l = D.warn.slice(0, 4).map(w => ['!', w, RED]); if (D.warn.length > 4) l.push(['!', '还有 ' + (D.warn.length - 4) + ' 条', RED]); if (D.off && D.pitch != null) l.push(['^', '坡度 ' + Math.round(D.pitchF) + '°  侧倾 ' + Math.round(D.rollF) + '°', WHITE]); const n = S.nav(); if (n && n.cur) l.push(['>', '当前 ' + n.cur, WHITE]); if (n && n.left != null) l.push(['>', '剩余 ' + P2.dist(n.left) + '  ' + P2.time(n.time), WHITE]); if (D.acc.on) l.push(['=', '巡航' + (D.acc.set ? ' ' + D.acc.set + ' km/h' : '开启'), LIME]); if (D.title) l.push(['#', D.title + (D.artist ? ' - ' + D.artist : ''), AQUA]); return l.slice(0, S.mapped ? 5 : 6); /* 放不下先丢后面的，提醒在最前 */
+    const l = D.warn.slice(0, 4).map(w => ['!', w, RED]); if (D.warn.length > 4) l.push(['!', '还有 ' + (D.warn.length - 4) + ' 条', RED]); if (D.off && D.pitch != null) l.push(['^', '坡度 ' + Math.round(D.pitchF) + '°  侧倾 ' + Math.round(D.rollF) + '°', WHITE]); const n = S.nav(); if (n && n.cur) l.push(['>', '当前 ' + n.cur, WHITE]); if (n && n.left != null) l.push(['>', '剩余 ' + P2.dist(n.left) + '  ' + P2.time(n.time), WHITE]); if (D.acc.on) l.push(['=', '巡航' + (D.acc.set ? ' ' + D.acc.set + ' km/h' : '开启'), LIME]); if (D.title) l.push(['#', D.title + (D.artist ? ' - ' + D.artist : ''), AQUA]); return l.slice(0, 6); /* 放不下先丢后面的，提醒在最前 */
   }
   const lines = D => [[D.clock + '  ' + D.air.replace(' °C', '°C'), WHITE]].concat(D.temps.map(q => [q.name + ' ' + q.t + (q.hot && q.v != null ? 'C' : ''), P2.heat(q, WHITE)]), D.pw.id === 'use' ? P2.facts(D).slice(1).map(f => [f.join(' ').trim(), GOLD]) : [], [[D.limit ? '限速 ' + D.limit : '', D.over ? RED : WHITE], [D.odo == null ? '' : '总里程 ' + Math.round(D.odo) + ' km', WHITE], [D.trip == null ? '' : '本次 ' + D.trip.toFixed(1) + ' km', WHITE], [D.tripT == null ? '' : '用时 ' + P2.time(D.tripT), WHITE], [D.alt == null ? '' : '海拔 ' + Math.round(D.alt) + ' m', WHITE], [D.hyb ? D.hyb : '', LIME]]).filter(q => q[0]);
 
@@ -90,11 +90,9 @@
   const inked = f => (D, S) => { const k = f(D, S); return k && k + !!sheet; };
   /* 一行写名字、数、单位，数大一号，留够 n 位的地方，位数变了别的字不挪。a 是 r 时右边对齐 */
   function note(g, x, y, l, col, n, a) { let w = l[0] === '' ? 0 : wide(l[0]) * 2 + 12; const u = wide(l[2]) * 2 + (l[2] === '' ? 0 : 8), m = Math.max(wide(l[1]), n * 6) * 3, all = Math.ceil((w + m + u + 16) / X) * X, x0 = a === 'r' ? x - all : x; lay(g, x0, y, all, 40, 'rgba(0,0,0,.36)'); say(g, l[0], x0 + 8, y + 10, WHITE); say(g, l[1], x0 + 8 + w + m, y + 2, col, {k: 3, a: 'r'}); say(g, l[2], x0 + 16 + w + m, y + 10, col); }
-  /* 车速。地图开着时让到右边 */
-  function speed(x, on) { return {box: [x - 160, 392, 320, 128], key: (D, S) => on(S) ? D.kmh + (D.over ? '!' : '') : '', draw(g, D) { const c = digits('blk-spd', D.kmh, 16, D.over ? RED : LIME); g.drawImage(c, x - Math.round((c.width - 16) / 8) * 4, 392); }}; }
 
   const th = {
-    name: '方块', tip: '方块世界，经验条就是动力', color: '#7bd84a', window: {x: 640, y: 120, w: 640, h: 400}, loop: 1, wall: {pic: 'wall.webp', over: 0}, need: ['tilt', 'gps'],
+    name: '方块', tip: '方块世界，经验条就是动力', color: '#7bd84a', loop: 1, wall: {pic: 'wall.webp', over: 0}, need: ['tilt', 'gps'],
     key: D => { notice(D); return P2.key(D) + '|' + [D.title, D.artist, D.heading == null ? '' : Math.round(D.heading / 22.5), D.t - watch.at < 3, watch.at, D.off ? Math.round(D.pitchF) + ',' + Math.round(D.rollF) : '', D.alt && Math.round(D.alt), !!sheet, Math.floor(hour().h * 6)].join('|'); },
     /* 顶上一排深色木板：原厂的挡位和灯是浅色的，压在天空上看不清 */
     base(g) {
@@ -111,21 +109,21 @@
       /* 挡位：左边单独一格 */
       lay(g, 536, 560, 80, 80, INK); lay(g, 540, 564, 72, 72, '#8d929c'); lay(g, 544, 568, 68, 68, '#565b66'); lay(g, 544, 568, 64, 64, '#2c3039'); const G = D.gear || '-', c = digits('blk-gear', G, 8, D.revs ? RED : D.gear === 'P' ? GOLD : WHITE); g.drawImage(c, D.gearN ? 544 : 552, 572); if (D.gearN) say(g, D.gearN, 606, 604, WHITE, {a: 'r', k: 2});
       /* 油和电 */
-      const fx = S.mapped ? 268 : BAR, ex = S.mapped ? 456 : 1124; for (const x of [fx, ex]) { lay(g, x - 8, 412, 176, 108, 'rgba(0,0,0,.36)'); lay(g, x - 12, 416, X, 100, 'rgba(0,0,0,.36)'); lay(g, x + 168, 416, X, 100, 'rgba(0,0,0,.36)'); } ten(g, HEART, D.fuel, fx, 448, 'half'); ten(g, CELL, D.soc, ex, 448, 'low'); say(g, P2.n(D.fuel) + '%', fx, 416, lowOf(D.fuel) ? RED : WHITE); say(g, P2.n(D.dte) + ' km', fx + 160, 416, WHITE, {a: 'r'}); say(g, P2.n(D.soc) + '%', ex, 416, lowOf(D.soc) ? RED : WHITE); say(g, P2.n(D.ev) + ' km', ex + 160, 416, WHITE, {a: 'r'});
+      const fx = BAR, ex = 1124; for (const x of [fx, ex]) { lay(g, x - 8, 412, 176, 108, 'rgba(0,0,0,.36)'); lay(g, x - 12, 416, X, 100, 'rgba(0,0,0,.36)'); lay(g, x + 168, 416, X, 100, 'rgba(0,0,0,.36)'); } ten(g, HEART, D.fuel, fx, 448, 'half'); ten(g, CELL, D.soc, ex, 448, 'low'); say(g, P2.n(D.fuel) + '%', fx, 416, lowOf(D.fuel) ? RED : WHITE); say(g, P2.n(D.dte) + ' km', fx + 160, 416, WHITE, {a: 'r'}); say(g, P2.n(D.soc) + '%', ex, 416, lowOf(D.soc) ? RED : WHITE); say(g, P2.n(D.ev) + ' km', ex + 160, 416, WHITE, {a: 'r'});
       /* 右边单独一格：能量输出；停着时是空调 */
       lay(g, 1304, 560, 136, 80, INK); lay(g, 1308, 564, 128, 72, '#8d929c'); lay(g, 1312, 568, 124, 68, '#565b66'); lay(g, 1312, 568, 120, 64, '#2c3039');
-      if (S.mapped) { const w = th.window; g.fillStyle = INK; g.fillRect(w.x - 8, w.y - 8, w.w + 16, 8); g.fillRect(w.x - 8, w.y, 8, w.h); g.fillRect(w.x + w.w, w.y, 8, w.h); g.fillStyle = '#8d929c'; g.fillRect(w.x - X, w.y - X, w.w + 8, X); g.fillRect(w.x - X, w.y, X, w.h); g.fillRect(w.x + w.w, w.y, X, w.h); }
       /* 新消息 */
-      if (recent) { const w = Math.min(560, wide(watch.text) * 2 + 32), x = COL(S) - Math.round(w / 8) * 4; tip(g, x, 340, Math.ceil(w / 4) * 4, 44); say(g, watch.text, COL(S), 348, GOLD, {a: 'c', max: 540}); }
-      /* 转弯：顶上的长条，越近越短。地图开着时放左边，让开边框和原厂的 READY */
-      const n = S.nav(); if (n) { const w = S.mapped ? 292 : 480, x = S.mapped ? 328 : 720, y = S.mapped ? 152 : 120, back = n.icon === 'rear', t = (P2.far(n)) + (n.road ? '  ' + n.road : ''); arrow(g, n.icon, x - 60, y, back ? RED : GOLD); say(g, t, x, y + 4, WHITE, {max: w}); const k = Math.max(0, Math.min(1, (n.dist || 0) / (back ? 3 : 800))); lay(g, x - X, y + 36, w + 2 * X, 20, INK); lay(g, x, y + 40, w, 12, '#4d3a5c'); lay(g, x, y + 40, Math.round(w * k / X) * X, 12, back ? '#e8352e' : '#d65ae0'); lay(g, x, y + 40, Math.round(w * k / X) * X, X, back ? '#ff8478' : '#f09af6'); for (let i = 1; i < 10; i++) lay(g, x + Math.round(w * i / 10 / X) * X, y + 40, X, 12, 'rgba(0,0,0,.35)'); }
+      if (recent) { const w = Math.min(560, wide(watch.text) * 2 + 32), x = 960 - Math.round(w / 8) * 4; tip(g, x, 340, Math.ceil(w / 4) * 4, 44); say(g, watch.text, 960, 348, GOLD, {a: 'c', max: 540}); }
+      /* 转弯：顶上的长条，越近越短 */
+      const n = S.nav(); if (n) { const w = 480, x = 720, y = 120, back = n.icon === 'rear', t = (P2.far(n)) + (n.road ? '  ' + n.road : ''); arrow(g, n.icon, x - 60, y, back ? RED : GOLD); say(g, t, x, y + 4, WHITE, {max: w}); const k = Math.max(0, Math.min(1, (n.dist || 0) / (back ? 3 : 800))); lay(g, x - X, y + 36, w + 2 * X, 20, INK); lay(g, x, y + 40, w, 12, '#4d3a5c'); lay(g, x, y + 40, Math.round(w * k / X) * X, 12, back ? '#e8352e' : '#d65ae0'); lay(g, x, y + 40, Math.round(w * k / X) * X, X, back ? '#ff8478' : '#f09af6'); for (let i = 1; i < 10; i++) lay(g, x + Math.round(w * i / 10 / X) * X, y + 40, X, 12, 'rgba(0,0,0,.35)'); }
       /* 左边一行一行的消息 */
-      const l = chat(D, S), y0 = (S.mapped ? 396 : 508) - l.length * 32; l.forEach((q, i) => { const y = y0 + i * 32, w = Math.min(S.mapped ? 336 : 344, wide(q[1]) * 2) + 16, x = S.mapped ? 268 : 180; lay(g, x, y, Math.ceil(w / 4) * 4, 32, 'rgba(0,0,0,.5)'); lay(g, x, y, X, 32, q[2]); say(g, q[1], x + 12, y + 4, q[2], {max: S.mapped ? 324 : 332}); });
+      const l = chat(D, S), y0 = 508 - l.length * 32; l.forEach((q, i) => { const y = y0 + i * 32, w = Math.min(344, wide(q[1]) * 2) + 16, x = 180; lay(g, x, y, Math.ceil(w / 4) * 4, 32, 'rgba(0,0,0,.5)'); lay(g, x, y, X, 32, q[2]); say(g, q[1], x + 12, y + 4, q[2], {max: 332}); });
       /* 右边的行车信息 */
-      const r = S.mapped ? lines(D).slice(0, 2) : lines(D), R0 = 1716, y1 = S.mapped ? 288 : 492 - r.length * 32; r.forEach((q, i) => { const w = Math.ceil((wide(q[0]) * 2 + 16) / 4) * 4, y = y1 + i * 32; lay(g, R0 - w, y, w, 32, 'rgba(0,0,0,.42)'); say(g, q[0], R0 - 8, y + 4, q[1], {a: 'r'}); });
+      const r = lines(D), R0 = 1716, y1 = 492 - r.length * 32; r.forEach((q, i) => { const w = Math.ceil((wide(q[0]) * 2 + 16) / 4) * 4, y = y1 + i * 32; lay(g, R0 - w, y, w, 32, 'rgba(0,0,0,.42)'); say(g, q[0], R0 - 8, y + 4, q[1], {a: 'r'}); });
     },
     fast: [
-      speed(960, S => !S.mapped), speed(1500, S => S.mapped),
+      /* 车速 */
+      {box: [800, 392, 320, 128], key: D => D.kmh + (D.over ? '!' : ''), draw(g, D) { const c = digits('blk-spd', D.kmh, 16, D.over ? RED : LIME); g.drawImage(c, 960 - Math.round((c.width - 16) / 8) * 4, 392); }},
       /* 经验条。混动时分成两条：左边转速，右边电功率 */
       {box: [440, 516, 1100, 44], key: inked((D, S) => D.split ? '' : [P2.pw(D), long(XP, power(D, S))].join()), draw(g, D, S) { const q = P2.pw(D); g.imageSmoothingEnabled = false; xp(g, XP, power(D, S)); note(g, 1292, 516, [q[1], q[0], D.pw.u], q[2] ? '#9fd0ff' : LIME, D.pw.id === 'rpm' ? 4 : 3); }},
       {box: [432, 516, 528, 44], key: inked(D => D.split ? D.rp.text + ',' + long(RP, D.rp.k) : ''), draw(g, D, S) { const k = Math.max(D.rp.k, S.sweep), r = k > 5 / 6; g.imageSmoothingEnabled = false; xp(g, RP, k, r ? '#e8352e' : '#f2b63c', r ? '#ff8478' : '#ffe14d'); note(g, 628, 516, ['转速', D.rp.text, 'rpm'], r ? RED : GOLD, 4, 'r'); }},

@@ -31,7 +31,7 @@ function Stage(host, which, opt) {
   /* dials：主题自己的表也画；scenic：主题的背景要画；face：底子上画的是哪种表，变了要重画底子 */
   const face = () => D.pw.id + D.split, dials = () => !hud && bg === 'theme', scenic = () => dials() || !hud && bg === 'scene', pick = v => typeof v === 'function' ? v(D, me) : v, reel = () => scenic() && !!th && !!th.photo && me.set.photoSrc === 'list' && (me.set.mediaList || []).length > 0;
 
-  /* ---- 图片、视频、地图、摄像头。车机上它们在网页底下，网页让出位置；编辑时画个样子代替 */
+  /* ---- 图片、视频、摄像头。车机上它们在网页底下，网页让出位置；编辑时画个样子代替 */
   const place = r => { const k = hud ? me.set.hudZoom || 1 : 1, dx = hud ? me.set.hudX || 0 : 0, dy = hud ? me.set.hudY || 0 : 0; return [Math.round((r.x - W / 2) * k + W / 2 + dx), Math.round((r.y - H / 2) * k + H / 2 + dy), Math.round(r.w * k), Math.round(r.h * k)]; }, solid = () => !hud && bg !== 'none';
   const deck = window.MediaDeck ? MediaDeck(which, base, {edit: me.edit, place, changed: () => { looked = 0; }}) : null, unseen = () => document.hidden || !!window.held;
   /* 没人看了（屏灭了、窗口藏起来了）：解码器和摄像头都让出来，看得见了再打开 */
@@ -41,25 +41,20 @@ function Stage(host, which, opt) {
     reelEl.style.display = lead ? '' : 'none'; if (lead) { for (const [k, v] of [['left', r.x], ['top', r.y], ['width', r.w], ['height', r.h]]) reelEl.style[k] = v + 'px'; l.unshift({host: reelEl, x: r.x, y: r.y, w: r.w, h: r.h, z: -1, solid: true, own}); }
     deck.sync(l, me.set.mediaList || [], {sec: me.set.mediaSec, ver: me.set.mediaVer, dim: hud ? me.set.hudDim : 1, at: hud ? place({x: 0, y: 0, w: W, h: H}) : 0, old: me.set.videoOld === true, paused: unseen()});
   }
-  const seat = {left: '左侧', right: '右侧', front: '前面', rear: '后面'}, camSay = {}; window.camState = (slot, t) => { camSay[slot] = t; looked = 0; }; let camKey = '', holeKey = '', looked = 0, stale = true;
+  const seat = {left: '左侧', right: '右侧', front: '前面', rear: '后面'}, camSay = {}; window.camState = (slot, t) => { camSay[slot] = t; looked = 0; }; let camKey = '', looked = 0, stale = true;
   function fake(o) {
-    const k = o.q.k; o.fake = k === 'map' ? (g, w, h) => Factory.map(g, 0, 0, w, h, {heading: D.heading || 0, x: 0, y: D.run}) : (g, w, h) => { Factory.road(g, w, h, {run: D.run}, D.t); const f = Math.min(24, h * .12); P2.t(g, (seat[(o.q.p || {}).seat] || '左侧') + '摄像头', w / 2, h * .16, f, '#fff', {line: ['rgba(0,0,0,.6)', 4]}); };
+    o.fake = (g, w, h) => { Factory.road(g, w, h, {run: D.run}, D.t); const f = Math.min(24, h * .12); P2.t(g, (seat[(o.q.p || {}).seat] || '左侧') + '摄像头', w / 2, h * .16, f, '#fff', {line: ['rgba(0,0,0,.6)', 4]}); };
   }
   function natives() {
-    const maps = board.all('map'), cams = board.all('cam'), live = deck ? deck.live() : -1, films = board.all('media'); films.forEach((o, i) => { o.on = live >= 0 && live - lead === i; }); reelEl.style.background = reel() && live !== 0 ? '#000' : ''; const r = !!lead && !reel() && deck.shown(); if (r !== rolling) { rolling = r; stale = true; }
-    maps.forEach(o => { if (me.edit) { if (!o.fake) fake(o); o.stamp = '' + Math.floor(D.t); board.hint(o, ''); return; } o.on = me.mapOk; board.hint(o, me.mapOk ? '' : '还没有允许地图画面'); });
+    const cams = board.all('cam'), live = deck ? deck.live() : -1, films = board.all('media'); films.forEach((o, i) => { o.on = live >= 0 && live - lead === i; }); reelEl.style.background = reel() && live !== 0 ? '#000' : ''; const r = !!lead && !reel() && deck.shown(); if (r !== rolling) { rolling = r; stale = true; }
     cams.forEach((o, i) => { if (me.edit) { if (!o.fake) fake(o); o.stamp = '' + Math.floor(D.t * 2); return; } const s = camSay[i]; o.on = s === ''; board.hint(o, s == null ? (window.Bridge && Bridge.cam ? '正在打开摄像头' : '车机上才有摄像头') : s); });
     if (!me.edit) { const s = cams.length ? JSON.stringify(cams.map((o, i) => { const r = place(o.q), z = solid(); return {slot: i, seat: (o.q.p || {}).seat || 'left', x: r[0], y: r[1], w: r[2], h: r[3], opacity: z ? 100 : o.q.a, feather: z ? 0 : o.q.f, sides: o.q.fs || '', z: o.i}; })) : ''; if (s !== camKey && !unseen()) { camKey = s; for (const k in camSay) delete camSay[k]; ask('cam', s); } }
-    const l = board.under(), w = me.mapped && me.window; if (w) l.unshift(Object.assign({i: -1, a: 100, f: 0, win: 1, r: 18}, w)); return l;
-  }
-  /* 告诉外面地图铺在屏上的哪里、要中控屏的哪一块。HUD 可以整个挪动缩放，洞跟着走 */
-  function hole() {
-    const o = board.find('map'), r = o && o.on ? o.q : me.mapped ? me.window : null; let s = ''; if (r) { const p = place(r), z = solid(); s = JSON.stringify([p[0], p[1], p[2], p[3], o && (o.q.p || {}).part || me.set.mapPart || 'mid', z || r.a == null ? 100 : r.a, z ? 0 : r.f || 0, o ? o.i : -1, r.fs || '']); } if (s === holeKey) return; holeKey = s; ask('hole', s);
+    return board.under();
   }
   /* 谁亮着、洞开在哪、画的是哪种表。一秒看十次就够，不用每帧看 */
   function look(t0) {
-    if (looked && t0 - looked < 90 && !opt.now) return; looked = t0; const mapped = !!me.map(), f = face(); if (mapped !== me.mapped) { me.mapped = mapped; glV.style.visibility = mapped && !board.find('car3d') ? 'hidden' : ''; cutKey = null; } if (f !== unit) { unit = f; stale = true; }
-    const l = natives(), k = JSON.stringify(l.map(n => [n.i, n.x, n.y, n.w, n.h, n.a, n.f, n.fs])); if (k !== cutKey) { cutKey = k; cuts = l; clip(); again(); } hole();
+    if (looked && t0 - looked < 90 && !opt.now) return; looked = t0; const f = face(); if (f !== unit) { unit = f; stale = true; }
+    const l = natives(), k = JSON.stringify(l.map(n => [n.i, n.x, n.y, n.w, n.h, n.a, n.f, n.fs])); if (k !== cutKey) { cutKey = k; cuts = l; clip(); again(); }
   }
 
   /* ---- 会动的背景，默认关着：电脑上先画好的几秒循环片（web/loop），当视频放，垫在网页底下，不占网页的时间。
@@ -74,14 +69,14 @@ function Stage(host, which, opt) {
   function tire(why) { tired = performance.now(); tries++; lag = late = 0; me.wallError = '车机带不动。关掉再打开，可以重试'; log('背景动起来太慢，' + why + '，换成不动的'); restart(); }
   function restart() { syncMedia(); pieces(); again(); }
 
-  /* ---- 不动的底子：底图、压暗、地图的洞、边框、主题画的表盘。画在 pad 里，不直接上屏 */
+  /* ---- 不动的底子：底图、压暗、边框、主题画的表盘。画在 pad 里，不直接上屏 */
   let fresh = false, frame = null, unit = '', wait = 0, turn = 0;
   function still() {
     const g = gb, on = bg === 'black' || scenic(), all = dials(), s = me.scene, d = wallDef(), q = th.scene; stale = false; fresh = on; slowKey = ''; pageV.style.display = on ? '' : 'none'; for (const c of [pad, pageEl]) if (c.width !== (on ? W : 16)) { c.width = on ? W : 16; c.height = on ? H : 16; } if (!on) return; g.clearRect(0, 0, W, H);
     if (bg === 'black') { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); } else if (s && !rolling && !reel() && !(flow && flow.back)) {
       if (d || !all) { const k = Math.max(W / s.width, H / s.height) / (1 - 2 * (d && d.over || 0)); g.drawImage(s, (W - s.width * k) / 2, (H - s.height * k) / 2, s.width * k, s.height * k); } else g.drawImage(s, q.x, q.y, q.w, q.h);
     }
-    if (all && th.wall && me.set.wallDim) { g.fillStyle = 'rgba(0,0,0,' + me.set.wallDim + ')'; g.fillRect(0, 0, W, H); } cuts.forEach(n => { if (n.win) Fade.cut(g, n, 0, 0); });
+    if (all && th.wall && me.set.wallDim) { g.fillStyle = 'rgba(0,0,0,' + me.set.wallDim + ')'; g.fillRect(0, 0, W, H); }
     if (all) { if (frame) g.drawImage(frame, 0, 0, W, H); if (th.base) { g.save(); th.base(g, D, me); g.restore(); } }
   }
   function clip() { const l = reel() ? cuts : []; reelEl.style.clipPath = l.length ? 'polygon(evenodd,0 0,' + W + 'px 0,' + W + 'px ' + H + 'px,0 ' + H + 'px,0 0' + l.map(m => ',' + [[m.x, m.y], [m.x, m.y + m.h], [m.x + m.w, m.y + m.h], [m.x + m.w, m.y], [m.x, m.y]].map(p => p[0] + 'px ' + p[1] + 'px').join() + ',0 0').join('') + ')' : ''; }
@@ -95,7 +90,7 @@ function Stage(host, which, opt) {
   let over = null;
   function lift(b) { if (b === over) return; over = b; stale = true; overV.style.display = b ? '' : 'none'; overEl.width = b ? b[2] : 16; overEl.height = b ? b[3] : 16; if (b) { overV.style.left = b[0] + 'px'; overV.style.top = b[1] + 'px'; } }
   function page() {
-    const holes = (g, x, y) => cuts.forEach(n => { if (!n.win) Fade.cut(g, n, x, y); }); fresh = false; gp.clearRect(0, 0, W, H); gp.drawImage(pad, 0, 0); if (dials()) words(gp);
+    const holes = (g, x, y) => cuts.forEach(n => Fade.cut(g, n, x, y)); fresh = false; gp.clearRect(0, 0, W, H); gp.drawImage(pad, 0, 0); if (dials()) words(gp);
     if (over) { const [x, y, w, h] = over; gp.clearRect(x, y, w, h); gp.drawImage(pad, x, y, w, h, x, y, w, h); go.save(); go.clearRect(0, 0, w, h); go.translate(-x, -y); words(go); go.restore(); holes(go, x, y); put(overV); } holes(gp, 0, 0); put(pageV);
   }
   /* 主题上：方向盘加热开着时亮一个小标 */
@@ -110,7 +105,7 @@ function Stage(host, which, opt) {
   function moves() {
     for (const b of bits) {
       const p = b.p, [x, y, w, h] = p.box; let k = p.key(D, me); if (k && me.sweep > 0) k += '|' + me.sweep.toFixed(3); if (k === b.k) continue; if (!k !== !b.k) b.v.style.display = k ? '' : 'none'; b.k = k; if (!k) continue;
-      const f = g => { g.save(); g.clearRect(0, 0, w, h); g.translate(-x, -y); p.draw(g, D, me); g.restore(); cuts.forEach(n => { if (!n.win) Fade.cut(g, n, x, y); }); }; if (b.v.each) { b.v.each(f); me.draws++; } else { f(b.g); put(b.v); }
+      const f = g => { g.save(); g.clearRect(0, 0, w, h); g.translate(-x, -y); p.draw(g, D, me); g.restore(); cuts.forEach(n => Fade.cut(g, n, x, y)); }; if (b.v.each) { b.v.each(f); me.draws++; } else { f(b.g); put(b.v); }
     }
   }
   /* 页面底下只挪位置的几块。充电画面里电在走才挪，不走的时候，电量变了再摆一次 */
@@ -140,15 +135,15 @@ function Stage(host, which, opt) {
     const u = from ? Math.min(1, (t0 - turnAt) / 900) : 1, e = u * u * (3 - 2 * u); if (u === 1) { from = null; cam = to; } else { cam = Object.assign({}, to); for (const k of ['pitch', 'dist', 'away', 'fov', 'hor']) cam[k] = from[k] + (to[k] - from[k]) * e; cam.yaw = from.yaw + (((to.yaw - from.yaw + Math.PI) % TAU + TAU) % TAU - Math.PI) * e; } Object.assign(car.cam, cam, {at: [Math.sin(cam.yaw) * cam.away, .95, Math.cos(cam.yaw) * cam.away]});
   }
   function drive(t0) {
-    if (!car || !car.ready || !me.box || t0 - carAt < 30 || me.mapped && !board.find('car3d')) return; carAt = t0; const o = board.find('car3d'), b = me.box, i = o ? o.i : -1;
+    if (!car || !car.ready || !me.box || t0 - carAt < 30) return; carAt = t0; const o = board.find('car3d'), b = me.box, i = o ? o.i : -1;
     for (const k in D.open) car.open[k] = D.open[k]; for (const k in D.lamp) car.lamp[k] = D.lamp[k]; car.steer = -D.wheelDeg * RAD; car.pose(D, me.view === 'drive'); car.wheelTint = D.tyre.map(q => q.bad); shoot(t0, o ? null : th.car.cam);
-    car.holes = cuts.filter(n => n.i > i && !n.win).map(n => [(n.x - b[0]) / b[2], (n.y - b[1]) / b[3], (n.x + n.w - b[0]) / b[2], (n.y + n.h - b[1]) / b[3]]); if (car.draw() && glV.push) glV.push();
+    car.holes = cuts.filter(n => n.i > i).map(n => [(n.x - b[0]) / b[2], (n.y - b[1]) / b[3], (n.x + n.w - b[0]) / b[2], (n.y + n.h - b[1]) / b[3]]); if (car.draw() && glV.push) glV.push();
   }
 
   /* ---- 换主题、换设置 */
   /* 刚投上和换主题时先藏起来（透出原厂画面），图片、车模、字体都好了再亮，不让人看到半成品。哪样坏了，等 4 秒也要亮 */
   let veil = 0; const light = () => { host.style.opacity = veil ? 0 : hud && me.set.hudDim || 1; };
-  const full = me.full = () => !(document.fonts && document.fonts.status === 'loading') && !(me.box && car && !car.ready && !me.mapped) && !wait && !(reel() && deck && deck.wait());
+  const full = me.full = () => !(document.fonts && document.fonts.status === 'loading') && !(me.box && car && !car.ready) && !wait && !(reel() && deck && deck.wait());
   me.use = function () {
     const id = THEMES[me.set.theme] ? me.set.theme : Object.keys(THEMES)[0]; L = me.charging ? null : Templates.now(which, me.set); bg = hud ? 'none' : L ? L.bg : 'theme'; board.set(L); me.id = hud ? me.set.hud : id; me.layout = L; looked = moved = 0;
     const s = me.set, k = hud ? 'hud' : JSON.stringify([id, bg, s.photo, s.photoSrc, s.photoSkin, s.photoFx, s.wallDim, s.motion === true, s.clusterNav, me.charging, reel()]); if (k !== themeKey) { if (!opt.now && !me.edit) { veil = performance.now(); host.style.transition = 'none'; light(); } themeKey = k; th = me.th = hud ? {} : me.charging ? Charge(id) : THEMES[id]; cuts = []; cutKey = ''; P2.flush(); retheme(); tidy(); } dress3d(); syncMedia();
@@ -157,16 +152,14 @@ function Stage(host, which, opt) {
   function tidy() { if (!me.charging) for (const k in imgs) if (!used[k]) delete imgs[k]; }
   function retheme() {
     used = {}; const n = ++turn, d = dials(), pic = (src, f) => { wait++; used[src] = 1; img(src, i => { if (n !== turn) return; wait--; stale = true; f(i); }); }; wait = 0; cam = me.scene = frame = null; pieces(); again(); ok = true; if (hud) return;
-    me.window = pick(th.window); clip(); if (!scenic()) return; const w = wallDef(); if (w || th.scene) pic(w && w.at != null ? w.at + w.pic : ART + th.id + '/' + (w ? w.pic : 'scene.webp'), i => { me.scene = i; if (i && flow && flow.back) flow.back(i); }); if (d && th.frame) pic(ART + th.id + '/' + th.frame, i => { frame = i; });
+    clip(); if (!scenic()) return; const w = wallDef(); if (w || th.scene) pic(w && w.at != null ? w.at + w.pic : ART + th.id + '/' + (w ? w.pic : 'scene.webp'), i => { me.scene = i; if (i && flow && flow.back) flow.back(i); }); if (d && th.frame) pic(ART + th.id + '/' + th.frame, i => { frame = i; });
   }
   /* 字体用到了才装。装好以前写的字是系统字体，装好后重画一遍 */
   if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { P2.flush(); board.flush(); again(); });
   let given = null, text = ''; me.config = function (s) {
     if (s === given && th) return; given = s; const n = JSON.stringify(s); if (n === text && th) return; text = n; if (s.motion !== true || me.set.motion !== true) { tired = tries = 0; me.wallError = ''; } me.set = s; if (dress) dress(s);
-    if (hud) { host.style.transformOrigin = '50% 50%'; host.style.transform = 'translate(' + (s.hudX || 0) + 'px,' + (s.hudY || 0) + 'px) scale(' + (s.hudZoom || 1) + ')'; light(); holeKey = camKey = null; } me.use();
+    if (hud) { host.style.transformOrigin = '50% 50%'; host.style.transform = 'translate(' + (s.hudX || 0) + 'px,' + (s.hudY || 0) + 'px) scale(' + (s.hudZoom || 1) + ')'; light(); camKey = null; } me.use();
   };
-  /* 主题里的导航窗口要不要换成地图画面。排法里另外摆了地图组件，就用那个 */
-  me.map = () => dials() && me.set.clusterNav === 'map' && me.mapOk && th && th.window && !board.find('map') ? me.window : null;
   /* 转向提示：设置里没关，而且真的有导航数据。倒车时换成后方距离 */
   const back = {on: true, icon: 'rear', dist: 0, road: ''}, rear = () => { if (!D.revs || D.rear == null) return null; back.dist = D.rear / 100; back.road = D.rear < 50 ? '太近了' : '后方'; return back; };
   me.nav = () => rear() || (me.set.clusterNav !== 'off' && D.nav.on ? D.nav : null); const forParts = Object.create(me); forParts.nav = () => rear() || (D.nav.on ? D.nav : null); board.stage = forParts;

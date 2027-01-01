@@ -1,5 +1,5 @@
 /* 自绘画面：照着排法把组件一个个摆上。每个组件一块自己的画布，谁盖着谁就是清单里的先后。
-   地图、视频、摄像头在车机上是网页底下的原生画面：排在它们下面的组件，会被挖掉相应的一块。 */
+   视频、摄像头在车机上是网页底下的原生画面：排在它们下面的组件，会被挖掉相应的一块。 */
 'use strict';
 const Fade = (function () {
   const wide = z => Math.min(z.w, z.h) * Math.max(0, Math.min(50, z.f || 0)) / 100; let masks = {};
@@ -8,10 +8,10 @@ const Fade = (function () {
     const f = wide(z); if (f <= 0) return; c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'destination-in';
     for (let i = 0; i < 2; i++) { if (z.fs === (i ? 'lr' : 'tb')) continue; const k = Math.min(.5, f / (i ? z.h : z.w)), q = c.createLinearGradient(0, 0, i ? 0 : w, i ? h : 0); q.addColorStop(0, 'rgba(0,0,0,0)'); q.addColorStop(k, '#000'); q.addColorStop(1 - k, '#000'); q.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = q; c.fillRect(0, 0, w, h); } c.restore();
   }
-  /* 网页元素（图片、三维车）用样式来淡 */
+  /* 网页元素（图片、三维车）用样式来淡。两张遮罩取都有的地方；最底下那张只能写 source-over，写成 source-in 的话 Chrome 66 一点都不显示 */
   function css(el, z) {
     const f = z ? wide(z) : 0, g = (d, n) => 'linear-gradient(to ' + d + ',transparent,#000 ' + n + '%,#000 ' + (100 - n) + '%,transparent)', m = []; el.style.opacity = z && z.a != null ? '' + z.a / 100 : '';
-    if (f > 0) { if (z.fs !== 'tb') m.push(g('right', Math.min(50, 100 * f / z.w))); if (z.fs !== 'lr') m.push(g('bottom', Math.min(50, 100 * f / z.h))); } el.style.webkitMaskImage = m.length ? m.join() : 'none'; el.style.webkitMaskComposite = m.length > 1 ? 'source-in' : '';
+    if (f > 0) { if (z.fs !== 'tb') m.push(g('right', Math.min(50, 100 * f / z.w))); if (z.fs !== 'lr') m.push(g('bottom', Math.min(50, 100 * f / z.h))); } el.style.webkitMaskImage = m.length ? m.join() : 'none'; el.style.webkitMaskComposite = m.length > 1 ? 'source-in, source-over' : '';
   }
   /* 在 g 上挖掉原生画面 z 的那一块，淡到哪、挖到哪。x、y 是 g 的左上角在屏上的位置。边要淡的先做一张遮罩，整屏的一张五兆多，换了排法就不留 */
   function cut(g, z, x, y) {
@@ -20,7 +20,7 @@ const Fade = (function () {
   }
   return {edge, css, cut, wide, flush() { masks = {}; }};
 })();
-const LIVE = {map: 1, media: 1, cam: 1, car3d: 1};
+const LIVE = {media: 1, cam: 1, car3d: 1};
 /* S 是 Stage。S.fine 是一格画几个点，HUD 的预览放得大，画细一点。返回 {set(排法), frame(D), find(组件), slots, cams} */
 function Board(host, S) {
   const Z = S.fine || 1, me = {items: [], layout: null}, layer = document.createElement('div'); let was = '', all = [], cutKey = '', slow = 0; layer.className = 'board'; host.appendChild(layer);
@@ -57,7 +57,7 @@ function Board(host, S) {
   function frame(g, q, o) {
     const p = q.p || {}, L = Parts.look(me.layout.skin, p.c || me.layout.c, S.which === 'hud', p.b), w = q.w, h = q.h; if (L.hud && o.say && !S.edit) return; if (o.fake) o.fake(g, w, h); else if (o.say && !L.hud) { g.fillStyle = 'rgba(12,17,23,.72)'; g.fillRect(0, 0, w, h); }
     if (p.b) { const c = Math.min(w, h) * .16, m = L.hud ? 1 : 1.5; g.lineWidth = m; g.strokeStyle = P2.rgba(L.ac, .45); g.strokeRect(m / 2, m / 2, w - m, h - m); g.lineWidth = m * 2.4; g.strokeStyle = L.ac; g.beginPath(); for (const [x, y, a, b] of [[m, m, 1, 1], [w - m, m, -1, 1], [w - m, h - m, -1, -1], [m, h - m, 1, -1]]) { g.moveTo(x, y + b * c); g.lineTo(x, y); g.lineTo(x + a * c, y); } g.stroke(); }
-    if (o.say) { const f = L.hud ? Math.min(13, h * .2) : Math.min(24, h * .1, w * .06); P2.icon(g, {map: 'road', media: 'note', cam: 'door', car3d: 'wheel'}[q.k], w / 2, h / 2 - f * 1.1, f * 1.7, L.dm); P2.t(g, o.say, w / 2, h / 2 + f * .9, f, L.dm, {max: w * .92}); }
+    if (o.say) { const f = L.hud ? Math.min(13, h * .2) : Math.min(24, h * .1, w * .06); P2.icon(g, {media: 'note', cam: 'door', car3d: 'wheel'}[q.k], w / 2, h / 2 - f * 1.1, f * 1.7, L.dm); P2.t(g, o.say, w / 2, h / 2 + f * .9, f, L.dm, {max: w * .92}); }
   }
   /* 返回这一次画了几个 */
   me.frame = function (D) {

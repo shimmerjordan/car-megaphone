@@ -130,10 +130,11 @@ final class BoardTests {
                 yes(!Layout.has(l, "speed"), "藏起来的也算有");
             });
             g.test("旧版的区域换成新的排法", () -> {
-                Map<String, Object> l = Layout.old(true, "turn:1,1,20,20;map:28,36,86,156,70,20;info:360,40,80,150", true, "mono");
-                eq("{\"name\":\"\",\"base\":\"\",\"bg\":\"none\",\"skin\":\"mono\",\"c\":\"\",\"items\":[{\"k\":\"map\",\"x\":28,\"y\":36,\"w\":86,\"h\":156,\"a\":70,\"f\":20,\"p\":{\"b\":\"line\"}},"
+                Map<String, Object> l = Layout.old(true, "turn:1,1,20,20;map:1,1,20,20;media:28,36,86,156,70,20;info:360,40,80,150", true, "mono");
+                eq("{\"name\":\"\",\"base\":\"\",\"bg\":\"none\",\"skin\":\"mono\",\"c\":\"\",\"items\":[{\"k\":\"media\",\"x\":28,\"y\":36,\"w\":86,\"h\":156,\"a\":70,\"f\":20,\"p\":{\"b\":\"line\"}},"
                         + "{\"k\":\"data\",\"x\":360,\"y\":40,\"w\":80,\"h\":150,\"a\":100,\"f\":0,\"p\":{\"d\":[\"dir\",\"alt\",\"air\",\"clock\"],\"b\":\"line\"}}]}", Json.write(l));
-                eq(null, Layout.old(true, "map:1,2,3", false, ""));
+                eq(null, Layout.old(true, "media:1,2,3", false, ""));
+                eq(null, Layout.old(true, "turn:1,1,20,20;map:28,36,86,156", false, ""));
             });
             g.test("0.5 的设置升级：删掉的主题、旧区域、旧的地图选项", () -> {
                 File dir = tmp();
@@ -208,7 +209,7 @@ final class BoardTests {
                     yes(t.contains("add('" + which + "', '" + id + "', '" + name + "'"), "templates.js 里没有 " + which + " 的 " + id + " " + name);
                     if (which.equals("hud")) yes(new File("web/art/thumb/hud-" + id + "-mid.webp").length() > 1000, "没有大排法的样图 " + id);
                 }
-                eq(18, t.split("\n  add\\('").length - 1);
+                eq(17, t.split("\n  add\\('").length - 1);
                 java.util.regex.Matcher k = java.util.regex.Pattern.compile("\\b(?:(?:it|top|put)\\(|turn\\([^']*)'(\\w+)'").matcher(t);
                 int n = 0;
                 for (; k.find(); n++) yes(p.contains("def('" + k.group(1) + "'"), "没有组件 " + k.group(1));

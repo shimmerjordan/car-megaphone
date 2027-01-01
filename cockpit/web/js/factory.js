@@ -44,16 +44,10 @@ const Factory = (function () {
     g.fillStyle = P2.lg(g, 0, y, 0, h, ['#2b322a', '#1a1f18']); g.fillRect(0, y, w, h - y); const c = w / 2; g.fillStyle = P2.lg(g, 0, y, 0, h, ['#363a3e', '#1b1d20']); g.beginPath(); g.moveTo(c - w * .012, y); g.lineTo(c + w * .012, y); g.lineTo(c + w * .62, h); g.lineTo(c - w * .62, h); g.fill();
     const run = !s ? 0 : s.run != null ? s.run : s.odo * 1000; g.fillStyle = 'rgba(222,222,212,.6)'; for (const q of [-1, 1]) for (let i = 0; i < 16; i++) { const z = 4 + i * 9 - run % 9, z2 = z + 4; if (z < 2.4) continue; const p = d => [c + q * w * .2 * 3 / d, y + (h - y) * 3 / d], a = p(z), b = p(z2), k = w * .004 * 3; g.beginPath(); g.moveTo(a[0] - k / z, a[1]); g.lineTo(a[0] + k / z, a[1]); g.lineTo(b[0] + k / z2, b[1]); g.lineTo(b[0] - k / z2, b[1]); g.fill(); }
   }
-  /* 假地图：地图投屏时垫在画面底下 */
-  function map(g, x, y, w, h, s) {
-    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.fillStyle = '#1f2a33'; g.fillRect(x, y, w, h); g.translate(x + w / 2, y + h * .68); const k = Math.max(.5, w / 700); g.scale(k, k); g.rotate(-(s ? s.heading : 0) * RAD); const px = s ? s.x : 0, py = s ? -s.y : 0, B = 260; g.translate(-(px % B), -(py % B)); const N = 6;
-    for (let i = -N; i <= N; i++) { g.strokeStyle = i % 2 ? '#33424e' : '#46596a'; g.lineWidth = i % 2 ? 12 : 26; g.beginPath(); g.moveTo(i * B, -N * B); g.lineTo(i * B, N * B); g.moveTo(-N * B, i * B); g.lineTo(N * B, i * B); g.stroke(); } g.fillStyle = '#27343e'; for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) { g.fillRect(i * B + 34, j * B + 34, 90, 80); g.fillRect(i * B + 146, j * B + 60, 70, 130); } g.restore();
-    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.strokeStyle = '#3d9bff'; g.lineWidth = 16 * k; g.lineCap = 'round'; g.beginPath(); g.moveTo(x + w / 2, y + h * .68); g.lineTo(x + w / 2, y + h * .3); g.lineTo(x + w * .74, y + h * .3); g.stroke(); g.translate(x + w / 2, y + h * .68); g.scale(k, k); P2.poly(g, [[0, -24], [17, 18], [0, 9], [-17, 18]]); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#1769c4'; g.lineWidth = 4; g.stroke(); g.restore();
-  }
   /* 中控页的预览没有虚拟车，从实时数据里凑出上面几个函数要的数，车没报过的是 null，不替它编。原厂 HUD 现在显示什么要看设置，用 use() 先说好；lay 是正在编辑，我们的画面不挪 */
   let now = {}, lay = null; const use = (set, edit) => { now = set || {}; lay = edit ? [now.hudX || 0, now.hudY || 0, now.hudZoom || 1] : null; };
   /* ink：画的时候字体到了没有。预览是数变了才重画，字体晚到的那一次也要算变了 */
-  const LEV = {P: 0, D: 5, N: 6, R: 7, M: 8}, from = D => ({on: true, ink: [F.orb, F.cond].map(f => document.fonts.check('700 20px ' + f)).join(), at: box(now), lay, shown: D.spd, kw: D.pwr, odo: D.odo, run: D.run, x: 0, y: D.run, heading: D.heading || 0, limit: D.limit || 0, eng: D.engOn == null ? null : D.engOn ? 2 : 0,
+  const LEV = {P: 0, D: 5, N: 6, R: 7, M: 8}, from = D => ({on: true, ink: [F.orb, F.cond].map(f => document.fonts.check('700 20px ' + f)).join(), at: box(now), lay, shown: D.spd, kw: D.pwr, odo: D.odo, run: D.run, limit: D.limit || 0, eng: D.engOn == null ? null : D.engOn ? 2 : 0,
     in: {lever: LEV[D.gear], ready: D.ready === true, soc: D.soc, fuel: D.fuel, belt: D.unbelt ? 1 : 0, hyb: HYB.indexOf(D.hyb), four: D.four === '4L' ? 4 : D.four === '4H' ? 3 : D.four ? 2 : null, mode: 0, pos: D.pos ? 1 : 0, espOff: D.espOff ? 1 : 0, hudSw: 1, hudDrv: now.hudMid ? 0 : 1, hudNavi: now.hudMid ? 0 : 1, acc: 0}});
   /* 原厂在哪里写字：编辑时标出来。仪表上这些会盖住我们的画面，HUD 上也是 */
   const KEEP = {cluster: [[400, 56, 262, 70, '灯'], [932, 56, 220, 40, '挡位'], [1318, 98, 60, 60, '限速'], [1716, 240, 54, 58, '示宽灯'], [188, 548, 60, 38, 'EV'], [1670, 494, 62, 54, '菜单']], hud: [[118, 87, 113, 52, '车速'], [150, 141, 43, 46, '限速'], [222, 93, 137, 43, '车道和前车'], [294, 31, 12, 11, '巡航']]};
@@ -64,5 +58,5 @@ const Factory = (function () {
     if (which !== 'hud') return KEEP[which]; const s = set || {}, b = box(s), z = s.hudZoom || 1;
     return (s.hudMid ? [[b[0] - b[2] / 2, b[1] - b[3] / 2, b[2], b[3], '车速和限速']] : KEEP.hud).map(r => [(r[0] - (s.hudX || 0) - 240) / z + 240, (r[1] - (s.hudY || 0) - 120) / z + 120, r[2] / z, r[3] / z, r[4]]);
   }
-  return {EDGE, BOX, zones, use, clusterUnder, clusterOver, hudOver, road, map, from};
+  return {EDGE, BOX, zones, use, clusterUnder, clusterOver, hudOver, road, from};
 })();
