@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="hvac_panel" />
+    <item type="id" name="ic_front_rear_controller" />
+    <item type="id" name="steel_heatView" />
+    <item type="id" name="driver_seat_comfort" />
+    <item type="id" name="front_defrost" />
+    <item type="id" name="btn_new_name" />
+</resources>

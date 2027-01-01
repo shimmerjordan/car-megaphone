@@ -1,0 +1,14 @@
+{
+  "name": "坦克400 Hi4-T（2024）",
+  "note": "2026-12-29 / 12-30 实车采集验证（noch sa8155_v35_p02，Android 9 + QNX 7.0.X，graphics_P02.conf，原厂轮胎 265/65 R18，尾门右合页）。屏 1 在原厂仪表下面，投上去看不见；屏 2 在原厂仪表上面、报警灯下面；屏 3 对应 QNX dpy-4（layer 4）在原厂 HUD（layer 5）下面，且原厂 HUD 无单组件开关、关总开关会直接灭屏，必须使用避让布局。",
+  "screens": [
+    {"id": 0, "role": "center", "name": "内置屏幕", "w": 2736, "h": 1080, "dpi": 160, "basis": "实测",
+     "source": "实车 displays.txt：real 2880×1080@55Hz，app 2736×1080，对应 QNX dpy-2（pipeline 16）"},
+    {"id": 1, "role": "cluster", "under": true, "name": "HDMI 屏幕", "w": 1920, "h": 720, "dpi": 213, "basis": "实测",
+     "source": "实车 displays.txt；QNX 屏幕窗口清单里它的层次是 0，原厂仪表是 1"},
+    {"id": 2, "role": "cluster", "name": "HDMI 屏幕", "w": 1920, "h": 720, "dpi": 213, "basis": "实测",
+     "source": "实车 displays.txt + 试投确认：屏 2 可叠加显示在原厂 1920×720@60Hz 仪表上（QNX 原厂仪表 nobo_cluster 在 dpy-1，安全报警灯 saftyTT 在 dpy-5）；关闭前需刷全透明帧清空缓冲"},
+    {"id": 3, "role": "hud", "name": "HDMI 屏幕", "w": 480, "h": 240, "dpi": 71, "basis": "实测",
+     "source": "实车 displays.txt + 试投确认：屏 3 对应 QNX dpy-4（layer 4）在原厂 nobo_whud（layer 5）下方，默认透明底；原厂 HUD 关总开关会直接熄屏且无单组件开关，只能避开原厂文字区显示"}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "id": "tank400",
+  "name": "坦克 400 Hi4-T",
+  "credit": "车模：teenlin3，CC BY 4.0，有改动",
+  "link": "https://sketchfab.com/3d-models/5029bd364aa9408aace2e4254fb93e95",
+  "paint": "#eef0f2",
+  "profile": "tank400",
+  "open": {"doorFL": -64, "doorFR": 64, "doorRL": -66, "doorRR": 66, "hood": 48, "tail": 88},
+  "mods": [["b", "钢前杠和绞盘"], ["h", "钢后杠"], ["r", "车顶平台"], ["l", "长条灯"], ["a", "侧边帐"], ["s", "涉水喉"], ["f", "宽轮眉"], ["p", "侧踏"], ["v", "机盖散热口"], ["x", "侧窗外挂箱和侧梯"], ["t", "越野胎"], ["n", "天线"]]
+}

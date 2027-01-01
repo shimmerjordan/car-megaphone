@@ -1,0 +1,11 @@
+{
+  "name": "哈弗 H7",
+  "note": "仪表在屏 2、HUD 在屏 3。DiPlay 的车主已用悬浮窗方式在仪表上投出画面。HUD 只有一小块看得见，要用安全区校准，尺寸没有写明。",
+  "screens": [
+    {"id": 0, "role": "center", "name": "中控", "w": 1920, "h": 1080, "dpi": 160, "basis": "假设", "source": "没有查到"},
+    {"id": 2, "role": "cluster", "name": "HDMI 屏幕", "w": 1920, "h": 720, "dpi": 160, "basis": "车主实测",
+     "source": "github.com/jollyboy95/DiAuto-GWM docs/GWM_H7.md"},
+    {"id": 3, "role": "hud", "name": "HDMI 屏幕", "w": 480, "h": 240, "dpi": 160, "basis": "尺寸是假设",
+     "source": "github.com/jollyboy95/DiAuto-GWM docs/GWM_H7.md"}
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "id": "suv",
+  "name": "通用越野车",
+  "credit": "车模：本项目自己做的",
+  "link": "",
+  "paint": "#e9ebee",
+  "open": {"doorFL": -64, "doorFR": 64, "doorRL": -66, "doorRR": 66, "hood": 48, "tail": 88}
+}

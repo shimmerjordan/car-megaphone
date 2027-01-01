@@ -1,0 +1,74 @@
+/* 使用声明、使用引导、常见问题、上报日志、致谢、更新这几个弹窗，js/tips.js 用，排在 ui.css 后面。
+   大小照着“鸣野”：车机上两边的 1rem 都是 100 像素，数字一样；手机上它的 1rem 等于这里的 1.82rem。 */
+.tp{--h2:.52rem;--h1:.64rem;--p:.33rem;--t:.38rem;--d:.29rem;--b:1.2rem;--bt:.36rem;--r:.18rem;--pad:.6rem;--gap:.2rem}
+.phone .tp{--h2:.4rem;--h1:.475rem;--p:.275rem;--t:.31rem;--d:.24rem;--b:.95rem;--bt:.29rem;--r:.22rem;--pad:.364rem;--gap:.15rem}
+.sheet.tp{width:16rem;max-height:9.4rem}.sheet.tp.wide{width:25.6rem}.phone .sheet.tp{width:100%;max-height:94vh}.phone .mask .sheet.tp:not(.t-full){border-radius:.44rem .44rem 0 0}
+.sheet.tp>header{padding:.3rem .3rem .1rem var(--pad)}.sheet.tp>header h2{font-size:var(--h2)}.sheet.tp>header .x{width:1.2rem;height:1.2rem;padding:.3rem}.sheet.tp>header .x svg{width:.6rem;height:.6rem}
+.phone .sheet.tp>header{height:1.2rem;padding:.11rem .08rem 0 var(--pad)}.phone .sheet.tp>header .x{width:.95rem;height:.95rem;padding:.28rem}.phone .sheet.tp>header .x svg{width:.39rem;height:.39rem}
+.sheet.tp>.body{padding:.1rem var(--pad) .4rem}.phone .sheet.tp>.body{padding-bottom:.28rem}
+/* 车机上看得出下面还有 */
+.sheet.tp>.body::-webkit-scrollbar{width:.08rem}.sheet.tp>.body::-webkit-scrollbar-thumb{border-radius:.04rem;background:var(--s3)}.phone .sheet.tp>.body::-webkit-scrollbar{width:0}
+.tp .btn{height:var(--b);padding:0 .5rem;font-size:var(--bt);border-radius:var(--r)}.phone .tp .btn{padding:0 .3rem}.tp .btn svg{flex:none;width:.48rem;height:.48rem;margin-right:.18rem}.phone .tp .btn svg{width:.4rem;height:.4rem;margin-right:.12rem}
+.sheet.tp>.foot{position:relative;margin-top:-.16rem;padding:.16rem var(--pad) .5rem;background:var(--s1)}.phone .sheet.tp>.foot{padding-bottom:.364rem}.sheet.tp>.foot .btn{height:var(--b)}.sheet.tp>.foot .btn+.btn{margin-left:var(--gap)}
+.sheet.tp .t-p{font-size:var(--p);line-height:1.6;color:var(--t2)}.sheet.tp .t-p+*{margin-top:.24rem}.sheet.tp .t-p+.t-p{margin-top:.12rem}.sheet.tp .t-p.t-sm{font-size:var(--d);line-height:1.5}
+.tp h1{margin:0}.tp img{display:block;background:#fff}.tp a{color:inherit;text-decoration:none}
+
+/* 更新 */
+.tp .t-ver{margin-bottom:.16rem;font-size:var(--h1);line-height:1.3;font-weight:700}.phone .tp .t-ver{margin-bottom:.07rem;line-height:1.4}
+.tp .t-notes{max-height:3.06rem;margin-top:.24rem;font-size:.36rem;line-height:1.7;white-space:pre-line;overflow-y:auto;-webkit-overflow-scrolling:touch}.tp .t-notes::-webkit-scrollbar{width:.08rem}.tp .t-notes::-webkit-scrollbar-thumb{border-radius:.04rem;background:var(--s3)}
+.phone .tp .t-notes{max-height:4rem;font-size:.275rem;line-height:1.65}
+.tp .t-prog{height:.3rem;margin:.1rem 0 .2rem;border-radius:.06rem;background:var(--s3);overflow:hidden}.phone .tp .t-prog{height:.15rem;margin:.18rem 0 .15rem;border-radius:.07rem}
+.tp .t-prog i{display:block;width:0;height:100%;background:var(--ac);transition:width .9s linear}
+/* 手机上三个按钮排不下一行：主要的那个占一行 */
+.phone .sheet.tp.t-up>.foot{flex-wrap:wrap}.phone .sheet.tp.t-up>.foot .go{flex:1 0 100%;margin:0 0 var(--gap)}.phone .sheet.tp.t-up>.foot .go:last-child{margin:0}.phone .sheet.tp.t-up>.foot .go+.btn{margin-left:0}
+
+/* 使用声明：左边说的话和作者，右边用到的项目 */
+.tp .t-nt{display:grid;grid-template-columns:10.6rem minmax(0,1fr);grid-gap:.7rem}
+.sheet.tp .t-told{margin-bottom:.24rem;font-size:.36rem;line-height:1.45;color:var(--tx)}.phone .sheet.tp .t-told{margin-bottom:.07rem;font-size:.29rem;line-height:1.65}
+.tp .t-who{display:flex;align-items:center;padding:.16rem .24rem;border-radius:.2rem;background:var(--s2)}.tp .t-who img{flex:none;width:2.22rem;height:2.22rem;margin-right:.36rem;border-radius:.12rem}.tp .t-who b{font-size:.46rem;line-height:1.3}.sheet.tp .t-who p{margin-top:.04rem;font-size:.33rem;line-height:1.45;color:var(--t2)}
+.tp .t-nt .btn{width:100%;margin-top:.15rem}
+.tp .t-sub{font-size:.31rem;color:var(--t2)}.phone .tp .t-sub{margin-top:.4rem;font-size:.24rem}
+.tp .t-works>div+div{display:flex;padding:.05rem 0;border-top:1px solid var(--line);font-size:.31rem;line-height:1.32}.tp .t-works>div+div>div{flex:none;width:4.4rem;padding-right:.2rem}.sheet.tp .t-works p{flex:1;min-width:0;padding-top:.02rem;font-size:.26rem;line-height:1.32;color:var(--t2);overflow-wrap:break-word}
+
+/* 致谢 */
+.tp .t-gifts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-gap:.3rem;margin:.1rem 0 .16rem}.tp .t-gifts>div{display:flex;align-items:center;padding:.3rem;border-radius:.2rem;background:var(--s2)}.tp .t-gifts img{flex:none;width:3.7rem;height:3.7rem;border-radius:.12rem}.tp .t-gifts>div>div{flex:1;min-width:0;margin-left:.34rem}.tp .t-gifts h2{font-size:.46rem}.sheet.tp .t-gifts p{word-break:keep-all;margin-top:.08rem;font-size:.3rem;line-height:1.5;color:var(--t2)}
+.tp .row{min-height:1.24rem;padding:.14rem 0}.tp .row .x b{font-size:var(--t);line-height:1.4}.tp .row .x small{font-size:var(--d);line-height:1.45;word-break:break-word}.tp .row .btn{height:1.1rem;min-width:2.6rem}
+.phone .tp .row{min-height:1.09rem;padding:.16rem 0}.phone .tp .row .btn{height:.8rem;min-width:0}.phone .tp a.row:active{opacity:.6}
+.tp .row.t-cap{min-height:0;padding:.3rem 0 .04rem;font-size:.31rem;color:var(--t2)}.phone .tp .row.t-cap{padding-top:.4rem;font-size:.24rem}
+.tp .t-pair2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-gap:0 .7rem}.tp .t-pair2 .row{border-top:1px solid var(--line);align-items:flex-start}
+.tp .t-gift{margin:.06rem 0 .2rem;padding:.33rem .29rem .29rem;border-radius:.29rem;background:var(--s2);text-align:center}.tp .t-gift img{width:4.18rem;height:4.18rem;margin:0 auto .25rem;border-radius:.18rem}.tp .t-gift h2{font-size:.4rem}.sheet.tp .t-gift p{margin-top:.07rem;font-size:.255rem;color:var(--t2)}.tp .t-gift .btn{width:100%;margin-top:.25rem}
+
+/* 常见问题：一次只展开一个 */
+.tp .t-qa+.t-qa{border-top:1px solid var(--line)}.tp .t-qa>button{display:flex;align-items:center;width:100%;min-height:1.22rem;padding:.28rem 0;border:0;background:none;color:inherit;font:inherit;font-size:.4rem;line-height:1.4;text-align:left;cursor:pointer}.tp .t-qa>button:active{opacity:.6}
+.tp .t-qa>button span{flex:1;min-width:0}.tp .t-qa>button b{flex:none;width:.5rem;margin-left:.28rem;font:500 .54rem/1 sans-serif;text-align:center;color:var(--t2)}.tp .t-qa.on>button span{font-weight:700}
+.tp .t-an{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-gap:0 .5rem;align-items:start;padding-bottom:.4rem;animation:anIn .18s ease-out}.tp .t-an .t-tx,.tp .t-an .t-ops{grid-column:1}.tp .t-an .t-tx{max-width:8.7rem}.sheet.tp .t-an p{font-size:.34rem;line-height:1.65;color:var(--t2)}.sheet.tp .t-an p+p{margin-top:.16rem}.tp .t-an .t-ops{display:flex;margin-top:.28rem}.tp .t-an .t-ops .btn+.btn{margin-left:.16rem}
+.tp .t-an .t-pic{grid-column:2;grid-row:1/span 2;width:5.6rem;margin-top:.06rem;border-radius:.18rem;background:#101417;overflow:hidden}
+@keyframes anIn{from{opacity:0;transform:translateY(-.1rem)}}
+.phone .tp .t-qa>button{min-height:1.09rem;padding:.2rem 0;font-size:.31rem}.phone .tp .t-qa>button b{width:.36rem;margin-left:.2rem;font-size:.455rem}.phone .tp .t-an .t-tx{max-width:none}.phone .tp .t-an{display:block;padding-bottom:.26rem}.phone .sheet.tp .t-an p{font-size:.275rem}.phone .tp .t-an .t-pic{position:relative;width:100%;height:0;margin:.22rem 0 0;padding-bottom:46.43%;border-radius:.25rem}.phone .tp .t-an .t-pic svg{position:absolute;left:0;top:0;width:100%;height:100%}.phone .tp .t-an .t-ops{margin-top:.22rem}
+
+/* 上报日志 */
+.tp .t-kinds{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-gap:.16rem}.phone .tp .t-kinds{grid-template-columns:repeat(2,minmax(0,1fr));grid-gap:.15rem}
+.tp .t-kinds button{height:1rem;padding:0 .1rem;border:0;border-radius:var(--r);background:var(--s2);color:var(--tx);font:inherit;font-size:.33rem;white-space:nowrap;cursor:pointer}.tp .t-kinds button:active{opacity:.6}.tp .t-kinds button.on{background:var(--ac);color:var(--acT);font-weight:700}.phone .tp .t-kinds button{height:.9rem;font-size:.29rem}
+.tp textarea.in{height:1.76rem;margin-top:.24rem;padding:.2rem .3rem;border-width:.02rem;border-radius:var(--r);font-size:.36rem;line-height:1.45}.phone .tp textarea.in{height:2.1rem;margin-top:.2rem;font-size:.3rem}
+.sheet.tp.wide.t-tell{width:20rem}.sheet.tp.t-tell .t-p.t-sm{margin-top:.2rem}
+.tp .t-sentno{display:flex;align-items:center}.tp .t-sentno>div{flex:1;min-width:0}.tp .t-sentno .t-who{flex:none;margin-left:.5rem;padding:.2rem .3rem .2rem .2rem}.tp .t-sentno .t-ver b{font-family:"Barlow Condensed",sans-serif;letter-spacing:.03rem}.phone .tp .t-sentno{display:block}
+/* 不打字时和别的弹窗一样放。打字时（edit）靠上，只留标题、打字的地方和按钮，加起来不到车机屏幕的 55% */
+.mask.t-low.typing{align-items:center;padding-top:0}.phone .mask.t-low.typing{align-items:flex-end}.mask.t-low.t-edit{align-items:flex-start;padding-top:.2rem}.phone .mask.t-low.t-edit{align-items:flex-start;padding-top:0}
+.t-edit .sheet.t-tell .t-kinds,.t-edit .sheet.t-tell .t-p{display:none}.t-edit .sheet.t-tell textarea.in{margin-top:0}.mask.t-edit .sheet.tp.t-tell>.body{padding-bottom:.28rem}.mask.t-edit .sheet.tp.t-tell>.foot{padding-bottom:.3rem}
+.mask.t-edit .sheet.tp.t-tell>header{height:1rem;padding-top:0;padding-bottom:0}.mask.t-edit .sheet.tp.t-tell>header .x{height:1rem;padding:.2rem .3rem}.phone .mask.t-edit .sheet.tp.t-tell{border-radius:0 0 .44rem .44rem}
+
+/* 使用引导：占满整屏 */
+.phone .mask .sheet.tp.t-full,.sheet.tp.t-full{width:100vw;max-width:none;height:100vh;max-height:none;border-radius:0;background:#101214;animation:none}
+.sheet.tp.t-full>.body{display:flex;flex-direction:column;padding:.7rem .9rem .6rem}.phone .sheet.tp.t-full>.body{padding:.55rem .364rem .364rem}
+.tp .t-gd{flex:1;min-height:0;display:flex}.tp .t-gt{flex:none;width:10.4rem;padding-right:.9rem;animation:gtIn .24s ease-out}.tp .t-gt .t-n{font:700 .6rem/1.3 "Barlow Condensed",sans-serif;color:var(--t2)}.tp .t-gt h1{margin:.1rem 0 .3rem;font-size:1.02rem;line-height:1.25;font-weight:700}.sheet.tp .t-gt p{margin-top:.2rem;font-size:.4rem;line-height:1.6;color:var(--t2)}
+.tp .t-gb{flex:1;min-width:0;min-height:0;position:relative;animation:gbIn .3s ease-out}.tp .t-gb>svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
+@keyframes gtIn{from{opacity:0;transform:translateX(.3rem)}}@keyframes gbIn{from{opacity:0}}
+.tp .t-gf{flex:none;position:relative;display:flex;align-items:center;margin-top:.4rem}.tp .t-gf .t-sp{flex:1}.tp .t-gf .btn{height:1.4rem;min-width:3.4rem;font-size:.42rem}.tp .t-gf .btn+.btn{margin-left:.24rem}
+/* 点永远在正中，按钮多一个少一个都不挪 */
+.tp .t-dots{position:absolute;left:50%;top:0;display:flex;height:100%;align-items:center;transform:translateX(-50%)}.tp .t-dots button{width:.7rem;height:1.2rem;padding:0;border:0;background:none;cursor:pointer}.tp .t-dots button:after{content:"";display:block;width:.2rem;height:.2rem;margin:0 auto;border-radius:.1rem;background:var(--s3)}.tp .t-dots button.on:after{width:.56rem;background:var(--ac)}
+.phone .tp .t-gd{flex-direction:column}/* 字留够四行，图就不会一步一个高度 */
+.phone .tp .t-gt{width:auto;min-height:3.75rem;padding:0}.phone .tp .t-gt .t-n{font-size:.44rem}.phone .tp .t-gt h1{margin:.04rem 0 .18rem;font-size:.58rem;line-height:1.3}.phone .sheet.tp .t-gt p{margin-top:.12rem;font-size:.29rem;line-height:1.65}.phone .tp .t-gb{margin-top:.4rem}
+.phone .tp .t-gf{flex-wrap:wrap;margin-top:.1rem}.phone .tp .t-gf .t-sp{flex-basis:.1rem}.phone .tp .t-gf .btn{height:.95rem;min-width:1.6rem;padding:0 .2rem;font-size:.29rem}.phone .tp .t-gf .btn+.btn{margin-left:.15rem}.phone .tp .t-dots{position:static;order:-1;width:100%;height:.6rem;justify-content:center;transform:none}.phone .tp .t-dots button{width:.36rem;height:.6rem}.phone .tp .t-dots button:after{width:.12rem;height:.12rem}.phone .tp .t-dots button.on:after{width:.24rem}
+
+/* 图里的零件：不沿用 ui.css 的描边 */
+.t-hint{display:block;font-weight:500}.t-hint,.t-hint svg{stroke:none}.t-hint .t-n{font-family:"Barlow Condensed",sans-serif;font-weight:700}.t-hint .t-b{font-weight:700}.t-hint .t-fa{fill:var(--ac)}.t-hint .t-fk{fill:var(--acT)}.t-hint .t-sa{stroke:var(--ac)}

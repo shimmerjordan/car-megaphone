@@ -1,0 +1,373 @@
+{
+ "说明": "背景画是怎么画出来的。模型 Animagine XL 4.0（opt），采样器 Euler a，CLIP 默认层。每条 prompt 后面都接 tail，negative 后面都接 negative_tail。没写的步骤是用 OpenCV 做的。后三套只有这几张是画的：海岸由 coast.py 接着做，机甲舱由 suit_city.py 接着做，其余是 Blender 渲染和代码画的",
+ "模型": "https://huggingface.co/cagliostrolab/animagine-xl-4.0",
+ "VAE": "https://huggingface.co/madebyollin/sdxl-vae-fp16-fix",
+ "tail": "masterpiece, high score, great score, absurdres",
+ "negative_tail": "lowres, bad anatomy, bad hands, text, error, missing finger, extra digits, fewer digits, cropped, worst quality, low quality, low score, bad score, average score, signature, watermark, username, blurry, logo",
+ "titan": [
+  {
+   "做什么": "出图",
+   "seed": 14,
+   "大小": [
+    1536,
+    576
+   ],
+   "steps": 26,
+   "cfg": 5.5,
+   "prompt": "no humans, original, mecha, robot, solo, upper body, facing viewer, centered, white armor, blue armor, glowing cyan visor, single visor, broad angular shoulder armor, exposed mechanical parts, pistons, hangar, steam, backlighting, bright lens flare, light particles, cinematic lighting, highly detailed, wide shot, safe",
+   "negative": "gundam, v-fin, human, emblem, numbers, letters, weapon"
+  },
+  {
+   "做什么": "涂掉头顶一根竖线，放大重画",
+   "seed": 14,
+   "大小": [
+    2048,
+    768
+   ],
+   "steps": 30,
+   "cfg": 5.5,
+   "strength": 0.38,
+   "prompt": "no humans, original, mecha, robot, solo, upper body, facing viewer, centered, dark blue armor, white and silver trim, glowing cyan visor, broad angular shoulder armor, exposed mechanical parts, pistons, hangar, steam, bright backlight, lens flare, light particles, cinematic lighting, highly detailed, sharp, safe",
+   "negative": "gundam, v-fin, human, emblem, numbers, letters, weapon"
+  }
+ ],
+ "rouge": [
+  {
+   "做什么": "出图，只用它的长廊",
+   "seed": 32,
+   "大小": [
+    1536,
+    576
+   ],
+   "steps": 26,
+   "cfg": 5.5,
+   "prompt": "1girl, solo, mature female, adult, long silver hair floating, white and black racing jacket, black pants, standing beside car, white suv, jeep, front view of car, headlights on, red lighting, dark tunnel, red neon tubes, wet asphalt, reflection, night, cinematic, depth of field, wide shot, safe",
+   "negative": "nsfw, nude, cleavage, swimsuit, loli, child, chibi, license plate, brand logo, multiple cars"
+  },
+  {
+   "做什么": "把中间的车和人画掉，只剩长廊",
+   "seed": 5,
+   "大小": [
+    1536,
+    576
+   ],
+   "steps": 26,
+   "cfg": 6,
+   "strength": 1.0,
+   "prompt": "no humans, scenery, empty underground hall, vanishing point, red neon light tubes, concrete pillars, wet floor, reflections, red fog, night, dark, cinematic lighting, wide shot, safe",
+   "negative": "car, vehicle, 1girl, person, text"
+  },
+  {
+   "做什么": "把坦克 400 车模用长廊的灯光打好光，合到长廊里，再照着重画",
+   "seed": 21,
+   "大小": [
+    1216,
+    960
+   ],
+   "steps": 30,
+   "cfg": 5.5,
+   "strength": 0.36,
+   "只画这一块": [
+    400,
+    120,
+    970,
+    570
+   ],
+   "prompt": "no humans, glossy white off-road suv, polished car paint, sharp reflections, boxy suv, from behind, rear view, spare tire on tailgate, vertical red tail lights glowing, roof rack, black wheels, underground hall, red neon light, wet floor, reflection, night, cinematic lighting, highly detailed, sharp, safe",
+   "negative": "license plate text, brand logo, multiple cars, person, blurry"
+  },
+  {
+   "做什么": "画一个粗略的人形定位置，重画成人物",
+   "seed": 70,
+   "大小": [
+    832,
+    1344
+   ],
+   "steps": 32,
+   "cfg": 6,
+   "strength": 0.8,
+   "只画这一块": [
+    800,
+    110,
+    1090,
+    576
+   ],
+   "prompt": "1girl, solo, mature female, adult, tall, standing, full body, long silver hair, black long coat, black turtleneck, black trousers, black boots, hand in pocket, calm expression, looking at viewer, red rim light, underground hall, red neon light, wet floor, reflection, night, cinematic lighting, highly detailed, sharp, safe",
+   "negative": "cleavage, bare skin, midriff, skirt, short, chibi, loli, child, multiple girls, nsfw, weapon, car door"
+  },
+  {
+   "做什么": "放大重画",
+   "seed": 90,
+   "大小": [
+    2048,
+    768
+   ],
+   "steps": 32,
+   "cfg": 5.5,
+   "strength": 0.3,
+   "prompt": "1girl, solo, mature female, adult, long silver hair, black long coat, black turtleneck, black trousers, black boots, standing beside white off-road suv, rear view of suv, spare tire, red tail lights, underground hall, red neon tubes, wet floor, reflection, night, cinematic lighting, highly detailed, sharp, safe",
+   "negative": "midriff, cleavage, bare skin, nsfw, loli, child, watermark, readable text, brand logo"
+  },
+  {
+   "做什么": "把人物画细",
+   "seed": 100,
+   "大小": [
+    704,
+    1504
+   ],
+   "steps": 30,
+   "cfg": 5.5,
+   "strength": 0.36,
+   "只画这一块": [
+    1208,
+    232,
+    1448,
+    744
+   ],
+   "prompt": "1girl, solo, mature female, adult, standing, full body, very long silver hair, hair down to waist, black long coat, red trim, belt, black turtleneck, black trousers, black boots, hand in pocket, looking at viewer, underground hall, red neon light, wet floor, ripples, reflection, night, highly detailed, sharp, safe",
+   "negative": "short hair, midriff, cleavage, bare skin, nsfw, loli, child, watermark, readable text"
+  },
+  {
+   "做什么": "把脸画细",
+   "seed": 60,
+   "大小": [
+    1024,
+    1024
+   ],
+   "steps": 30,
+   "cfg": 5.5,
+   "strength": 0.55,
+   "只画这一块": [
+    1233,
+    188,
+    1425,
+    380
+   ],
+   "prompt": "1girl, solo, mature female, adult, beautiful detailed face, detailed eyes, red eyes, calm expression, looking at viewer, very long silver hair, hair between eyes, black turtleneck, black coat, red rim light, dark background, night, highly detailed, sharp, safe",
+   "negative": "closed eyes, bad eyes, asymmetrical eyes, cleavage, nsfw, loli, child, blush"
+  },
+  {
+   "做什么": "把车画细，再合到一起",
+   "seed": 30,
+   "大小": [
+    1344,
+    864
+   ],
+   "steps": 30,
+   "cfg": 5.5,
+   "strength": 0.3,
+   "只画这一块": [
+    590,
+    215,
+    1240,
+    633
+   ],
+   "prompt": "no humans, glossy white off-road suv, polished car paint, sharp reflections, boxy suv, from behind, rear view, spare tire on tailgate, vertical red tail lights glowing, detailed wheels, all-terrain tires, underground hall, red neon light, wet floor, reflection, night, cinematic lighting, highly detailed, sharp, safe",
+   "negative": "license plate text, brand logo, multiple cars, person, blurry"
+  }
+ ],
+ "rider": [
+  {
+   "做什么": "出图",
+   "seed": 32,
+   "大小": [
+    1536,
+    576
+   ],
+   "steps": 26,
+   "cfg": 5.5,
+   "prompt": "1girl, solo, mature female, adult, sitting on motorcycle, holding motorcycle helmet, short dark hair, cyan streaked hair, black and cyan motorcycle jacket, long black pants, boots, looking at viewer, neon city street, cyberpunk, night, rain, wet road, reflection, skyscrapers, pink and cyan neon lights, wide shot, scenery, character on the right, safe",
+   "negative": "nsfw, nude, cleavage, swimsuit, loli, child, chibi, bodysuit, latex, crowd"
+  },
+  {
+   "做什么": "人和车往右移，左边补上街景",
+   "seed": 3,
+   "大小": [
+    1536,
+    576
+   ],
+   "steps": 28,
+   "cfg": 5.5,
+   "strength": 0.86,
+   "prompt": "no humans, scenery, neon city street, cyberpunk, night, rain, wet road, reflection, skyscrapers, shop facade, pink and orange and cyan neon lights, neon signs, perspective, highly detailed, safe",
+   "negative": "1girl, person, motorcycle, vehicle, blurry"
+  },
+  {
+   "做什么": "上衣改长",
+   "seed": 42,
+   "大小": [
+    1088,
+    1088
+   ],
+   "steps": 30,
+   "cfg": 6,
+   "strength": 0.82,
+   "只画这一块": [
+    880,
+    108,
+    1100,
+    328
+   ],
+   "prompt": "1girl, solo, mature female, adult, black turtleneck sweater, long sweater covering waist, open motorcycle jacket, holding motorcycle helmet, sitting on motorcycle, black pants, neon city, night, highly detailed, safe",
+   "negative": "midriff, navel, crop top, cleavage, bare skin, nsfw, loli, child"
+  },
+  {
+   "做什么": "放大重画",
+   "seed": 50,
+   "大小": [
+    2048,
+    768
+   ],
+   "steps": 30,
+   "cfg": 5.5,
+   "strength": 0.34,
+   "prompt": "1girl, solo, mature female, adult, long black hair, purple hair highlights, black turtleneck sweater, black motorcycle jacket, holding motorcycle helmet, black pants, boots, sitting on black sport motorcycle, neon city street, cyberpunk, night, rain, wet road, reflection, skyscrapers, neon signs, highly detailed, sharp, safe",
+   "negative": "midriff, cleavage, bare skin, nsfw, loli, child, watermark, readable text"
+  },
+  {
+   "做什么": "把脸画细",
+   "seed": 62,
+   "大小": [
+    1024,
+    1024
+   ],
+   "steps": 30,
+   "cfg": 5.5,
+   "strength": 0.62,
+   "只画这一块": [
+    1233,
+    124,
+    1425,
+    316
+   ],
+   "prompt": "1girl, solo, mature female, adult, beautiful detailed face, detailed eyes, calm expression, head tilt, looking at viewer, long black hair, purple hair highlights, hair over shoulder, black turtleneck, black motorcycle jacket, blue rim light, neon city background, night, highly detailed, sharp, safe",
+   "negative": "closed eyes, bad eyes, asymmetrical eyes, cleavage, nsfw, loli, child, helmet on head"
+  }
+ ],
+ "coast": [
+  {
+   "做什么": "出图，抠出两棵棕榈",
+   "存成": "src/coast-road.webp",
+   "seed": 31,
+   "大小": [
+    1536,
+    576
+   ],
+   "steps": 26,
+   "cfg": 5.5,
+   "prompt": "no humans, scenery, empty straight coastal boulevard, asphalt road in the center, vanishing point in the center, tall palm trees on both sides, ocean and beach on the left, art deco hotels with pink neon lights on the right, sunset, orange and pink sky, warm haze, cinematic lighting, wide shot, highly detailed, safe",
+   "negative": "text, letters, sign text, logo, human, person, people, crowd, car, vehicle, traffic light"
+  },
+  {
+   "做什么": "出图，只用它的晚霞",
+   "存成": "（没留，下一条接着画）",
+   "seed": 32,
+   "大小": [
+    1536,
+    576
+   ],
+   "steps": 26,
+   "cfg": 5.5,
+   "prompt": "no humans, scenery, empty straight coastal boulevard, asphalt road in the center, vanishing point in the center, tall palm trees on both sides, ocean and beach on the left, art deco hotels with pink neon lights on the right, sunset, orange and pink sky, warm haze, cinematic lighting, wide shot, highly detailed, safe",
+   "negative": "text, letters, sign text, logo, human, person, people, crowd, car, vehicle, traffic light"
+  },
+  {
+   "做什么": "在上一张里抹掉天上的光柱，右边的树用左边天空的镜像盖住，再重画接缝",
+   "存成": "src/coast-sky.webp",
+   "seed": 14,
+   "大小": [
+    1536,
+    576
+   ],
+   "steps": 30,
+   "cfg": 5.5,
+   "strength": 0.72,
+   "遮罩": [
+    [
+     722,
+     0,
+     794,
+     345
+    ],
+    [
+     840,
+     130,
+     1535,
+     400
+    ]
+   ],
+   "prompt": "no humans, scenery, sunset sky, pink and orange streaky clouds, sea horizon, tiny distant city skyline silhouette with lights at the horizon, warm haze, highly detailed, safe",
+   "negative": "text, letters, logo, human, person, palm tree, tree, light pillar, beam, road, boat, large building"
+  },
+  {
+   "做什么": "出图，旅馆墙面",
+   "存成": "src/coast-inn1.webp",
+   "seed": 12,
+   "大小": [
+    1216,
+    832
+   ],
+   "steps": 26,
+   "cfg": 5.5,
+   "prompt": "no humans, one art deco beach hotel building, straight front view, flat facade, four floors, rounded corners, pastel pink and turquoise walls, glowing pink and cyan neon tubes along every floor, many lit windows, balconies, evening light, simple background, white background, isolated, full view, highly detailed, safe",
+   "negative": "text, letters, sign text, logo, human, person, people, crowd, watermark, perspective, tree, car, street"
+  },
+  {
+   "做什么": "出图，旅馆墙面，换了颜色用两次",
+   "存成": "src/coast-inn2.webp",
+   "seed": 13,
+   "大小": [
+    1216,
+    832
+   ],
+   "steps": 26,
+   "cfg": 5.5,
+   "prompt": "no humans, one art deco beach hotel building, straight front view, flat facade, four floors, rounded corners, pastel pink and turquoise walls, glowing pink and cyan neon tubes along every floor, many lit windows, balconies, evening light, simple background, white background, isolated, full view, highly detailed, safe",
+   "negative": "text, letters, sign text, logo, human, person, people, crowd, watermark, perspective, tree, car, street"
+  },
+  {
+   "做什么": "出图，抠出海滩小木屋",
+   "存成": "src/coast-hut.webp",
+   "seed": 11,
+   "大小": [
+    1024,
+    1024
+   ],
+   "steps": 26,
+   "cfg": 5.5,
+   "prompt": "no humans, one colorful wooden lifeguard tower on stilts, pastel pink and yellow and turquoise, sunset light, simple background, white background, isolated, full view, highly detailed, safe",
+   "negative": "text, letters, sign text, logo, human, person, people, crowd, watermark, sand, sea"
+  }
+ ],
+ "suit": [
+  {
+   "做什么": "自己画一张草稿（地平线、路网、远处一根通天的塔），照着重画，只用上半截的天",
+   "存成": "src/suit-sky.webp",
+   "seed": 22,
+   "大小": [
+    1536,
+    576
+   ],
+   "steps": 32,
+   "cfg": 5.5,
+   "strength": 0.78,
+   "prompt": "no humans, scenery, futuristic megacity at dusk seen from high above, straight horizon, countless skyscrapers with lit windows, glowing highways, one extremely tall thin space elevator tower reaching into the sky, orange glow on the horizon, violet and teal clouds, first stars, atmospheric haze, cinematic lighting, highly detailed, safe",
+   "negative": "text, letters, sign text, logo, human, person, people, crowd, robot, mecha, moon, spaceship, fisheye, curved horizon"
+  }
+ ],
+ "grim": [
+  {
+   "做什么": "出图，裁出 [250, 0, 1420, 560] 就是 web/art/grim/sky.webp",
+   "存成": "src/grim-sky.webp",
+   "seed": 11,
+   "大小": [
+    1536,
+    576
+   ],
+   "steps": 26,
+   "cfg": 5.5,
+   "prompt": "no humans, scenery, burning battlefield at night, ruined gothic spires silhouettes at the horizon, huge smoke columns, red and orange sky, fire glow, falling embers, artillery flashes, wide panorama, painterly, highly detailed, safe",
+   "negative": "text, letters, sign text, logo, human, person, people, crowd, skull, eagle, wings, cross, statue, emblem, robot, tank, vehicle, moon"
+  }
+ ]
+}

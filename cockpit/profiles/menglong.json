@@ -1,0 +1,13 @@
+{
+  "name": "哈弗猛龙",
+  "note": "副屏参数来自车主实测：三块都叫“HDMI 屏幕”，两块 1920×720 是同一个仪表的上下两层，480×240 是 HUD。",
+  "screens": [
+    {"id": 0, "role": "center", "name": "中控", "w": 2736, "h": 980, "dpi": 160, "basis": "假设", "source": "没有查到，先按坦克400 的尺寸"},
+    {"id": 1, "role": "cluster", "name": "HDMI 屏幕", "w": 1920, "h": 720, "dpi": 160, "basis": "车主实测",
+     "source": "github.com/shihabal3amri/DiPlay/issues/808"},
+    {"id": 2, "role": "cluster", "name": "HDMI 屏幕", "w": 1920, "h": 720, "dpi": 160, "basis": "车主实测",
+     "source": "github.com/shihabal3amri/DiPlay/issues/808"},
+    {"id": 3, "role": "hud", "name": "HDMI 屏幕", "w": 480, "h": 240, "dpi": 160, "basis": "车主实测",
+     "source": "github.com/shihabal3amri/DiPlay/issues/808"}
+  ]
+}

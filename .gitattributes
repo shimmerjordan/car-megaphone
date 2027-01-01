@@ -6,3 +6,9 @@
 *.png binary
 *.jar binary
 *.webp binary
+*.ttf binary
+*.jpg binary
+*.mp4 binary
+*.h264 binary
+*.bin binary
+*.glb binary

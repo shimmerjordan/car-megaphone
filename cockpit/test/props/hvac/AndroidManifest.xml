@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 假的原厂空调，只给模拟器自检用。包名和按钮的名字、位置照 2026-12-31 实车导出的空调画面 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.gwm.app.hvac" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="28" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <application android:label="假空调">
+        <service android:name=".HvacService" android:exported="true" />
+    </application>
+</manifest>
