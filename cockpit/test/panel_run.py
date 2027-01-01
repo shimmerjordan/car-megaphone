@@ -250,6 +250,8 @@ def play(t, url, shots):
     t.tap('.m-song .ask'); check(did('perm') == [['song']], '点它去给权限', did('perm')); Site.deny = False; t.js("T.Live.fix = {gear: 'P', speed: 0}; T.Panel.show('trail', 0, true); 1"); quiet(); t.till("did.some(x => x[0] === 'eyes' && x[1].length)", 2)
     t.js('T.frames = 0; T.was = T.Live.frame; T.Live.frame = function () { T.frames++; return T.was.apply(this, arguments); }; T.w.panelHold(true); 1'); time.sleep(.7); check(t.js('T.frames') == 0 and did('eyes')[-1] == [[]], '不看它的时候，一次都不取数，也不占摄像头', t.js('T.frames'))
     t.js('T.w.panelHold(false); 1'); time.sleep(.5); check(t.js('T.frames') > 1 and t.till('did.filter(x => x[0] === "eyes").pop()[1].length === 4', 2), '回来接着动', t.js('T.frames'))
+    t.js("T.Live.fix = {gear: 'P', speed: 0, coolant: 118}; 1"); a = t.js('''(async () => { const e = T.one('temp'), out = [], end = performance.now() + 2600; while (performance.now() < end) { const s = [0, 's0', 't0'].map(k => k && e.querySelector('[data-r=' + k + ']').textContent).slice(1).join(' '); if (out[out.length - 1] !== s) out.push(s); await new Promise(r => setTimeout(r, 30)); } return out; })()''')
+    check(a[-1] == '过热 118°' and '正常 118°' not in a and '水温过高' in t.js("T.text('#warn')") and t.js("T.d.querySelector('#warn').classList.contains('bad')"), '水温 118°：写“过热”、变红，最下面也说；稳住之前不写“正常”', [a, t.js("T.text('#warn')")])
     check(t.js("T.text('#e')") == '' and not did('log'), '从头到尾没有脚本出错', [t.js("T.text('#e')"), did('log')])
     print('全部通过' if not bad else f'{len(bad)} 处不对：' + '；'.join(bad)); return not bad
 

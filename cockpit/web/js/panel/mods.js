@@ -56,11 +56,11 @@ const Mods = (function () {
     return {f(D) { r.v.set(D.kmh); }, s(D) { const t = performance.now(); if (Hist.way.seq !== seq && t - at > 2000) { seq = Hist.way.seq; at = t; draw(D); } }};
   };
 
-  /* ---- 水温、变速箱油温。高低怎么算在 live.js，这里照着变色 */
+  /* ---- 水温、变速箱油温。高低怎么算在 live.js，这里照着变色；数已经过热、还没稳住的那一秒半不写字 */
   me.temp = m => {
     const tall = m.h > 3.5 && m.h > m.w * .75, thin = !tall && m.w < 3.6; cls(m, tall ? 'tall' : thin ? 'thin' : 'flat', tall && m.w < 4.2 ? 'slim' : ''); size(m, tall ? min(m.w * .24, 1.3) : thin ? m.h * .3 : min(m.h * .44, m.w * .2, 1.5));
     const q = i => `<div class=tp data-r=q${i}><div class=hd><span class=lb>${i ? '变速箱' : '水温'}</span><span class=say data-r=s${i}></span></div>${vl(`t${i}`)}${tall ? `<div class=lv><i data-r=k${i}></i></div>` : thin ? '' : `<div class="bar th"><i data-r=k${i}></i></div>`}</div>`, r = K.fill(m.e, q(0) + q(1)), WORD = {bad: '过热', warn: '偏高', cold: '还没热', '': ''};
-    return {s(D) { D.temps.slice(0, 2).forEach((v, i) => { r['t' + i].set(v.t); level(r['q' + i], v.lv); r['s' + i].set(v.v == null ? '' : WORD[v.lv] || '正常'); const k = r['k' + i]; if (k) tall ? k.up(v.k) : k.bar(v.k); }); }};
+    return {s(D) { D.temps.slice(0, 2).forEach((v, i) => { r['t' + i].set(v.t); level(r['q' + i], v.lv); r['s' + i].set(v.v == null ? '' : WORD[v.lv] || (v.to === 'bad' ? '' : '正常')); const k = r['k' + i]; if (k) tall ? k.up(v.k) : k.bar(v.k); }); }};
   };
 
   /* ---- 从上面看的车。开着的门换一张图，原来那块挖掉 */
