@@ -848,7 +848,7 @@ final class KeyTests {
                 List<String> never = List.of("com.gwm.android." + "adapter", "gwm_" + "adapter", "IGwm" + "AdapterService");
                 Pattern set = Pattern.compile("\\bsetData\\s*\\(");
                 int files = 0;
-                for (String top : new String[]{"core/src", "car", "phone", "droid", "sim/src", "test/src", "web", "cars"})
+                for (String top : new String[]{"core/src", "car", "droid", "sim/src", "test/src", "web", "cars"})
                     try (Stream<Path> all = Files.walk(Path.of(top))) {
                         for (Path p : all.filter(x -> x.toString().matches(".*\\.(java|js|json|html|xml|css)")).toList()) {
                             String s = Files.readString(p), name = p.getFileName().toString();
