@@ -783,26 +783,12 @@ public final class Cockpit {
     }
 
     private void leave() {
-        // 地图开在中控上，投地图的时候本应用必然在后台
-        if (!away || !foregroundOnly() || mapShown()) return;
+        if (!away || !foregroundOnly()) return;
         for (Guard.Out o : guard.all()) {
             if (!live(o)) continue;
             if (o.state.equals(Guard.ON)) left.add(o.name);
             stopOut(o.name, "离开应用，收回了");
         }
-    }
-
-    private boolean mapShown() {
-        if (!mapOk) return false;
-        return usesMap(web());
-    }
-
-    /** 仪表或 HUD 上有没有摆地图画面 */
-    public static boolean usesMap(Map<String, Object> m) {
-        Object cluster = m.get("cluster"), hud = m.get("hud"), own = m.get("clusterLayout");
-        boolean mine = "own".equals(cluster), theme = "".equals(cluster) || mine && "theme".equals(Json.obj(own).get("bg"));
-        return theme && "map".equals(m.get("clusterNav")) || (mine ? Layout.has(own, "map") : Looks.mapped(false, cluster))
-                || ("own".equals(hud) ? Layout.has(m.get("hudLayout"), "map") : Looks.mapped(true, hud));
     }
 
     private void linkSource() {
@@ -1092,7 +1078,7 @@ public final class Cockpit {
 
     /** theme 仪表主题；cluster 仪表自绘用哪个模板，空的就是只用主题，own 是自己改过的 clusterLayout；hud、hudLayout 同样；hudOem、hudMid、hudBox 开头的见 OemHud */
     private static final Map<String, Object> WEB = Json.map("theme", "offroad", "cluster", "", "hud", "clean", "clusterNav", "turn", "car", "tank400",
-            "mapPart", "mid", "meter", "auto", "charge", true, "paint", "", "photo", "", "hudX", 0, "hudY", 0, "hudZoom", 1, "hudDim", 1,
+            "meter", "auto", "charge", true, "paint", "", "photo", "", "hudX", 0, "hudY", 0, "hudZoom", 1, "hudDim", 1,
             "hudOem", "auto", "hudMid", false, "hudBoxX", 240, "hudBoxY", 140, "hudBoxW", 140, "hudBoxH", 110,
             "mediaSec", 8, "mediaFit", "cover", "mediaVer", "", "videoOld", false,
             "motion", false, "wallDim", 0, "photoSkin", "dial", "photoSrc", "one", "photoFx", "dust",
@@ -1109,15 +1095,17 @@ public final class Cockpit {
         if (w.remove("motion") == null) prefs.set("calm", true); else prefs.set("calm", true, "web", w);
     }
 
-    /** 0.5 及以前的设置换成现在的写法。换过一次就没有旧的键了 */
+    /** 0.5 及以前的设置换成现在的写法，以前选了“地图画面”的换回默认。换过一次就没有旧的键了 */
     private void upgradeWeb() {
         Map<String, Object> m = Json.obj(prefs.raw("web"));
         Object theme = Looks.renamed(m.get("theme"));
-        if (theme == null && !m.containsKey("hudNav") && !m.containsKey("hudCustom") && !m.containsKey("clusterCustom") && !m.containsKey("hudZones")
+        boolean map = m.containsKey("mapPart") || "map".equals(m.get("hud")) || "map".equals(m.get("clusterNav"));
+        if (theme == null && !map && !m.containsKey("hudNav") && !m.containsKey("hudCustom") && !m.containsKey("clusterCustom") && !m.containsKey("hudZones")
                 && !m.containsKey("clusterZones") && !m.containsKey("zoneFrame") && !m.containsKey("hudFree")) return;
         Map<String, Object> n = new LinkedHashMap<String, Object>(m);
-        for (String k : new String[]{"hudNav", "hudCustom", "hudZones", "clusterCustom", "clusterZones", "zoneFrame", "hudFree"}) n.remove(k);
+        for (String k : new String[]{"hudNav", "hudCustom", "hudZones", "clusterCustom", "clusterZones", "zoneFrame", "hudFree", "mapPart"}) n.remove(k);
         if (theme != null) n.put("theme", theme);
+        for (String k : new String[]{"hud", "clusterNav"}) if ("map".equals(n.get(k))) n.remove(k);
         boolean frame = Json.bool(m, "zoneFrame", false);
         if (m.get("clusterZones") instanceof String) {
             Map<String, Object> l = Layout.old(false, Json.str(m, "clusterZones", ""), frame, "");
@@ -1133,7 +1121,7 @@ public final class Cockpit {
                 n.put("hudLayout", l);
                 if (Json.bool(m, "hudCustom", false)) n.put("hud", "own");
             }
-        } else if ("map".equals(m.get("hudNav"))) n.put("hud", "map");
+        }
         prefs.set("web", n);
         box.step("设置", "画面设置已换成新的写法");
     }
@@ -1179,9 +1167,6 @@ public final class Cockpit {
         // 测画面快慢的时候，仪表换成 bench 说的那个主题，演的都是行驶
         m.put("bench", bench.now());
         m.put("demo", !sig.isDemo() ? "" : bench.now().isEmpty() ? prefs.str("scene", "drive") : "drive");
-        m.put("mapOk", mapOk);
-        m.put("mapNone", pf.mapNone());
-        m.put("mapMessage", pf.mapNone() ? NO_MAP : mapMessage);
         m.put("mediaList", media.compact());
         CarFile f = car();
         if (!f.none()) m.put("spec", Json.map("name", f.brief, "shown", Arrays.<Object>asList(f.shown[0], f.shown[1]), "steer", f.steer, "base", f.base, "tyre", Arrays.<Object>asList(f.tyre[0], f.tyre[1]), "top", f.top));
@@ -1195,13 +1180,6 @@ public final class Cockpit {
         return web(Json.map("mediaVer", (++mediaSeq) + "-" + (pf.wall() % 1000000L)));
     }
 
-    public static final String NO_MAP = "这台车机的系统去掉了截屏确认框，地图画面用不了";
-    private volatile boolean mapOk;
-    private volatile String mapMessage = "";
-    public void mapMessage(String value) {
-        mapMessage = value;
-        box.step("导航", value);
-    }
     private volatile String wallNote = "";
 
     /** 会动的背景为什么没有动，仪表的画面自己报上来的。空的就是没事 */
@@ -1211,16 +1189,6 @@ public final class Cockpit {
 
     /** 是不是换成了旧版画法。旧版用另一套主题 */
     private boolean oldDraw() { return prefs.str("draw", "").equals("old"); }
-
-    /** 能不能取到中控屏上的地图画面。车主允许投屏以后才能 */
-    public void mapReady(boolean on) {
-        if (mapOk == on) return;
-        mapOk = on;
-        mapMessage = "";
-        box.step("导航", on ? "开始取中控屏的画面" : "不再取中控屏的画面");
-        live.settings(web());
-        if (!on) leave();
-    }
 
     /** 开机后自动投屏。这时本应用多半不在前台，所以离开就收回那一条也一起关掉 */
     public void auto(boolean on) {

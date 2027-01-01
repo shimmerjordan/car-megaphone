@@ -201,9 +201,20 @@ final class BoardTests {
                 Files.write(f.toPath(), was.getBytes(StandardCharsets.UTF_8));
                 s.start();
                 Map<String, Object> w = s.app().web();
-                eq("suit own map #e8b7c4", w.get("theme") + " " + w.get("cluster") + " " + w.get("hud") + " " + w.get("paint"));
+                eq("suit own mini #e8b7c4", w.get("theme") + " " + w.get("cluster") + " " + w.get("hud") + " " + w.get("paint"));
                 eq("media", Json.obj(Json.arr(Json.obj(w.get("clusterLayout")).get("items")).get(0)).get("k"));
                 for (String k : new String[]{"hudNav", "hudCustom", "clusterCustom", "clusterZones", "zoneFrame"}) yes(!w.containsKey(k), "还留着 " + k);
+                s.quit();
+            });
+            g.test("以前选了“地图画面”的换回默认，别的不动", () -> {
+                File dir = tmp(), f = new File(dir, "app/settings.json");
+                f.getParentFile().mkdirs();
+                Files.write(f.toPath(), "{\"web\":{\"theme\":\"cat\",\"hud\":\"map\",\"clusterNav\":\"map\",\"mapPart\":\"left\"}}".getBytes(StandardCharsets.UTF_8));
+                Sim s = new Sim(dir, UiTests.SCREENS);
+                s.start();
+                Map<String, Object> w = s.app().web();
+                eq("cat clean turn", w.get("theme") + " " + w.get("hud") + " " + w.get("clusterNav"));
+                yes(!w.containsKey("mapPart"), "还留着 mapPart");
                 s.quit();
             });
             g.test("0.6 存下的“背景动起来”关掉一次，别的不动；自己再打开就留着", () -> {

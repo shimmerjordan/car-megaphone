@@ -132,8 +132,6 @@ public final class WebSim implements HttpServer.Handler {
     private static Object extra(Cockpit c, Garage g, String act, Map<String, Object> m) throws Exception {
         return switch (act) {
             case "facts" -> Json.map("nav", Json.map("turn", "仿真：虚拟车一直在发转向信息"));
-            case "mapAsk" -> { c.mapReady(true); yield Json.map("ok", true); }
-            case "mapStop" -> { c.mapReady(false); yield Json.map("ok", true); }
             case "tools" -> throw new Halt(409, "采集和调试只在车机上有");
             case "takePhoto", "takeMedia" -> take(c, g.pick(m, act.equals("takeMedia")), act, Json.bool(m, "wrap", false));
             default -> g.act(act, m);
@@ -322,7 +320,6 @@ public final class WebSim implements HttpServer.Handler {
         String d = Json.str(m, "do", "");
         switch (d) {
             case "scene" -> { stopReplay(); car.scene(Json.str(m, "id", "")); }
-            case "route" -> { return VirtualCar.route(Json.str(m, "id", "")); }
             case "cut" -> car.cut(Json.bool(m, "on", true));
             case "drop" -> qnx.dropAll();
             case "wipe" -> qnx.wipe();

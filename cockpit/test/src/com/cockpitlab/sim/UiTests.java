@@ -23,8 +23,6 @@ final class UiTests {
             new Platform.Screen(2, "HDMI 屏幕", 1920, 720, 160, false, true),
             new Platform.Screen(3, "HDMI 屏幕", 480, 240, 160, false, true));
 
-    private static Object box(String kind) { return Json.map("bg", "none", "items", List.of(Json.map("k", kind, "x", 100, "y", 100, "w", 400, "h", 200, "a", 70, "f", 20))); }
-
     static Sim sim() throws Exception {
         Sim s = new Sim(tmp(), SCREENS);
         s.start().onUi(() -> { s.app().carLink(true); return null; });
@@ -94,11 +92,6 @@ final class UiTests {
         c.onUi(() -> { if (front) c.onForeground(); else c.onBackground(); return null; });
     }
 
-    /** 开始取、不再取中控上的地图 */
-    static void map(Cockpit c, boolean on) throws Exception {
-        c.onUi(() -> { c.mapReady(on); return null; });
-    }
-
     static void add() {
         SUITES.put("界面流程", g -> {
             g.test("从选屏、试投、确认到停止", () -> {
@@ -152,41 +145,6 @@ final class UiTests {
                 c.onUi(() -> { c.restoreScreen("cluster"); return null; });
                 go(c, true);
                 eq(Guard.OFF, state(s, "cluster"));
-                s.quit();
-            });
-            g.test("投着地图时离开应用不收回，地图停了才收回", () -> {
-                Sim s = sim();
-                Cockpit c = s.app();
-                c.onUi(() -> { c.foregroundOnly(true); return null; });
-                tap(s, "屏 2");
-                tap(s, "试投 15 秒");
-                tap(s, "画面正常，保留");
-                c.web(Json.map("clusterNav", "turn", "hud", "clean"));
-                map(c, true);
-                go(c, false);
-                eq(Guard.OFF, state(s, "cluster"));
-                go(c, true);
-                c.web(Json.map("clusterNav", "map"));
-                go(c, false);
-                eq(Guard.ON, state(s, "cluster"));
-                map(c, false);
-                eq(Guard.OFF, state(s, "cluster"));
-                yes(c.foregroundOnly(), "车主的开关被改了");
-                go(c, true);
-                eq(Guard.ON, state(s, "cluster"));
-                c.web(Json.map("clusterNav", "turn", "cluster", "own", "clusterLayout", box("map")));
-                map(c, true);
-                go(c, false);
-                eq(Guard.ON, state(s, "cluster"));
-                go(c, true);
-                c.web(Json.map("clusterNav", "map", "clusterLayout", box("media")));
-                go(c, false);
-                eq(Guard.OFF, state(s, "cluster"));
-                go(c, true);
-                // 在应用里停掉地图，画面不动
-                map(c, true);
-                map(c, false);
-                eq(Guard.ON, state(s, "cluster"));
                 s.quit();
             });
             g.test("打开开机自动投屏，离开应用就不再收回", () -> {

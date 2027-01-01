@@ -119,7 +119,7 @@ function mini(w, l) {
   for (const q of l.items) {
     const d = Parts.all[q.k]; if (q.hide || !d) continue;
     const t = document.createElement('canvas'); t.width = Math.max(2, q.w * z * 2); t.height = Math.max(2, q.h * z * 2);
-    if (d.live) { const e = t.getContext('2d'); e.fillStyle = '#1f2b36'; e.fillRect(0, 0, t.width, t.height); P2.icon(e, {map: 'road', media: 'note', cam: 'door', car3d: 'wheel'}[q.k], t.width / 2, t.height / 2, Math.min(t.width, t.height) * .4, '#7f95a8'); } else win.tile(t, q, l.skin, l.c);
+    if (d.live) { const e = t.getContext('2d'); e.fillStyle = '#1f2b36'; e.fillRect(0, 0, t.width, t.height); P2.icon(e, {media: 'note', cam: 'door', car3d: 'wheel'}[q.k], t.width / 2, t.height / 2, Math.min(t.width, t.height) * .4, '#7f95a8'); } else win.tile(t, q, l.skin, l.c);
     g.globalAlpha = (q.a == null ? 100 : q.a) / 100; g.drawImage(t, q.x * z, q.y * z, q.w * z, q.h * z);
   }
   g.globalAlpha = 1; const old = Object.keys(minis); if (old.length > 40) delete minis[old[0]];
@@ -158,7 +158,7 @@ function more() {
     + opt('动力表', seg('meter', s.meter, [['auto', '自动'], ['output', '能量输出'], ['power', '电功率'], ['rpm', '转速']]), METER[s.meter])
     + (full ? opt('三维车', pick('carView', s.carView || '', [['', '跟主题'], ['fl', '车头朝左'], ['fr', '车头朝右'], ['side', '侧面'], ['back', '车尾']], 5)) + row('下一个路口', '高德地图导航时显示转向和距离', sw('', s.clusterNav !== 'off', 'navOn')) : '')
     + row('充电画面', '停着充电时自动换过去，拔枪或者开走就换回来', sw('', s.charge !== false, 'chargeOn'))
-    + (wall > 1 ? row('背景动起来', S.wall && s.motion === true ? '现在没有动：' + S.wall : '更好看，也更费车机', sw('motion', s.motion === true)) : '')
+    + (wall > 1 ? row('背景动起来', S.wall && s.motion === true ? '现在没有动：' + S.wall : '放一小段循环的动画', sw('motion', s.motion === true)) : '')
     + (wall && full ? '<div class=opt>' + lvl('wallDim', '背景压暗', 0, .6, .05, s.wallDim || 0) + '</div>' : '')
     + row('图片和视频', n ? n + ' 个，轮着放' : '放在背景里，或者自由排版的一块里', '', 'media');
 }

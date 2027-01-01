@@ -114,9 +114,6 @@ final class AndroidPlatform implements Platform {
         return null;
     }
 
-    /** 这台车机的系统去掉了截屏确认框，别的应用的画面拿不到 */
-    @Override public boolean mapNone() { return true; }
-
     @Override public List<String> lines(String... cmd) {
         try { return Collect.exec(cmd); } catch (java.io.IOException e) { return new ArrayList<String>(); }
     }

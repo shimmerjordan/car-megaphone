@@ -621,11 +621,4 @@ public final class VirtualCar {
     }
 
     private static double r2(double d) { return Math.round(d * 100) / 100.0; }
-
-    /** 路线的折线，给假地图画路用：每段的长度和拐角 */
-    static List<Object> route(String scene) {
-        List<Object> l = new ArrayList<>();
-        for (Leg q : ROUTES.getOrDefault(scene, List.of())) l.add(Arrays.asList(q.len, q.turn, q.road));
-        return l;
-    }
 }

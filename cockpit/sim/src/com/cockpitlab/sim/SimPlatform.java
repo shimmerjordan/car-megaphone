@@ -61,8 +61,6 @@ public final class SimPlatform implements Platform {
         volatile Tape tape;
         /** 一启动就去连实车数据 */
         public volatile boolean eager;
-        /** 系统里没有截屏确认框 */
-        volatile boolean mapNone;
         /** 安卓上的命令各说什么，按开头认 */
         final Map<String, List<String>> says = new ConcurrentHashMap<>();
         /** 方向盘加热：无障碍开没开，设置页打不打得开，空调画面收了没有，按一下会怎样 */
@@ -204,7 +202,6 @@ public final class SimPlatform implements Platform {
     }
 
     @Override public boolean eager() { return m.eager; }
-    @Override public boolean mapNone() { return m.mapNone; }
     @Override public List<String> lines(String... cmd) {
         String c = String.join(" ", cmd);
         for (Map.Entry<String, List<String>> e : m.says.entrySet()) if (c.startsWith(e.getKey())) return e.getValue();

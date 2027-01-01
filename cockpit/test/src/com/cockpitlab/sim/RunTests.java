@@ -236,20 +236,6 @@ final class RunTests {
             });
         });
 
-        SUITES.put("没有截屏框", g -> g.test("系统没有截屏确认框：网页设置里说明白，别的车机不受影响", () -> {
-            Sim s = new Sim(tmp(), UiTests.SCREENS);
-            Cockpit c = s.start();
-            eq(false, c.web().get("mapNone"));
-            eq("", c.web().get("mapMessage"));
-            s.machine.mapNone = true;
-            eq(true, c.web().get("mapNone"));
-            eq("这台车机的系统去掉了截屏确认框，地图画面用不了", c.web().get("mapMessage"));
-            // 改别的设置时不会被存下来
-            c.onUi(() -> c.web(Json.map("motion", true)));
-            yes(!Json.obj(c.prefs.raw("web")).containsKey("mapNone"), "存进设置了");
-            s.quit();
-        }));
-
         SUITES.put("流畅度", g -> {
             g.test("半分钟一行，以后五分钟一行：帧数、处理器、日志、总线、显卡；睡过一觉重新算", () -> {
                 File root = tmp();
