@@ -9,6 +9,7 @@ import com.cockpitlab.core.sig.Sig;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.DatagramSocket;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -126,14 +127,23 @@ final class AroundLive {
         @Override public void close() throws Exception {
             List<FakeQnx.Move> l = new ArrayList<>(q.moves);
             try { feed.shutdownNow(); if (s.app() == r.c) r.stop(); else s.quit(); q.close(); }
-            finally { ROOM.release(); }
+            finally { for (DatagramSocket x : held) x.close(); ROOM.release(); }
             calm(l);
         }
 
         /** 正常退出。这以后停得急一点 */
         private int left = Integer.MAX_VALUE;
         void quit() { left = q.moves.size(); s.quit(); }
+
+        private final List<DatagramSocket> held = new ArrayList<>();
+        /** 突然没了。录像程序还在往原来的端口发，替它占着，不然会发到同时在跑的别的几组那里 */
+        void crash() {
+            s.crash("测试");
+            for (int i = 4; i < 8; i++) { FakeCamcorder x = q.recorder(i); if (x != null) try { held.add(new DatagramSocket(x.port)); } catch (IOException e) { /* 已经被别的几组占去了 */ } }
+        }
     }
+
+    private static boolean taken(int port) { try (DatagramSocket x = new DatagramSocket(port)) { return false; } catch (IOException e) { return true; } }
 
     /** 手机那头看着一路，收到的都记下来 */
     private static final class Phone implements AutoCloseable {
@@ -755,7 +765,7 @@ final class AroundLive {
                     eq(3, c.q.recording());
                     // 0.6.0 留下的设置，用不着了
                     c.s.app().prefs.set("ringHow", 1, "ringStay", true);
-                    c.s.crash("测试");
+                    c.crash();
                     Thread.sleep(300);
                     eq(3, c.q.recording());
                     c.s.start();
@@ -778,10 +788,12 @@ final class AroundLive {
                     for (Phone x : l) x.more(5);
                     var a = c.s.app();
                     int n = c.q.moves.size();
+                    FakeCamcorder last = c.q.recorder(6);
                     long t = System.nanoTime();
                     c.quit();
                     yes(since(t) < 1500 * SLOW, "退出卡了 " + since(t) + " 毫秒");
                     yes(a.cams.closing(), "还没停完就说好了");
+                    yes(taken(last.port) || last.dead, "还在发，端口就关了");
                     await("停掉", 12000, () -> c.q.recording() == 0);
                     await("退出登录", 3000, () -> c.q.logins() == 0);
                     yes(!a.cams.closing(), "都停了还说没停完");

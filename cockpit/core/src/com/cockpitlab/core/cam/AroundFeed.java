@@ -33,7 +33,7 @@ final class AroundFeed implements Rtp.Out {
     private final News news;
     private final List<CamWire.Frame> group = new ArrayList<CamWire.Frame>();
     private CamWire.Frame head;
-    private boolean whole;
+    private boolean whole, mute;
     private volatile Eyes.Sink[] to = {};
     private volatile DatagramSocket s;
     private volatile Thread ear;
@@ -130,6 +130,13 @@ final class AroundFeed implements Rtp.Out {
         fps = kbps = 0;
     }
 
+    /** 要退出了：再来的都不要，端口先留着，等程序停了再关。它还在发的时候这边忽然没人收，说不定又会崩 */
+    synchronized void mute() {
+        mute = true;
+        group.clear();
+        whole = false;
+    }
+
     int port() { return port; }
 
     /** 这一次一共来了几个包，不认得的也算 */
@@ -145,7 +152,7 @@ final class AroundFeed implements Rtp.Out {
 
     @Override public void frame(char kind, byte[] data, long us) {
         synchronized (this) {
-            if (s == null) return;
+            if (s == null || mute) return;
             CamWire.Frame f = new CamWire.Frame(kind, us, data);
             if (kind == 'C') head = f;
             else {

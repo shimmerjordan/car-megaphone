@@ -229,16 +229,18 @@ final class Around implements AroundFeed.News {
         if (over) return;
         overAt = System.nanoTime();
         plan.quit();
-        for (AroundFeed f : feeds) f.shut();
+        for (AroundFeed f : feeds) f.mute();
         over = true;
         synchronized (bell) { rung = true; bell.notifyAll(); }
-        if (plan.dirty()) wake();
+        if (plan.dirty()) wake(); else shut();
     }
+
+    private void shut() { for (AroundFeed f : feeds) f.shut(); }
 
     /** 仿真器用它模拟断电和崩溃：什么都不收拾 */
     void halt() {
         dead = over = true;
-        for (AroundFeed f : feeds) f.shut();
+        shut();
         synchronized (bell) { bell.notifyAll(); }
     }
 
@@ -298,6 +300,7 @@ final class Around implements AroundFeed.News {
             catch (RuntimeException e) { trouble(j, new IOException("出错了：" + e)); }
         }
         out();
+        shut();
     }
 
     private void trouble(AroundPlan.Job j, IOException e) {
@@ -305,6 +308,7 @@ final class Around implements AroundFeed.News {
         boolean inside = q != null;
         String why = plain(e);
         out();
+        if (over) shut();
         if (checking && !over) {
             checking = false;
             c.box.warn("环视", "没查成：" + e);
