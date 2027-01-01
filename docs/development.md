@@ -10,6 +10,7 @@
 |---|---|
 | `car/` | 车机端。界面在 `assets/ui/`，接口是 `TalkHost.java` 的 `/api/*`，自带的车型配置在 `assets/cars/`，自带的电台在 `assets/radio.json` |
 | `phone/` | 手机端。界面在 `assets/ui/`，接口在 `Host.java` |
+| `cockpit/` | 座舱（仪表盘功能），打进车机端。读车、主题、摄像头在 `core/`，安卓部分在 `droid/`、`car/`，网页在 `web/`，见 [cockpit.md](cockpit.md) |
 | `shared/` | 两端共用的代码 |
 | `cars/` | 在线车型配置，格式见 [cars.md](cars.md) |
 | `tools/` | 打包、发布、下载工具，生成字体、行车语、背景图、图标和截图；`tools/leak.py` 检查源码和安装包里有没有个人信息 |
@@ -45,7 +46,7 @@ bash tools/test.sh                     # 全部测试，约六分钟
 - 车外通道测试按真实时间播放，电脑太忙会误报，所以单独运行。Windows 进程不足时可用 `CHANNEL_SHARDS=1 bash tools/test.sh` 依次跑完同一批场景
 - 界面测试前加 `SLOW=3`，浏览器减速三倍。GitHub 上的机器较慢，推送前先这样运行一次
 
-推送到 `main`（合入 PR 也算）后，GitHub Actions 会运行全部测试、打包，再装进 Android 9 和 14 的模拟器，测试打开、从上一版更新、覆盖安装、更新到下一版（见 `tools/make-ladder.sh`）。安装包在 [Actions](https://github.com/shimmerjordan/car-megaphone/actions/workflows/build.yml) 里，文件名带 `-testkey` 的用临时密钥签名，不能和正式版互相覆盖。
+推送到 `main` 或 `beta`（合入 PR 也算）后，GitHub Actions 会运行全部测试、打包，再装进 Android 9 和 14 的模拟器，测试打开、从上一版更新、覆盖安装、更新到下一版（见 `tools/make-ladder.sh`）。安装包在 [Actions](https://github.com/shimmerjordan/car-megaphone/actions/workflows/build.yml) 里，文件名带 `-testkey` 的用临时密钥签名，不能和正式版互相覆盖。
 
 提 PR 不会触发。想在合入前先测，在 Actions 页点「Run workflow」选分支运行，不会发布。
 
@@ -72,6 +73,18 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 - **pre 版**也是正式发布，所有用户都会收到更新提醒。标签和文件名里写成 `v1.9.0.1`
 - **不要删除标签重新发布**，已更新的用户收不到。有问题就修改后再推送一次
 - 不想发布时推送到其他分支，合入 `main` 后才会发布
+
+### 内测版
+
+推送到 `beta` 分支，测试和打包跟 `main` 一样，但只发给内测的车友：
+
+- 源码里写要发的大版本，如 2.0.0。第一次内测叫 1.99.1，软件里显示「2.0.0 内测 1」，比 1.x 新、比 2.0.0 旧
+- 安装包都在 [beta-latest](https://github.com/shimmerjordan/car-megaphone/releases/tag/beta-latest) 这一个预发布里，只留最近三次。第一次要手动安装，以后自己更新
+- 装着正式版的不会问它，所以收不到。装着内测版的两边都问，正式版发布后自动换成正式版
+- 内测版的车型配置从 `beta` 分支读
+- 测好后把 `beta` 合入 `main`，就按 2.0.0 正式发布
+
+`tools/publish_test.sh` 会检查内测版没有被标成最新。标错了，所有用户都会收到。
 
 ### 设置签名密钥
 

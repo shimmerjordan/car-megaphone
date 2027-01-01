@@ -272,8 +272,9 @@ check(!old.length, '没有从系统给的旧资源里取东西', old.join(' '));
 /* 给人看的写「1.8.0 pre1」，比大小的、连上时报给手机的要留着 1.8.0.1 */
 const HI = /put\("t", "hi"\)[^;]*put\("version", AppVersion\.NAME\)/;
 /* 二维码里手机端的下载地址：标签和文件名要和 publish.sh 上传的一样 */
-const APK = 'Update.apk("phone", AppVersion.NAME)', WEB = 'https://github.com/shimmerjordan/car-megaphone/releases/download/v" + AppVersion.NAME + "/" + ' + APK, pub = read('../tools/publish.sh');
-check(java.TalkHost.includes(WEB) && link.Update.includes('return "car-megaphone-" + who + "-" + ver + ".apk";') && /CAR=car-megaphone-car-\$V\.apk PHONE=car-megaphone-phone-\$V\.apk/.test(pub) && /FILES=\("\$DIR\/\$CAR" "\$DIR\/\$PHONE"\)/.test(pub) && /"v\$V" "\$\{FILES\[@\]\}"/.test(pub), '扫码从 GitHub 下载的，就是发布时上传的那个文件');
+const APK = 'Update.apk("phone", AppVersion.NAME)', WEB = 'Update.page("phone", AppVersion.NAME)', pub = read('../tools/publish.sh');
+check(java.TalkHost.includes(WEB) && link.Update.includes('return "car-megaphone-" + who + "-" + ver + ".apk";') && link.Update.includes('"releases/download/" + (AppVersion.beta(ver) ? BETA : "v" + ver) + "/" + file')
+  && /BETA = "beta-latest"/.test(link.Update) && /MARK=beta-\$V T=beta-latest/.test(pub) && /gh release create "\$T" "\$\{FILES\[@\]\}"/.test(pub) && /CAR=car-megaphone-car-\$V\.apk PHONE=car-megaphone-phone-\$V\.apk/.test(pub) && /FILES=\("\$DIR\/\$CAR" "\$DIR\/\$PHONE"\)/.test(pub) && /"v\$V" "\$\{FILES\[@\]\}"/.test(pub), '扫码从 GitHub 下载的，就是发布时上传的那个文件');
 const bare = Object.keys(mine).filter(k => !['AppVersion', 'Update'].includes(k) && /AppVersion\.NAME/.test(mine[k].replace(/json\(AppVersion\.NAME\)/g, '').replace(HI, '').replace(WEB, '').replace(APK, '')));
 check(HI.test(java.PhoneLink) && !bare.length, '版本号给人看的写明 pre 号，报给手机的能比大小', bare.join(' '));
 /* 外壳的编号：只改版本号和注释不变，动了别的就变 */

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # GitHub Actions 里准备签名密钥，放进 KEYS 指的空目录。
 # 给了 SIGN_KEYSTORE_BASE64 和 SIGN_PASSWORD（来自仓库的 Secrets）就用它们；没给就现做一把临时的：
-# 能装，但不能覆盖用正式密钥签的版本。build.yml 只在 main 上、这一版还没发布过的时候给。
+# 能装，但不能覆盖用正式密钥签的版本。build.yml 只在 main 和 beta 上、这一版还没发布过的时候给。
 # 最后打印包名后缀：正式的为空，临时的是 -testkey
 set -euo pipefail
 : "${KEYS:?}" "${JAVA_HOME:?}"

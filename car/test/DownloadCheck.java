@@ -22,6 +22,19 @@ public final class DownloadCheck {
     private static final AtomicInteger cnb = new AtomicInteger(), api = new AtomicInteger(), web = new AtomicInteger(), closed = new AtomicInteger();
     private static volatile String mode, range;
     private static volatile CountDownLatch waiting;
+    /** 网上有什么：地址里带着前一个的，回答后一个；都对不上就是 404。asked 是问过的地址 */
+    private static volatile String[] shelf = {};
+    private static final java.util.Queue<String> asked = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    private static void shelf(String... all) { setup("shelf"); shelf = all; asked.clear(); }
+    /** update.json 那样的 */
+    private static String json(String ver) {
+        return "{\"ver\":\"" + ver + "\",\"car\":" + one("car", ver) + ",\"phone\":" + one("phone", ver) + "}";
+    }
+    private static String one(String who, String ver) { return "{\"name\":\"" + Update.apk(who, ver) + "\",\"size\":6,\"sha\":\"" + SHA + "\",\"digest\":\"sha256:" + SHA + "\"}"; }
+    private static String newest(boolean beta, String now) {
+        try { return Update.newest(new Down(), "car", beta, now).optString("ver"); } catch (IOException e) { return "没问到"; }
+    }
 
     private static void setup(String value) {
         mode = value;
@@ -50,8 +63,13 @@ public final class DownloadCheck {
         @Override public void disconnect() { stopped = true; closed.incrementAndGet(); }
         @Override public int getResponseCode() {
             range = getRequestProperty("Range");
+            if (scenario.equals("shelf")) { asked.add(url.toString()); return answer() == null ? 404 : 200; }
             if (host.equals("cnb.cool") && scenario.equals("release")) return 404;
             return scenario.startsWith("range") ? 206 : 200;
+        }
+        private String answer() {
+            for (int i = 0; i < shelf.length; i += 2) if (url.toString().contains(shelf[i])) return shelf[i + 1];
+            return null;
         }
         @Override public String getHeaderField(String field) {
             if (field.equals("Content-Range")) return scenario.equals("range-bad") ? "bytes 3-5/7" : "bytes 3-5/6";
@@ -65,7 +83,7 @@ public final class DownloadCheck {
                 catch (InterruptedException e) { throw new IOException(e); }
                 throw new IOException("cancelled");
             }
-            String bytes = "abcdef";
+            String bytes = scenario.equals("shelf") ? answer() : "abcdef";
             if (scenario.startsWith("range")) bytes = "def";
             if (scenario.equals("ignore-truncated")) bytes = "ab";
             if (scenario.equals("release") || scenario.equals("cnb-release")) {
@@ -140,6 +158,29 @@ public final class DownloadCheck {
             boolean wrong = false;
             try { Update.find(new Down(), "phone", "1.10.7"); } catch (IOException ok) { wrong = true; }
             check(wrong, "指定版本不符时拒绝安装");
+
+            System.out.println("== 内测的那条线");
+            String STABLE = "releases/latest", TEST = "beta-latest";
+            shelf(STABLE, json("1.10.11"), TEST, json("1.99.3"));
+            check(newest(false, "1.10.10").equals("1.10.11") && asked.stream().noneMatch(x -> x.contains("beta")), "装着正式版的只问正式版，问都不问内测的");
+            check(newest(true, "1.99.2").equals("1.99.3"), "装着内测版的，正式版还是旧的时候拿内测的新版");
+            shelf(STABLE, json("2.0.0"), TEST, json("1.99.3"));
+            check(newest(true, "1.99.3").equals("2.0.0"), "正式版发布了，装着内测版的换成正式版");
+            shelf(STABLE, json("1.99.3"), TEST, json("1.99.3"));
+            check(newest(false, "1.10.10").equals("没问到"), "内测版被误标成最新的，装着正式版的也不要它");
+            shelf(STABLE, json("1.10.10"));
+            check(newest(true, "1.99.3").equals("没问到"), "内测的没问到、正式的又没有新的：照实说没问到，不说已是最新");
+            shelf(TEST, json("1.99.4"));
+            check(newest(true, "1.99.3").equals("1.99.4"), "正式的没问到，内测的有新的：照样更新");
+            shelf("releases/tags/" + TEST, "{\"tag_name\":\"beta-latest\",\"body\":\"说明\",\"assets\":[" + one("car", "1.99.9") + "," + one("phone", "1.99.9") + "," + one("phone", "1.99.10") + "," + one("car", "1.99.10") + "]}");
+            JSONObject top = Update.find(new Down(), "car", TEST);
+            check(top.getString("ver").equals("1.99.10") && top.getJSONObject("car").getString("name").equals(Update.apk("car", "1.99.10")) && top.getJSONObject("phone").getString("name").equals(Update.apk("phone", "1.99.10")),
+                    "从接口问内测的：前几次的安装包还在，拿最新的那一版");
+            shelf("releases/download/" + TEST + "/update.json", json("1.99.3"));
+            check(Update.find(new Down(), "car", "1.99.3").getString("ver").equals("1.99.3"), "内测版重新下载自己：也在那一个发布里找");
+            check(Update.page("phone", "1.99.3").endsWith("/releases/download/beta-latest/car-megaphone-phone-1.99.3.apk") && Update.page("phone", "1.10.10").endsWith("/releases/download/v1.10.10/car-megaphone-phone-1.10.10.apk"), "扫码下载手机端的地址，两种版本各在各的地方");
+            check(AppVersion.show("1.99.3").equals("2.0.0 内测 3") && AppVersion.show("1.99.12").equals("2.0.0 内测 12") && AppVersion.beta("1.99.3") && !AppVersion.beta("1.10.99") && !AppVersion.beta("2.0.0") && !AppVersion.beta("1.99.3.1"), "内测版给人看的写法");
+
             setup("slow");
             Down download = new Down();
             Files.write(part.toPath(), new byte[0]);

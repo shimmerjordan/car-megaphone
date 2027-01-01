@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.car.talk"
-    android:versionCode="11091"
-    android:versionName="1.10.10">
+    android:versionCode="20000"
+    android:versionName="2.0.0">
 
     <!-- 车机 Android 9 会把没写 targetSdk 的软件放进 810×320 的小窗，必须写明 28 -->
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="28" />

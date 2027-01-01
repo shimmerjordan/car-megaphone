@@ -49,7 +49,29 @@ check "$(v codes | tail -3 | xargs)" "1.9.0.10 10910 1.9.1 10911 1.9.12 10912" "
 v stamp 1.10.0.3 11003
 check "$(cat car/AndroidManifest.xml phone/AndroidManifest.xml shared/src/com/car/talk/link/AppVersion.java | grep -oE '1\.10\.0\.3|\b11003\b' | sort | uniq -c | xargs)" "3 1.10.0.3 3 11003" "打包前三个地方都写上"
 base 1.10.0.3; put 写错了
-case $(v) in *只写三个数*) check 1 1 "源码里写了 pre 号：拦下来";; *) check 0 1 "源码里写了 pre 号：拦下来";; esac
+case $(v; echo " 退出 $?") in *只写三个数*"退出 1") check 1 1 "源码里写了 pre 号：拦下来";; *) check 0 1 "源码里写了 pre 号：拦下来";; esac
+
+echo "== 内测版"
+beta() { v beta | cut -d= -f2 | xargs; }
+base 1.10.1; put 还不是大版本
+case $(v beta; echo " 退出 $?") in *大版本*"退出 1") check 1 1 "不是大版本的没有内测版";; *) check 0 1 "不是大版本的没有内测版";; esac
+base 2.0.0; mkdir -p cockpit/web cockpit/test; printf '# 更新记录\n\n## 2.0.0\n\n- 仪表盘\n\n## 1.10.0\n\n- 旧的\n' > CHANGELOG.md; echo a > cockpit/web/a.js; put 仪表盘
+check "$(beta)" "1.99.1 19901 yes" "第一次内测"
+check "$(v notes 1.99.1)" "- 仪表盘" "说明是要发的那个大版本的一节"
+check "$(v show 1.99.1) / $(v show 1.99.12)" "2.0.0 内测 1 / 2.0.0 内测 12" "给人看的写法"
+git tag beta-1.99.1; git tag -f beta-latest > /dev/null
+check "$(beta)" "1.99.1 19901 1.99.1 no" "软件没动：不发"
+echo x > cockpit/test/T.java; put 只改座舱的测试
+check "$(beta)" "1.99.1 19901 1.99.1 no" "只改了座舱的测试：不发"
+echo b > cockpit/web/a.js; put 仪表更顺
+check "$(beta)" "1.99.2 19902 1.99.1 yes" "座舱的网页改了：接着上一次加一"
+check "$(v notes 1.99.2 1.99.1)" "$(printf -- '- 仪表更顺\n\n2.0.0 内测 1 的改动：\n- 仪表盘')" "说明先写这次改的，再写上一次的"
+check "$(now)" "2.0.0 20000 yes" "内测的标签不算正式发布过"
+for i in 2 3 4 5 6 7 8 9 10 11; do git tag beta-1.99.$i; done; echo c > cockpit/web/a.js; put 又改
+check "$(beta)" "1.99.12 19912 1.99.11 yes" "第十次以后也接得上"
+check "$(git checkout -q -b main2 && v | sed -n 2p)" "code=20000" "正式版的代号比每一次内测都大"
+git tag beta-1.99.99; echo d > cockpit/web/a.js; put 太多次
+case $(v beta; echo " 退出 $?") in *用完了*"退出 1") check 1 1 "一百次以后拦下来";; *) check 0 1 "一百次以后拦下来";; esac
 
 echo "== 这个仓库"
 cd "$HERE/.."; unset ROOT
@@ -62,5 +84,6 @@ if [ -n "$(git tag -l v1.8.1)" ]; then
 fi
 out=$(v); echo "$out" | sed 's/^/    /'
 check "$(grep -cE '^(name=[0-9.]+|code=[0-9]+|last=[0-9.]*|publish=(yes|no))$' <<< "$out")" 4 "算得出来"
+for p in $(sed -n '/^APP=(/,/)$/p' tools/version.sh | tr -d "()'" | sed 's/^APP=//; s/:exclude[^ ]*//' | tr ' ' '\n' | grep .); do [ -e "$p" ] || check "$p 不在" "" "算改动时看的每个地方都在"; done
 [ $bad = 0 ] && echo 全部通过 || echo 有没过的
 exit $bad

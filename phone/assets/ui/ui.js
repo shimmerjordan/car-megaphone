@@ -937,7 +937,7 @@ function part(who) {
     text = esc(u.ver) + ' 已下载，' + (wait ? wait + '后自动重启更新' : '即将重启');
     act = wait ? btn('up:now', '立即更新') : '';
   } else if (st === 'bad') { text = esc(u.why); act = btn(u.ver ? 'up:go:' + who : 'up:check', '重试', 'hi'); }
-  else if (!u.ver) text = u.at ? '已是最新' : '未检查';
+  else if (!u.ver) text = (u.at ? '已是最新' : '未检查') + (u.beta ? '。内测版，正式版发布后会自动换过去' : '');
   else if (u.fell) { text = esc(u.ver) + ' 更新失败，已退回'; act = btn('up:go:' + who, '重试'); }
   else if (st !== 'ready' || !car && !u.sys) { text = '有新版 ' + esc(u.ver) + (u.skip ? '，已忽略' : ''); act = !u.full ? btn('up:go:' + who, '更新，' + mb(u.size), 'hi', 'down') : btn('up:small:car', '更新，' + mb(u.size), u.like ? '' : 'hi', 'down') + btn('up:big:car', '更新并带全部音色，' + mb(u.full), u.like ? 'hi' : '', 'down'); }
   else if (!car) { text = esc(u.ver) + ' 已下载，需要手动安装。设置和配对会保留'; act = btn('up:install', '安装', 'hi'); }

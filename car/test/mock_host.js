@@ -142,7 +142,7 @@
    * 软件更新，规矩和 Update.java 一样：查一次就发现新版，两秒下完，闲下来就换上。
    * 地址里 ?new=1 一打开就有新版要问，?next=1.8.0+pre1 新版是哪一版；?new=fell 换过、没起来；?sys=1 得走系统安装器；?net=0 上不了网
    */
-  var NOTES = '- 发现新版时提示，一键更新\n- 更新不用手动安装\n- 更新失败自动退回\n- 可以忽略某个版本', up = {now: '1.8.0', ver: '', notes: '', at: now() - 5 * 3600000, state: '', why: '', size: 0, done: 0, ask: false, skip: false, fell: false, sys: false, old: q.get('icon') === 'old', move: q.has('legacy'), cartalk: q.has('legacy'), full: 0, big: false, like: q.get('like') === '1'};
+  var NOTES = '- 发现新版时提示，一键更新\n- 更新不用手动安装\n- 更新失败自动退回\n- 可以忽略某个版本', up = {now: '1.8.0', beta: false, ver: '', notes: '', at: now() - 5 * 3600000, state: '', why: '', size: 0, done: 0, ask: false, skip: false, fell: false, sys: false, old: q.get('icon') === 'old', move: q.has('legacy'), cartalk: q.has('legacy'), full: 0, big: false, like: q.get('like') === '1'};
   function found() { Object.assign(up, {ver: q.get('next') || '1.9.0', notes: NOTES, size: 7987654, at: now()}); }
   if (q.get('new')) setTimeout(function () { found(); up[q.get('new') === 'fell' ? 'fell' : 'ask'] = true; if (window.refresh) window.refresh(); }, 400);          // 机器慢，页面可能还没读完
   /* 手上没事了就换：真的会重新打开，这里只是换个版本号 */

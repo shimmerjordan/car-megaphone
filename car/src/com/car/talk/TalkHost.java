@@ -1703,7 +1703,7 @@ public class TalkHost {
     }
 
     /** 手机端安装包在网上的地址，和车机是同一版 */
-    private static final String WEB = "https://github.com/shimmerjordan/car-megaphone/releases/download/v" + AppVersion.NAME + "/" + Update.apk("phone", AppVersion.NAME);
+    private static final String WEB = Update.page("phone", AppVersion.NAME);
 
     /**
      * 手机传文件、装手机端：url 是网页的地址，qr 打开网页，get 打开网页并且马上下载手机端，web 从 GitHub 下载。

@@ -2,6 +2,7 @@
 # 把发布好的安装包和 update.json 自动同步到国内 CNB 加速镜像（cnb.cool）。
 # 需在仓库 Secrets 中配置 CNB_TOKEN（访问令牌勾选 repo-code:rw 与 repo-release:rw）。
 # 用法: NAME=1.10.7 LAST= tools/sync-cnb.sh <放安装包的目录>
+# 内测版（1.99.N）只动 beta 分支和 beta-latest 那一个发布，不标成最新。软件先问这里，标错了所有人都会收到
 set -Eeuo pipefail
 trap 'echo "::error::sync-cnb.sh 第 $LINENO 行出错：$BASH_COMMAND"' ERR
 : "${NAME:?}"
@@ -11,14 +12,19 @@ trap 'echo "::error::sync-cnb.sh 第 $LINENO 行出错：$BASH_COMMAND"' ERR
 DIR=$1
 V=$NAME
 REPO=${CNB_REPO:-shimmerjordan/car-megaphone}
-API="https://api.cnb.cool/$REPO"
+# 换地址只是自检用的，见 tools/publish_test.sh
+export CNB_HOST=${CNB_HOST:-https://cnb.cool} CNB_API=${CNB_API:-https://api.cnb.cool}
+API="$CNB_API/$REPO"
+BETA='' T=v$V BRANCH=main
+! bash tools/version.sh is-beta "$V" || BETA=1 T=beta-latest BRANCH=beta
+[ "${GITHUB_REF:-}" = "refs/heads/$BRANCH" ] || { echo "::error::$V 不能从 ${GITHUB_REF:-这里} 同步：正式版只从 main，内测版只从 beta"; exit 1; }
 CAR="car-megaphone-car-$V.apk"
 PHONE="car-megaphone-phone-$V.apk"
 
 [ -f "$DIR/$CAR" ] && [ -f "$DIR/$PHONE" ] || { echo "::notice::缺少正式签名包，跳过同步 CNB 镜像"; exit 0; }
 
 OLD=''
-[ "$(date -u +%Y%m%d)" -ge 20270112 ] || OLD=CarTalk
+[ -n "$BETA" ] || [ "$(date -u +%Y%m%d)" -ge 20270112 ] || OLD=CarTalk
 N=$(bash tools/version.sh notes "$V" "${LAST:-}")
 SHOW=$(bash tools/version.sh show "$V")
 
@@ -39,20 +45,20 @@ PY
 fi
 FILES+=("$DIR/update.json")
 
-# 1. 同步主干和本次发布标签到 CNB（用 http.extraHeader，不把 Token 放进 URL）
+# 1. 同步分支和本次发布标签到 CNB（用 http.extraHeader，不把 Token 放进 URL）
 AUTH_B64=$(printf 'cnb:%s' "$CNB_TOKEN" | base64 | tr -d '\r\n')
-git tag -f "v$V" HEAD
-git -c "http.https://cnb.cool/.extraHeader=Authorization: Basic $AUTH_B64" push --force "https://cnb.cool/$REPO.git" "HEAD:refs/heads/main" "refs/tags/v$V:refs/tags/v$V" || {
+git tag -f "$T" HEAD
+git -c "http.https://cnb.cool/.extraHeader=Authorization: Basic $AUTH_B64" push --force "https://cnb.cool/$REPO.git" "HEAD:refs/heads/$BRANCH" "refs/tags/$T:refs/tags/$T" || {
   echo "::error::推送代码/标签到 CNB 失败，请检查 CNB_TOKEN 是否勾选了 repo-code:rw 权限"
   exit 1
 }
 
 # 2. 创建或更新 CNB Release，并上传全部附件（APK + update.json）
-python3 -I - "$API" "$REPO" "v$V" "鸣野 $SHOW" "$N" "${FILES[@]}" <<'PY'
-import json, os, subprocess, sys, urllib.error, urllib.request
+python3 -I - "$API" "$REPO" "$T" "$BRANCH" "$V" "$BETA" "鸣野 $SHOW" "$N" "${FILES[@]}" <<'PY'
+import json, os, re, subprocess, sys, urllib.error, urllib.request
 
-api, repo, tag, title, body, *files = sys.argv[1:]
-token = os.environ['CNB_TOKEN']
+api, repo, tag, branch, ver, beta, title, body, *files = sys.argv[1:]
+token, host = os.environ['CNB_TOKEN'], os.environ['CNB_HOST']
 hdrs = {
     'Authorization': f'Bearer {token}',
     'Accept': 'application/vnd.cnb.api+json',
@@ -82,12 +88,12 @@ form = {
     'name': title,
     'body': body,
     'draft': False,
-    'prerelease': False,
-    'make_latest': 'true',
+    'prerelease': bool(beta),
+    'make_latest': 'false' if beta else 'true',
 }
 if status == 404:
     form['tag_name'] = tag
-    form['target_commitish'] = 'main'
+    form['target_commitish'] = branch
     _, rel = call('POST', f'{api}/-/releases', form)
     print(f'已创建 CNB Release: {tag} (id={rel["id"]})')
 else:
@@ -107,7 +113,7 @@ for path in files:
     upload_url = up['upload_url']
     verify_url = up['verify_url']
     if verify_url.startswith('/'):
-        verify_url = 'https://api.cnb.cool' + verify_url
+        verify_url = os.environ['CNB_API'] + verify_url
     if 'ttl=' not in verify_url:
         verify_url += ('&' if '?' in verify_url else '?') + 'ttl=0'
     print(f'上传 {name} ({size} bytes) ...')
@@ -123,10 +129,27 @@ for path in files:
     print(f'  完成 {name}')
 
 # 3. 匿名抽检一次国内直链是否立即可用
-check_url = f'https://cnb.cool/{repo}/-/releases/latest/download/update.json'
-req = urllib.request.Request(check_url, headers={'User-Agent': 'CarTalk'})
-with urllib.request.urlopen(req, timeout=30) as r:
-    got = json.loads(r.read().decode('utf-8'))
-    assert got.get('ver') == tag.lstrip('v'), f"CNB latest update.json 版本不对: {got.get('ver')} vs {tag}"
-print(f'CNB 匿名直链核对通过: {check_url} (ver={got["ver"]})')
+def seen(where):
+    url = f'{host}/{repo}/-/releases/{where}/update.json'
+    req = urllib.request.Request(url, headers={'User-Agent': 'CarTalk'})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return url, json.loads(r.read().decode('utf-8')).get('ver')
+
+if beta:
+    # 内测版成了「最新」的话，所有人都会收到，马上撤下来
+    url, got = seen('latest/download')
+    if got == ver:
+        call('DELETE', f'{api}/-/releases/{rid}')
+        sys.exit(f'::error::内测版 {ver} 在 CNB 上被当成了最新的正式版，已经撤下来了')
+    print(f'最新的正式版还是 {got}')
+    # 只留最近三次的安装包。删不掉不碍事
+    _, rel = call('GET', f'{api}/-/releases/tags/{tag}')
+    for a in rel.get('assets') or []:
+        m = re.search(r'\.(\d+)\.apk$', a.get('name', ''))
+        if not m or int(m.group(1)) > int(ver.split('.')[-1]) - 3: continue
+        try: urllib.request.urlopen(urllib.request.Request(f'{api}/-/releases/{rid}/assets/{a["id"]}', headers=hdrs, method='DELETE'), timeout=60).close()
+        except OSError as e: print(f'::warning::{a["name"]} 没删掉：{e}')
+url, got = seen(f'download/{tag}' if beta else 'latest/download')
+assert got == ver, f'CNB 上的 update.json 版本不对: {got} vs {ver}'
+print(f'CNB 匿名直链核对通过: {url} (ver={got})')
 PY

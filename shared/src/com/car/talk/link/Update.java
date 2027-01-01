@@ -34,6 +34,9 @@ import java.util.regex.Pattern;
  * 怎么下见 {@link Down}。安装器读不了软件自己的目录，要靠 {@link Give} 递过去。
  * 车机端有两个包：平常的，和带着全部音色的（full，大很多）。版本、代码都一样，更新时由用户挑。
  *
+ * 内测版单独一条线：全放在标签叫 {@link #BETA} 的那一个发布里，不标成最新，装着正式版的问不到它。
+ * 装着内测版的两边都问，哪边新用哪边，所以正式版发布了，它们也跟着换成正式版。
+ *
  * 换之前核对三样：文件的 SHA-256、包名、签名和现在装着的是不是同一把密钥。
  * 核对完能自己换就自己换（见 {@link Shell}），换不了的才交给系统安装器：安卓 8，或者新版动了清单。
  */
@@ -58,11 +61,18 @@ public final class Update {
     /** 请换新安装包的提示，关掉以后隔多久再问 */
     private static final long MOVE_MS = 20 * 3600_000L;
 
+    /** 内测版放在哪个标签下。标签不变，里面的安装包换成新的，见 tools/publish.sh */
+    private static final String BETA = "beta-latest";
+
     /** 从「安装未知应用」那一页回来时的编号 */
     public static final int ASK = 71;
 
     /** 安装包叫什么。@param who car / phone */
     public static String apk(String who, String ver) { return "car-megaphone-" + who + "-" + ver + ".apk"; }
+    /** 这一版的文件在哪里下，接在 {@link Down#WEB} 或 {@link Down#CNB} 后面 */
+    private static String path(String ver, String file) { return "releases/download/" + (AppVersion.beta(ver) ? BETA : "v" + ver) + "/" + file; }
+    /** 在浏览器里下安装包的地址 */
+    public static String page(String who, String ver) { return Down.WEB + path(ver, apk(who, ver)); }
 
     private final Context app;
     private final SharedPreferences sp;
@@ -118,7 +128,7 @@ public final class Update {
 
     /**
      * @param now 对方现在是哪一版
-     * @return ver 不为空 = 有新版，和 now 都是给人看的写法。ask = 该弹窗问了；skip = 点过「忽略此版本」；fell = 换过，没起来；
+     * @return ver 不为空 = 有新版，和 now 都是给人看的写法。beta = now 是内测版。ask = 该弹窗问了；skip = 点过「忽略此版本」；fell = 换过，没起来；
      *         state 比上面多一个 ready = 下好了；sys = 下好的这个得走系统安装器；old = 桌面名称或图标还是旧的
      *         cartalk = 装着的还是 CarTalk 的旧安装包；move = 该弹窗请人换了
      *         size 平常的那个包多大；full 带全部音色的多大，没有就是 0；big = 正在下、下好的是带音色的；like = 上次挑的是带音色的
@@ -130,7 +140,7 @@ public final class Update {
                 skip = has && v.equals(sp.getString("skip." + who, "")), bad = has && fell > 0 && v.equals(fellName());
         if (s.length() == 0 && got) s = "ready";
         try {
-            o.put("now", AppVersion.show(now)).put("ver", has ? AppVersion.show(v) : "").put("notes", has ? r.optString("notes") : "").put("at", sp.getLong("at", 0))
+            o.put("now", AppVersion.show(now)).put("beta", AppVersion.beta(now)).put("ver", has ? AppVersion.show(v) : "").put("notes", has ? r.optString("notes") : "").put("at", sp.getLong("at", 0))
                     .put("state", s).put("why", why).put("size", has && small != null ? small.optLong("size") : 0).put("done", net.done)
                     .put("full", has && full != null ? full.optLong("size") : 0).put("big", has && p == full).put("like", sp.getBoolean("full", false))
                     .put("ask", has && !skip && !bad && later != opening && (got || asked == opening) && (s.length() == 0 || s.equals("ready")))
@@ -299,13 +309,16 @@ public final class Update {
         ear.changed();
     }
 
-    /** 查指定版本时不动正常更新的进度。优先走国内 CNB 加速通道，不通时自动回退 GitHub 两条官方通路。 */
-    static JSONObject find(Down down, final String who, final String tag) throws IOException {
-        final boolean latest = tag.isEmpty();
-        String tail = (latest ? "latest/download" : "download/v" + tag) + "/update.json";
-        String cnb = Down.CNB + "releases/" + tail;
-        String api = Down.API + "releases/" + (latest ? "latest" : "tags/v" + tag);
-        String web = Down.WEB + "releases/" + tail;
+    /**
+     * 查指定版本时不动正常更新的进度。优先走国内 CNB 加速通道，不通时自动回退 GitHub 两条官方通路。
+     * @param want 哪一版；空 = 最新的正式版；{@link #BETA} = 最新的内测版
+     */
+    static JSONObject find(Down down, final String who, final String want) throws IOException {
+        final boolean latest = want.isEmpty(), beta = want.equals(BETA);
+        String tail = latest ? "releases/latest/download/update.json" : beta ? "releases/download/" + BETA + "/update.json" : path(want, "update.json");
+        String cnb = Down.CNB + tail;
+        String api = Down.API + "releases/" + (latest ? "latest" : "tags/" + (beta || AppVersion.beta(want) ? BETA : "v" + want));
+        String web = Down.WEB + tail;
         return down.first(new Down.Request<JSONObject>() {
             @Override public JSONObject read(Down lane, String url) throws IOException {
                 try {
@@ -313,7 +326,8 @@ public final class Update {
                     JSONObject r = url.startsWith(Down.API) ? fromApi(data) : fromWeb(data);
                     String v = r.optString("ver");
                     JSONObject p = r.optJSONObject(who);
-                    if (!v.matches("[0-9]+(?:[.][0-9]+){2,3}") || !latest && !v.equals(tag) || p == null || p.optLong("size") <= 0)
+                    /* 内测版万一被标成了最新的正式版，也不要它：没说要试的人不该收到 */
+                    if (!v.matches("[0-9]+(?:[.][0-9]+){2,3}") || (latest || beta ? AppVersion.beta(v) != beta : !v.equals(want)) || p == null || p.optLong("size") <= 0)
                         throw new Down.Bad("没有找到对应版本的安装包");
                     String name = p.optString("name");
                     if (!name.equals(apk(who, v)) && !name.equals("CarTalk-" + who + "-" + v + ".apk"))
@@ -325,8 +339,26 @@ public final class Update {
         }, cnb, api, web);
     }
 
+    /** 装着内测版的先问内测的，再问正式的，哪边新用哪边。有一边没问到，另一边又没有新的，就说没问到 */
+    static JSONObject newest(Down down, String who, boolean beta, String now) throws IOException {
+        JSONObject r = null;
+        IOException bad = null;
+        for (String want : beta ? new String[]{BETA, ""} : new String[]{""}) {
+            try {
+                JSONObject x = find(down, who, want);
+                if (r == null || newer(x.optString("ver"), r.optString("ver"))) r = x;
+            } catch (IOException e) {
+                if (down.quit) throw e;
+                Log.w(TAG, (want.isEmpty() ? "正式版" : "内测版") + "没问到: " + e);
+                bad = e;
+            }
+        }
+        if (bad != null && (r == null || !newer(r.optString("ver"), now))) throw bad;
+        return r;
+    }
+
     private void look() throws IOException {
-        JSONObject r = find(net, who, "");
+        JSONObject r = newest(net, who, AppVersion.BETA, AppVersion.NAME);
         String v = r.optString("ver");
         Log.i(TAG, "GitHub 上最新是 " + v);
         JSONObject had = release();
@@ -338,11 +370,19 @@ public final class Update {
 
     /** 接口的回答里只挑我们要的 */
     static JSONObject fromApi(JSONObject r) throws JSONException {
-        JSONObject o = new JSONObject().put("ver", r.optString("tag_name").replaceFirst("^v", "")).put("notes", r.optString("body").trim());
         JSONArray a = r.optJSONArray("assets");
+        boolean beta = r.optString("tag_name").equals(BETA);
+        String ver = beta ? "" : r.optString("tag_name").replaceFirst("^v", "");
+        /* 内测的标签里没有版本号，看安装包的名字。前几次的还留在里面，要最新的那一版 */
+        for (int i = 0; beta && a != null && i < a.length(); i++) {
+            Matcher m = NAME.matcher(a.getJSONObject(i).optString("name"));
+            if (m.matches() && (ver.length() == 0 || newer(m.group(2), ver))) ver = m.group(2);
+        }
+        JSONObject o = new JSONObject().put("ver", ver).put("notes", r.optString("body").trim());
         for (int i = 0; a != null && i < a.length(); i++) {
             JSONObject x = a.getJSONObject(i);
             Matcher m = NAME.matcher(x.optString("name")), f = FULL.matcher(x.optString("name"));
+            if (beta && !(m.matches() && m.group(2).equals(ver))) continue;
             if (f.matches()) { o.put("full", asset(x)); continue; }
             if (!m.matches() || o.has(m.group(1)) && m.group().startsWith("CarTalk")) continue;
             o.put(m.group(1), asset(x));
@@ -374,7 +414,7 @@ public final class Update {
         long size = p.optLong("size");
         if (whole(p)) return verify(f, p);
         if (f.getParentFile().getUsableSpace() < size * 3 + (50 << 20)) throw new Down.Bad("存储空间不足，请先清理");
-        String tail = "releases/download/v" + r.optString("ver") + "/" + p.optString("name");
+        String tail = path(r.optString("ver"), p.optString("name"));
         net.get(part, size, Down.CNB + tail, p.optString("api"), Down.WEB + tail);
         f.delete();
         if (!part.renameTo(f)) throw new Down.Bad("保存失败，请检查存储空间");
@@ -382,15 +422,20 @@ public final class Update {
         return verify(f, p);
     }
 
-    /** 仓库里的一个文字文件。优先走国内 CNB 镜像，不通再走 GitHub。出错时的话能直接给人看 */
+    /** 仓库里的一个文字文件。内测版先看内测的分支，没有再看主干。出错时的话能直接给人看 */
     public static String repo(String path) throws IOException {
-        try { return Down.text(null, Down.CNB + "git/raw/main/" + path, "text/plain"); }
+        if (AppVersion.BETA) try { return repo("beta", path); } catch (IOException e) { Log.w(TAG, path + " 内测的分支上没取到: " + e); }
+        return repo("main", path);
+    }
+    /** 优先走国内 CNB 镜像，不通再走 GitHub */
+    private static String repo(String branch, String path) throws IOException {
+        try { return Down.text(null, Down.CNB + "git/raw/" + branch + "/" + path, "text/plain"); }
         catch (IOException e0) {
             Log.w(TAG, path + " CNB 那条不行: " + e0);
-            try { return Down.text(null, Down.API + "contents/" + path + "?ref=main", "application/vnd.github.raw"); }
+            try { return Down.text(null, Down.API + "contents/" + path + "?ref=" + branch, "application/vnd.github.raw"); }
             catch (IOException e) {
                 Log.w(TAG, path + " 接口那条不行: " + e);
-                try { return Down.text(null, "https://raw.githubusercontent.com/" + Down.REPO + "/main/" + path, "text/plain"); }
+                try { return Down.text(null, "https://raw.githubusercontent.com/" + Down.REPO + "/" + branch + "/" + path, "text/plain"); }
                 catch (IOException e2) { throw new IOException(Down.say(e)); }
             }
         }
@@ -505,7 +550,7 @@ public final class Update {
             asset = find(download, who, AppVersion.NAME).optJSONObject(who);
             long size = asset.optLong("size");
             if (app.getCacheDir().getUsableSpace() < size + (10 << 20)) throw new Down.Bad("存储空间不足，请先清理");
-            String tail = "releases/download/v" + AppVersion.NAME + "/" + target.getName();
+            String tail = path(AppVersion.NAME, target.getName());
             download.get(tmp, size, Down.CNB + tail, asset.optString("api"), Down.WEB + tail);
         }
         synchronized (copyLock) {
