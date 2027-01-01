@@ -894,7 +894,7 @@ public final class Capture {
     /** 复制到车机的下载目录，方便用 U 盘拷走。返回给用户看的话 */
     public String share(File f) {
         File to = c.pf.shared();
-        if (to == null) return "先到“数据”页允许存储权限";
+        if (to == null) return "先到「设置 → 文件」允许存储权限";
         to.mkdirs();
         File z = new File(to, f.getName());
         try {

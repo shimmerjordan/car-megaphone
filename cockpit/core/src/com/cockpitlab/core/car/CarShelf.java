@@ -115,7 +115,7 @@ public final class CarShelf {
 
     private CarFile load(String id) throws IOException {
         CarFile f = open(text(id));
-        // 车主核对过的听车主的：说对的当成核对过的用，说不对的只在“数据”页上给人看
+        // 车主核对过的听车主的：说对的当成核对过的用，说不对的只在“车上读到的数据”里给人看
         Map<String, Object> said = said(id);
         if (said.isEmpty()) return f;
         Map<String, Object> o = f.json();

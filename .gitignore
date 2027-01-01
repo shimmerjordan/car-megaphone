@@ -3,6 +3,21 @@
 *.keystore
 keys/
 
+# 车上采来的东西、日志：里面有车和人的信息，绝不入库
+采集/
+采集_*.zip
+诊断包*.zip
+座舱诊断*.zip
+*日志*.zip
+车机信息*
+adbkey
+adbkey.pub
+
+# 座舱的工具链、模拟器、仿真器自己的数据
+cockpit/toolchain/
+cockpit/emu/
+cockpit/sim-data/
+
 # 构建产物
 build/
 out/

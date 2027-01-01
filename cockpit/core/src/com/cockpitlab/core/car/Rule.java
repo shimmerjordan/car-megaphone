@@ -25,7 +25,7 @@ public final class Rule {
     public final int no;
     public final Kind kind;
     public final What what;
-    /** 后备的：同一样东西有更好的来源时不用它。guess 是还没核对过的，只在“数据”页上给人看 */
+    /** 后备的：同一样东西有更好的来源时不用它。guess 是还没核对过的，只在“车上读到的数据”里给人看 */
     public final boolean spare, guess;
     private final double scale, add, min, max;
     private final double[] with = new double[3];

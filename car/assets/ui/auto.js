@@ -136,7 +136,7 @@ var AutoDo = {
   autoOp: function (op) { autoPull({op: op}).then(function (d) { if (op === 'keep' && d.ok) toast('已存到 ' + d.file); }); },
   /* 坦克 400 关掉了「未知来源」，系统安装器可能不让装 */
   autoAgain: function (why) {
-    sheet('重新安装', function () { return '<p class="para">安装的是现在这一版，声音和设置都会保留。装好后' + (why === 'icon' ? '桌面会显示新名称和图标' : why === 'pedals' ? '回到声浪页，允许读取踏板' : '再打开，允许定位') + '。</p><p class="para">车机禁止安装时，存到 Download 后用沙发管家安装。</p><div class="foot">' + btn('autoOp:again', '安装', 'hi') + btn('autoOp:keep', '存到 Download') + '</div>'; });
+    sheet('重新安装', function () { return '<p class="para">安装的是现在这一版，声音和设置都会保留。装好后' + (why === 'icon' ? '桌面会显示新名称和图标' : why === 'pedals' ? '回到声浪页，允许读取踏板' : why === 'deck' ? '再打开，左上角就能换到「座舱」' : '再打开，允许定位') + '。</p><p class="para">车机禁止安装时，存到 Download 后用沙发管家安装。</p><div class="foot">' + btn('autoOp:again', '安装', 'hi') + btn('autoOp:keep', '存到 Download') + '</div>'; });
   },
   autoSet: function (v) {
     var i = v.indexOf(':'), k = v.slice(0, i), x = v.slice(i + 1);
