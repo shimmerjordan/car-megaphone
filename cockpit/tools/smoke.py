@@ -1,932 +1,1262 @@
 #!/usr/bin/env python3
-"""把安装包装进模拟器，像在车上一样采集，再打开采集包，看该有的是不是都有。GitHub Actions 每次推送都跑，电脑上也能跑。
+"""在车机模拟器里把座舱一样一样走一遍。空调、播放器、高德是 test/props 里的假应用，车上的日志、总线、摄像头从电脑上假的 QNX 来，和实车走同一条路。
+开关仪表盘、进程坏了自己回来、换新版这些，tools/smoke-cockpit.js 已经看过，这里没有。
 
-  python tools/smoke.py car      车机模拟器（安卓 9 车机版）。先构建 car-test 和 sim，再 python tools/emu.py start
-                                 安卓、车辆接口、ADB 和它的授权弹窗都是真的，只有 QNX 是假的
-  python tools/smoke.py phone    手机模拟器，要能 root。先构建 car、phone-test 和 sim。两个应用都装上，在手机界面上点着做完一次
-                                 模拟器里原来装着的这两个应用会先被卸掉
+  python cockpit/tools/smoke.py 车机.apk              全部，除了 soak
+  python cockpit/tools/smoke.py 车机.apk heat ring    只看这几样：heat media motion charge music navi can feeder why ring cams ball howl capture boot
+  python cockpit/tools/smoke.py 车机.apk soak         投着两块屏放 30 分钟，一分钟记一次内存、线程、打开的文件、处理器，看有没有漏
+  python cockpit/tools/smoke.py - heat                不重装，用模拟器里已经有的，数据清空重来
 
-截图、日志和采集包放在 out/smoke/ 里。
+先备好：
+  python cockpit/tools/build.py sim
+  python cockpit/tools/build.py prop hvac stage
+  python cockpit/tools/emu.py start --mem 2048
+  能调试的车机包：清单的 <application 后面加上 android:debuggable="true" 再打。不能调试的看不到仪表那一页，也读不到座舱的日志
+模拟器里原来装着的鸣野会被卸掉。截图和日志在 cockpit/out/smoke/ 里，不进仓库。
 """
 import base64
-import hashlib
 import html
-import http.client
-import http.server
 import io
 import json
 import os
 import re
-import secrets
+import socket
 import struct
 import subprocess
 import sys
 import threading
 import time
 import traceback
+import urllib.request
 import zipfile
-import zlib
 from pathlib import Path
 
 import build
 import emu
-import look
-import release
-from car import Car
 
 ROOT = build.ROOT
 OUT = ROOT / 'out/smoke'
-CAR, PHONE = 'com.cockpitlab.car', 'com.cockpitlab.phone'
-TOKEN, ME = secrets.token_hex(24), 'smoke'
-AT = '127.0.0.1:47501'
-CI = bool(os.environ.get('GITHUB_ACTIONS'))
-# 64×32，左红右蓝，照片信息里写着要顺时针转 90 度、2026-12-28 09:30 拍的
-PHOTO = ('/9j/4QBCRXhpZgAASUkqAAgAAAACABIBAwABAAAABgAAADIBAgAUAAAAJgAAAAAAAAAyMDI2OjEyOjI4IDA5OjMwOjAwAP/gABBKRklGAAECAAABAAEAAP/bAEMAFA4PEg8NFBIQEhcV'
-         'FBgeMiEeHBwePSwuJDJJQExLR0BGRVBac2JQVW1WRUZkiGVtd3uBgoFOYI2XjH2Wc36BfP/bAEMBFRcXHhoeOyEhO3xTRlN8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8'
-         'fHx8fHx8fHx8fHx8fHx8fP/AABEIACAAQAMBIgACEQEDEQH/xAAfAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgv/xAC1EAACAQMDAgQDBQUEBAAAAX0BAgMABBEFEiExQQYT'
-         'UWEHInEUMoGRoQgjQrHBFVLR8CQzYnKCCQoWFxgZGiUmJygpKjQ1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0'
-         'tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4eLj5OXm5+jp6vHy8/T19vf4+fr/xAAfAQADAQEBAQEBAQEBAAAAAAAAAQIDBAUGBwgJCgv/xAC1EQACAQIEBAMEBwUEBAABAncAAQID'
-         'EQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqi'
-         'o6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AMqiiivPPsAooooAzKKKK/QD4cKKKKANOiiivz8+4CiiigDMooor'
-         '9APhwooooA//2Q==')
-ASKED = '屏幕上弹出了“允许 USB 调试”，勾上一律允许，点了允许'
-adb = emu.adb
-bad, told = [], []
-began = time.time()
+ADB, SERIAL, ENV = str(emu.ADB), emu.SERIAL, dict(emu.ENV, MSYS_NO_PATHCONV='1')
+CAR, HVAC, PROPS = 'com.car.talk', 'com.gwm.app.hvac', 'com.cockpitlab.props'
+# 打转向弹的小窗：仪表上的、中控上的（悬浮窗也是这一种）
+DASH, SIDE = '鸣野 转向', '鸣野 小窗'
+OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+began, bad, ME, FROM = time.time(), [], '10', 0
+
+
+class Refused(Exception):
+    """座舱说不行，话就是原因"""
+
+
+class Lost(Exception):
+    """那个进程不在，或者它的网页接不上"""
 
 
 def say(ok, what, more=''):
-    """记一项结果。more 是没过时要看的话，也可以是一个没过时才去取它的函数"""
-    if not ok and callable(more):
-        more = more()
-    print(f'{time.time() - began:6.0f}  {"通过" if ok else "失败"}  {what}' + (f'　{more}' if more and not ok else ''), flush=True)
+    """记一项结果。more 是没过时要看的"""
+    print(f'{time.time() - began:6.0f}  {"通过" if ok else "失败"}  {what}' + (f'　{str(more)[:1500]}' if more and not ok else ''), flush=True)
     if not ok:
         bad.append(what)
-        if CI:
-            print('::error::' + f'{what} {more}'[:3000].replace('%', '%25').replace('\n', '%0A'), flush=True)
     return ok
 
 
 def note(s):
     print(f'{time.time() - began:6.0f}        {s}', flush=True)
-    told.append(s)
 
 
-def sh(cmd, **kw):
-    return adb('shell', cmd, check=False, **kw)
-
-
-def install(f, what, *how):
-    """装一个包。系统的“验证应用”会联网去查，有时一直等着，所以关掉它。还是卡住就再装一次"""
-    sh('settings put global verifier_verify_adb_installs 0; settings put global package_verifier_enable 0')
-    for i in range(2):
+def wait(f, limit=12, gap=.4):
+    """等到 f 有结果，返回最后一次的"""
+    end = time.time() + limit
+    while True:
         try:
-            return say('Success' in (r := adb('install', '-r', *how, f, timeout=90, check=False)), what, r[-600:])
-        except subprocess.TimeoutExpired:
-            note(f'装 {Path(f).name} 时模拟器 90 秒没有回话')
-    return say(False, what, '两次都没有回话')
+            r = f()
+        except Lost:
+            r = None
+        if r or time.time() > end:
+            return r
+        time.sleep(gap)
 
 
-def shot(name):
-    (OUT / f'{name}.png').write_bytes(adb('exec-out', 'screencap', '-p', raw=True, check=False))
+# ---------------------------------------------------------------- 模拟器
 
 
-# ---------------------------------------------------------------- 点画面
+def adb(*a, raw=False, timeout=60):
+    p = subprocess.run([ADB, '-s', SERIAL, *map(str, a)], capture_output=True, stdin=subprocess.DEVNULL, env=ENV, timeout=timeout)
+    return p.stdout if raw else (p.stdout + p.stderr).decode('utf-8', 'replace').replace('\r\n', '\n').strip()
 
 
-def nodes(pkg=''):
-    """画面上有字的地方：[(字, 中心 x, 中心 y)]。画面一直在动时系统量不出来，过一会儿再试。pkg：只要这个应用的"""
-    x = sh('rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1; cat /data/local/tmp/ui.xml 2>/dev/null', timeout=60)
-    out = []
-    for n in re.findall(r'<node [^>]*>', x):
-        a = {k: html.unescape(v).strip() for k, v in re.findall(r'(\S+?)="([^"]*)"', n)}
-        b = list(map(int, re.findall(r'-?\d+', a.get('bounds', ''))))
-        if len(b) == 4 and b[2] > b[0] and b[3] > b[1] and pkg in ('', a.get('package')):
-            out += [(a[k], (b[0] + b[2]) // 2, (b[1] + b[3]) // 2) for k in ('text', 'content-desc') if a.get(k)]
-    return out
+def sh(cmd, timeout=60):
+    return adb('shell', cmd, timeout=timeout)
 
 
-def screen():
-    return '画面上只有：' + ' | '.join(t for t, x, y in nodes())[:900]
+PORT = {}
 
 
-def tap(x, y):
-    sh(f'input tap {x} {y}')
-
-
-def allow(l):
-    """画面上（l 是 nodes() 的结果）要是系统的“允许 USB 调试”，就像人一样勾上“一律允许”，再点允许"""
-    at = lambda want: [(x, y) for t, x, y in l if re.fullmatch(want, t)]
-    ok = at('OK|Ok|ALLOW|Allow|允许|确定')
-    if not ok or not at(r'Allow USB debugging\?|(要)?允许 ?USB 调试吗？'):
-        return False
-    shot('允许USB调试')
-    for p in at('Always allow from this computer|一律允许.*')[:1] + ok[:1]:
-        tap(*p)
-        time.sleep(.6)
-    note(ASKED)
-    return True
-
-
-def patient(l):
-    """画得太慢时系统会说应用没有响应，弹窗盖住画面。替人点“等待”；算不算卡死，最后看 stuck()"""
-    if not any(re.search("isn.t responding|没有响应|无响应", t) for t, x, y in l):
-        return False
-    for t, x, y in l:
-        if re.fullmatch('(?i)wait|等待', t):
-            tap(x, y)
-            time.sleep(.6)
+def taken(p, kind=socket.SOCK_STREAM):
+    with socket.socket(type=kind) as s:
+        try:
+            s.bind(('127.0.0.1', p))
+        except OSError:
             return True
     return False
 
 
-def seek(want, limit=30, scroll=''):
-    """等画面上出现写着这些字的地方，要整个对上。scroll 是一边等一边往哪头翻：down、up。返回它们的位置"""
-    r, end, n = re.compile(want), time.time() + limit, 0
-    while True:
-        l = nodes()
-        # 车机应用和手机应用装在同一台模拟器上，ADB 的弹窗会盖住手机的画面，先替人点掉
-        if allow(l) or patient(l):
-            l = nodes()
-        got = [(x, y) for t, x, y in l if r.fullmatch(t)]
-        if got or time.time() > end:
-            return got
-        n += 1
-        if scroll and n > 1:
-            sh('input swipe 540 1600 540 900 300' if scroll == 'down' else 'input swipe 540 900 540 1600 300')
-        time.sleep(.5)
+def ports():
+    """挑四个端口：2300 到 2399 里用得了的。Windows 会自己占掉整段整段的，每次开机都不一样。上次留下的转发先收掉"""
+    for p in re.findall(rf'{SERIAL} tcp:(23\d\d) ', adb('forward', '--list')):
+        adb('forward', '--remove', f'tcp:{p}')
+    free = [p for p in range(2300, 2400) if not taken(p)]
+    if len(free) < 4:
+        raise SystemExit('2300 到 2399 里没有四个能用的端口')
+    PORT.update(zip(('', ':cluster', ':hud'), free))
+    emu.SCREENS = free[3]
 
 
-def press(want, limit=30, must=True, scroll=''):
-    got = seek(want, limit, scroll)
-    if got:
-        tap(*got[0])
-        time.sleep(.6)
-    elif must:
-        shot('没找到')
-        say(False, f'点“{want}”', screen)
-    return bool(got)
+def own(cmd, timeout=60):
+    """用应用自己的身份，在它自己的文件夹里办"""
+    return sh(f"run-as {CAR} --user {ME} sh -c '{cmd}'", timeout)
 
 
-# ---------------------------------------------------------------- 准备
+def alive():
+    """在跑的几个进程：{'' 鸣野自己、':cockpit'、':cluster'、':hud': 进程号}"""
+    return {n[len(CAR):]: p for p, n in re.findall(rf'(\d+) ({CAR}\S*)', sh('ps -A -o PID,NAME')) if re.match('$|:', n[len(CAR):])}
 
 
-def sim(main, *a, **kw):
-    """在电脑上跑仿真器里的一个程序"""
-    return subprocess.Popen([build.java('java'), '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Djava.awt.headless=true', '-cp', str(ROOT / 'dist/cockpit-sim.jar'),
-                             f'com.cockpitlab.sim.{main}', *map(str, a)], **kw)
+def front():
+    return sh('dumpsys activity activities | grep mResumedActivity')
 
 
-def qnx():
-    log = open(OUT / 'qnx.txt', 'wb')
-    return sim('FakeQnx', stdout=log, stderr=log)
+def leave():
+    """换别的应用到前面。不按主页键：这个镜像的桌面第二次打开就崩，又退回我们这里"""
+    sh('am start -a android.settings.SETTINGS')
+    return wait(lambda: CAR not in front(), 8)
 
 
-def apk(name):
-    l = sorted((ROOT / 'dist').glob(name), key=os.path.getmtime)
-    if not l:
-        raise SystemExit(f'dist 里没有 {name}，先构建')
-    return l[-1]
+def windows(only='鸣野 (?:转向|小窗)'):
+    """屏上现在有本应用的哪些窗口：[(标题, 左, 上, 右, 下)]"""
+    out = []
+    for b in sh('dumpsys window windows').split('Window #')[1:]:
+        t, f = re.match(rf'\d+ Window\{{\w+ u\d+ ({only})\}}', b), re.search(r'mFrame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', b)
+        # 刚加上、还没摆好的，和藏起来的，都不算
+        if t and f and f[3] != f[1] and 'mHasSurface=true' in b and 'isVisible=false' not in b:
+            out.append((t[1], *map(int, f.groups())))
+    return out
 
 
-def b64(s):
-    return base64.b64encode(s if isinstance(s, bytes) else s.encode()).decode()
+def tap(x, y):
+    sh(f'input tap {round(x)} {round(y)}')
 
 
-def paired(ver=''):
-    """车机应用的设置：手机调试开着，已经和这个脚本配过对，ver 这一版的使用声明和使用引导也看过了"""
-    return json.dumps({'noticed': ver or release.manifest('car')[0], 'guided': True, 'debug': True, 'port': 47401, 'id': ME, 'carName': '自检',
-                       'peers': [{'name': '自检', 'hash': hashlib.sha256(TOKEN.encode()).hexdigest(), 'at': int(time.time() * 1000), 'dev': ME}]}, ensure_ascii=False)
+def nodes():
+    """前面那个窗口里有字的地方：[(字, 中心 x, 中心 y)]"""
+    x = sh('rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1; cat /data/local/tmp/ui.xml 2>/dev/null')
+    out = []
+    for n in re.findall(r'<node [^>]*>', x):
+        a = {k: html.unescape(v).strip() for k, v in re.findall(r'(\S+?)="([^"]*)"', n)}
+        b = list(map(int, re.findall(r'-?\d+', a.get('bounds', ''))))
+        if len(b) == 4 and a.get('text'):
+            out.append((a['text'], (b[0] + b[2]) // 2, (b[1] + b[3]) // 2))
+    return out
 
 
-# 要接的线：从这里到车机应用的接口。车机那项还有一条，从应用到模拟器真正的 adbd
-WIRES = [('forward', 'tcp:47501', 'tcp:47401')]
+def ask(line):
+    """问模拟器里造副屏的那个小程序"""
+    return emu.ask(line, 20)
 
 
-def wire():
-    adb('wait-for-device', timeout=120)
-    for w in WIRES:
-        adb(*w, check=False)
+def look(name, screen='cluster'):
+    (OUT / f'{name}.png').write_bytes(adb('exec-out', 'screencap', '-p', raw=True) if screen == 'center' else ask('shot ' + screen))
 
 
-def wires():
-    """接不上的时候看看卡在哪：线接上没有，应用在不在，它的端口开了没有"""
-    def ask(*a):
-        p = subprocess.run([str(emu.ADB), '-s', emu.SERIAL, *a], capture_output=True, env=emu.ENV, timeout=30)
-        return re.sub(r'\s+', ' ', (p.stdout + p.stderr).decode('utf-8', 'replace')).strip()
-    return '；'.join([f'接线：{ask(*WIRES[0])}', f'接着的：{ask("forward", "--list")}', f'设备：{ask("get-state")}', f'应用：{ask("shell", "pidof", CAR)}',
-                     f'端口：{ask("shell", "cat /proc/net/tcp /proc/net/tcp6 | grep -i :B929")}', ask('shell', 'logcat -d -t 3000 | grep -i cockpit | tail -12')])
+def pixels(screen, box=None):
+    """一块屏上取一格一格的点：[(r, g, b, a)]。box 是左上右下"""
+    if screen == 'center':
+        d = adb('exec-out', 'screencap', raw=True)
+        w, h = struct.unpack('<II', d[:8])
+        d = d[len(d) - w * h * 4:]
+    else:
+        w, h, d = 1920, 720, ask('raw ' + screen)
+    l, t, r, b = map(round, box or (0, 0, w, h))
+    return [tuple(d[(y * w + x) * 4:(y * w + x) * 4 + 4]) for y in range(t + 6, b - 6, max(1, (b - t) // 24)) for x in range(l + 6, r - 6, max(1, (r - l) // 40))]
 
 
-class Wired(Car):
-    """隔着模拟器的 ADB 连车机应用。应用关掉它自己那条 ADB 连接时，模拟器偶尔会把这条也断掉，线就全没了，重接再试"""
+def rich(p):
+    """有画面：颜色够杂。纯黑、纯色的一块不算"""
+    return len({(r >> 3, g >> 3, b >> 3) for r, g, b, a in p}) > 12
 
-    def raw(self, method, *a, **kw):
-        end = time.time() + 60
-        while True:
+
+def apart(a, b, much=6):
+    """两次取的点里，有几成不一样"""
+    return sum(any(abs(x - y) > much for x, y in zip(p[:3], r[:3])) for p, r in zip(a, b)) / len(a)
+
+
+def moves(box=(640, 160, 1280, 520)):
+    """仪表的这一块，半秒里有几成的点变了。画面不杂的算没有"""
+    a = pixels('cluster', box)
+    time.sleep(.5)
+    return apart(a, pixels('cluster', box)) if rich(a) else 0
+
+
+# ---------------------------------------------------------------- 应用里的网页
+
+
+class Page:
+    """应用里开着的一个网页，在里面跑一句脚本，走网页自带的调试口。who 是哪个进程的。它换了进程，下一句自己接上新的"""
+    def __init__(self, who):
+        self.who, self.s, self.n = who, None, 0
+
+    def link(self):
+        pid, port = alive().get(self.who), PORT[self.who]
+        if not pid:
+            raise OSError('进程不在')
+        adb('forward', f'tcp:{port}', f'localabstract:webview_devtools_remote_{pid}')
+        l = [p for p in json.loads(OPEN.open(f'http://127.0.0.1:{port}/json', timeout=10).read()) if p['type'] == 'page' and ('/out.html' if self.who else 'appassets') in p['url']]
+        if not l:
+            raise OSError('网页还没有开')
+        self.s = socket.create_connection(('127.0.0.1', port), 60)
+        self.s.sendall((f'GET /{l[0]["webSocketDebuggerUrl"].split("/", 3)[3]} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+                        f'Sec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n\r\n').encode())
+        self.f = self.s.makefile('rb')
+        while self.f.readline().strip():
+            pass
+
+    def run(self, js):
+        """返回它的值，是个 Promise 就等它"""
+        for i in range(2):
             try:
-                return super().raw(method, *a, **kw)
-            except (OSError, http.client.HTTPException) as e:
-                # 根本没连上的，什么请求都能再发。发出去没回音的，只有读的能再发
-                if time.time() > end or method != 'GET' and not isinstance(getattr(e, 'reason', None), ConnectionRefusedError):
-                    raise
-                time.sleep(1)
-                wire()
-                note(f'断了一下，重接了：{e!r}。adbd 的进程号 {sh("pidof adbd")}')
+                if not self.s:
+                    self.link()
+                return self.eval(js)
+            except (OSError, ValueError, IndexError, struct.error) as e:
+                self.s, why = None, e
+                time.sleep(.5)
+        raise Lost(f'{self.who or "鸣野"}的网页接不上：{why}')
+
+    def eval(self, js):
+        self.n += 1
+        b = json.dumps({'id': self.n, 'method': 'Runtime.evaluate', 'params': {'expression': js, 'returnByValue': True, 'awaitPromise': True}}).encode()
+        m, n = os.urandom(4), len(b)
+        mask = (m * (n // 4 + 1))[:n]
+        self.s.sendall(bytes([0x81]) + (bytes([128 | n]) if n < 126 else bytes([254]) + struct.pack('>H', n) if n < 65536 else bytes([255]) + struct.pack('>Q', n)) + m
+                       + (int.from_bytes(b, 'big') ^ int.from_bytes(mask, 'big')).to_bytes(n, 'big'))
+        while True:
+            n = self.f.read(2)[1]
+            n = struct.unpack('>H', self.f.read(2))[0] if n == 126 else struct.unpack('>Q', self.f.read(8))[0] if n == 127 else n
+            r = json.loads(self.f.read(n))
+            if r.get('id') == self.n:
+                if 'exceptionDetails' in r['result']:
+                    raise RuntimeError(js[:200] + ' → ' + json.dumps(r['result']['exceptionDetails'], ensure_ascii=False)[:600])
+                return r['result']['result'].get('value')
 
 
-def link(limit=90):
-    wire()
-    c, end, why = Car(AT, TOKEN), time.time() + limit, None
-    while time.time() < end:
+APP, DIAL, HUD = Page(''), Page(':cluster'), Page(':hud')
+
+
+def done(js):
+    """等这个 Promise，返回它给的东西。说不行就抛 Refused"""
+    r = json.loads(APP.run(f'({js}).then(r => JSON.stringify(r || {{}}), e => JSON.stringify({{error: String(e && e.message || e)}}))'))
+    if r.get('error'):
+        raise Refused(r['error'])
+    return r
+
+
+def do(act, **kw):
+    """让座舱办一件事"""
+    return done(f'deckAsk({json.dumps(dict(kw, act=act), ensure_ascii=False)})')
+
+
+def api(path, **kw):
+    """让鸣野办一件事"""
+    return done(f'api({json.dumps(path)}, {json.dumps(kw, ensure_ascii=False)})')
+
+
+def refused(f):
+    """不行的话，它说的原因"""
+    try:
+        f()
+        return ''
+    except Refused as e:
+        return str(e)
+
+
+def state():
+    return do('state')
+
+
+def out(name):
+    return next(o for o in state()['outs'] if o['id'] == name)
+
+
+def source(name):
+    return next((str(x['state']) for x in state()['sources'] if x['name'] == name), '')
+
+
+def open_app(at='cluster'):
+    """打开鸣野，停在座舱的一页上：不在看它、也没在投的时候，座舱自己会退"""
+    # 不带 -W：它已经在最前面时，这个版本的系统有时候永远等不到“画好了”
+    sh(f'am start -n {CAR}/.BoardActivity')
+    return wait(lambda: APP.run('!!(window.S && window.api && window.deckAsk)'), 60, 1) and (not at or not APP.run('deckOn()') or page(at))
+
+
+def page(name):
+    """打开座舱的一页：panel cluster hud eyes set"""
+    APP.run(f"deckSide('deck'); deckGo('{name}'); 1")
+    return wait(lambda: APP.run(f"!!(DK.at === '{name}' && DK.frame && DK.frame.className === 'on' && DK.frame.contentDocument.body.innerText.trim())"), 60)
+
+
+def turn(on):
+    """开关仪表盘"""
+    APP.run(f"api('deck', {{op: 'turn', on: {json.dumps(on)}, sure: true}}).then(refresh).then(() => 1)")
+    return wait(lambda: APP.run('!!(S.deck.on && S.deck.up)') if on else list(alive()) == [''], 60)
+
+
+def cast(name='cluster'):
+    """投上一块屏，点过“画面正常”，等它的网页有了数据。返回那个网页"""
+    o = out(name)
+    if o['state'] != 'on':
+        do('project', out=name, display=o['pick'], parked=True)
+        wait(lambda: (lambda x: x['state'] != 'off' and not x['wait'])(out(name)), 60)
+        if out(name)['state'] == 'trial':
+            do('confirm', out=name)
+    p = DIAL if name == 'cluster' else HUD
+    if not wait(lambda: p.run("typeof Live !== 'undefined' && Live.seq > 0"), 60):
+        say(False, f'投上了 {name}', out(name))
+    return p
+
+
+def logs(tag='', t=''):
+    """座舱自己记的话，从这一样开始算。只要这个标签的、带这几个字的"""
+    got = []
+    for l in own('cat files/cockpit/logs/*').split('\n'):
         try:
-            c.get('/api/state')
-            say(True, '车机应用起来了，手机接口能用')
-            return Wired(AT, TOKEN)
-        except Exception as e:  # 还没起来时什么错都可能有
-            why = e
-            time.sleep(1)
-            # 这边就没人接：线断了，或者没接上
-            if isinstance(getattr(e, 'reason', None), ConnectionRefusedError):
-                wire()
-    shot('没起来')
-    say(False, '车机应用起来了，手机接口能用', f'{why}\n{wires()}\n' + sh('logcat -d -b crash -t 60'))
-    raise SystemExit(finish('没起来'))
+            x = json.loads(l)
+        except ValueError:
+            continue
+        if x.get('t', 0) >= FROM and tag in ('', x.get('tag')) and t in x.get('msg', ''):
+            got.append(x['msg'])
+    return got
 
 
-def follow(c, step=None, limit=600):
-    """一直看着，到采集结束。要在屏幕上点允许时替人点。step 决定每一步怎么走"""
-    end, seen, asked = time.time() + limit, None, 0
-    while time.time() < end:
-        s = c.get('/api/capture')
-        ph = s['phase']
-        if ph != seen:
-            seen = ph
-            note(f'进到 {ph}，读到 {s["ok"]} 项，没读到 {s["bad"]} 项，QNX 日志 {s["qnxLines"]} 行')
-        if ph == 'idle':
-            return s
-        if s['adb'].startswith('等'):
-            time.sleep(1)
-            l = nodes()
-            if allow(l):
-                asked = 0
+def lay(*items, bg='none', name='cluster'):
+    """自己排的画面"""
+    do('web', set={name: 'own', name + 'Layout': {'name': '自检', 'bg': bg, 'items': list(items)}})
+
+
+def plain():
+    do('web', set={'cluster': '', 'hud': 'clean', 'theme': 'titan', 'motion': False, 'charge': False})
+
+
+def item(k, x, y, w, h, **kw):
+    return dict({'k': k, 'x': x, 'y': y, 'w': w, 'h': h, 'a': 100, 'f': 0, 'p': {}}, **kw)
+
+
+# ---------------------------------------------------------------- 电脑上的假东西
+
+
+class Qnx:
+    """假的 QNX。转向灯和真车一样，0.36 秒亮、0.36 秒灭"""
+
+    def __init__(self):
+        self.log, self.side, self.road = OUT / 'qnx.txt', '', False
+        # 四路画面从这四个端口送。电脑上的环视测试也用它们，等它用完
+        if not wait(lambda: not [p for p in range(46001, 46005) if taken(p, socket.SOCK_DGRAM)], 120, 2):
+            raise SystemExit('UDP 端口 46001 到 46004 有人占着')
+        f = open(self.log, 'wb')
+        self.p = subprocess.Popen([build.java('java'), '-Xmx200m', '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Djava.awt.headless=true', '-cp', str(ROOT / 'dist/cockpit-sim.jar'),
+                                   'com.cockpitlab.sim.FakeQnx'], stdin=subprocess.PIPE, stdout=f, stderr=f)
+        time.sleep(2)
+        if self.p.poll() is not None:
+            raise SystemExit('假的 QNX 没起来：' + self.log.read_text(encoding='utf-8', errors='replace')[-600:])
+        threading.Thread(target=self.blink, daemon=True).start()
+
+    def say(self, k, v):
+        self.p.stdin.write(f'{k} {v}\n'.encode())
+        self.p.stdin.flush()
+
+    def blink(self):
+        on = n = 0
+        while self.p.poll() is None:
+            time.sleep(.36)
+            on, n = 1 - on, n + 1
+            for k in ('turnL', 'turnR'):
+                self.say(k, on if k == self.side else 0)
+            if self.road:
+                v = 50 + 40 * abs(n % 200 / 100 - 1)
+                self.say('speed', round(v, 1))
+                self.say('rpm', round(900 + v * 22))
+
+    def gear(self, g):
+        self.say('lever', {'P': 0, 'D': 5, 'N': 6, 'R': 7}[g])
+
+    def turn(self, side):
+        self.side = {'左': 'turnL', '右': 'turnR', '': ''}[side]
+
+    def filming(self):
+        """仪表系统里正开着几路录像"""
+        l = re.findall('正在录：(.*)', self.log.read_text(encoding='utf-8', errors='replace'))
+        return l[-1].strip() if l and '没有' not in l[-1] else ''
+
+
+def tell(cls, args=''):
+    """叫假应用里的一个服务做事"""
+    return sh(f'am start-foreground-service --user {ME} -n {HVAC if cls == "HvacService" else PROPS}/.{cls} {args}')
+
+
+class Relay:
+    """假空调按了什么。加热变了就替车往 QNX 日志里报，和实车一样 0.2 秒内到"""
+
+    def __init__(self, q):
+        self.got, self.q = [], q
+        self.p = subprocess.Popen([ADB, '-s', SERIAL, 'logcat', '-T', '1', '-v', 'raw', '-s', 'FakeHvac'], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, env=ENV)
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        for l in self.p.stdout:
+            l = l.decode('utf-8', 'replace').strip()
+            if re.match(r'\w+=\w+$', l):
+                self.got.append(l)
+                if l.startswith('heat='):
+                    self.q.say('heat', l[5:])
+
+    def take(self):
+        g, self.got = self.got, []
+        return g
+
+
+# ---------------------------------------------------------------- 方向盘加热
+
+
+def heat(q):
+    r = Relay(q)
+    try:
+        warm(q, r)
+    finally:
+        r.p.kill()
+        sh(f'am force-stop {HVAC}; settings --user {ME} delete secure enabled_accessibility_services')
+
+
+def warm(q, r):
+    st = lambda: state()['steerHeat']
+
+    def go(on, how=None, was=None):
+        """点一下，等它做完，返回 (它说的话, 空调那边发生了什么)"""
+        if how is not None:
+            tell('HvacService', f'--es how "{how}"' + ('' if was is None else f' --ez on {str(was).lower()}'))
+            time.sleep(.5)
+        r.take()
+        do('steerHeat', on=on)
+        wait(lambda: not st()['busy'], 25, .2)
+        time.sleep(.4)
+        return st()['msg'], r.take()
+
+    say(not st()['service'], '没打开无障碍时知道没打开', st())
+    api('permission', id='heat')
+    sh(f'settings --user {ME} put secure enabled_accessibility_services {CAR}/com.cockpitlab.car.SteerHeatService; settings --user {ME} put secure accessibility_enabled 1')
+    open_app()
+    t = time.time()
+    say(wait(lambda: st()['service'], 30), '允许了无障碍，不用重启就接上', st())
+    note(f'允许以后 {time.time() - t:.0f} 秒接上')
+    tell('DockService')
+    q.gear('P')
+    say(wait(lambda: st()['linked'] and state()['parked'], 20), '实车数据连着，停好了', st())
+
+    m, g = go(True, '', True)
+    say(m == '已打开' and g == ['shown=1', 'press=click', 'heat=0', 'press=click', 'heat=1', 'shown=0'], '刚上车不知道开没开：第一下按反了，再按一下，开了，空调画面也收了', f'{m} {g}')
+    m, g = go(True)
+    say(m == '本来就开着' and not g, '已经开着就不按', f'{m} {g}')
+    m, g = go(False)
+    say(m == '已关掉' and g == ['shown=1', 'press=click', 'heat=0', 'shown=0'], '关掉只按一下', f'{m} {g}')
+    m, g = go(True, 'rear', False)
+    say(m == '已打开' and 'press=click' in g and g[-1] == 'shown=0', '停在后排空调那一页，自己切回前排', f'{m} {g}')
+    m, g = go(False, 'finger', True)
+    say(m == '已关掉' and 'press=touch' in g, '按钮只认手指时，像手指那样点', f'{m} {g}')
+    m, g = go(True, 'stay', False)
+    say(m == '已打开' and g[-1:] == ['shown=0'], '返回键关不掉，就按左侧栏的空调收起来', f'{m} {g}')
+    m, g = go(False, 'mute', True)
+    say('没有反应' in m and st()['on'] is True, '按了没反应，不说成了', f'{m} {g}')
+    m, g = go(False, 'name', True)
+    say('没找到' in m and not any(x.startswith(('press', 'wrong')) for x in g), '按钮换了名字就不按，也不按错别的', f'{m} {g}')
+    say('steel_heatView' not in m and logs('空调画面'), '找不到时把空调画面记进日志', m)
+    sh('input keyevent 223')
+    time.sleep(1)
+    m, g = go(False, '', True)
+    say(m == '已关掉', '屏幕黑着，先点亮再按', f'{m} {g}')
+    sh('input keyevent 224')
+    q.gear('D')
+    say(wait(lambda: not state()['parked'], 8), '挂了 D 挡')
+    no = refused(lambda: do('steerHeat', on=True))
+    say('P 挡' in no and not r.take(), '不在 P 挡就不按', no)
+    q.gear('P')
+    turn(False)
+    say(turn(True) and page('cluster') and wait(lambda: st()['service'], 40), '关掉仪表盘再打开，允许过的无障碍自己接上', st())
+    was, t = alive().get(':cockpit'), time.time()
+    APP.run("api('deck', {op: 'turn', on: false}).then(() => api('deck', {op: 'turn', on: true, sure: true})).then(refresh).then(() => 1)")
+    say(wait(lambda: alive().get(':cockpit') not in (None, was), 8, .2), '刚关掉又马上打开，座舱自己起来', alive())
+    note(f'{time.time() - t:.1f} 秒起来的')
+    time.sleep(12)
+    say(page('cluster') and wait(lambda: st()['service'], 40), '方向盘加热也还接着', st())
+
+
+# ---------------------------------------------------------------- 仪表上的画面
+
+
+def media(q):
+    """图片视频：H.265 和 H.264 都放得动，透明度、边缘、层次对"""
+    for n in ('h265.mp4', 'h264.mp4'):
+        b = (ROOT / 'test/props/video' / n).read_bytes()
+        do('save', kind='media', name=n, data=base64.b64encode(b).decode(), at=0, total=len(b), last=True)
+    p = cast()
+    for n in ('h265.mp4', 'h264.mp4'):
+        lay(item('media', 640, 160, 640, 360, p={'file': n}))
+        say(wait(lambda: moves() > .05, 20), f'{n[:4].upper()} 的视频在仪表上放着', p.run('document.body.innerText'))
+        look('视频-' + n[:4])
+    a = lambda x, y: pixels('cluster', (x - 8, y - 8, x + 8, y + 8))[0][3]
+    lay(item('media', 640, 160, 640, 360, p={'file': 'h265.mp4'}, a=50, f=40, fs='lr'), item('speed', 860, 260, 200, 160))
+    say(wait(lambda: 110 < a(900, 180) < 145 and a(650, 340) < 45 and a(620, 340) == 0, 10), '视频能调透明度，只淡左右两边，外面没有黑块', [a(900, 180), a(650, 340), a(620, 340)])
+    look('视频-淡开')
+    lay(item('media', 640, 160, 640, 360, p={'file': 'h265.mp4'}), bg='theme')
+    say(wait(lambda: moves() > .05, 15), '有主题打底，视频也露得出来')
+    look('视频-主题里')
+    # 铺满、不透明的单独一层；这台机器上单独一层不出画面，几秒里会自己换回来
+    lay(item('media', 0, 0, 1920, 720, p={'file': 'h264.mp4'}), item('speed', 860, 560, 200, 120), bg='black')
+    say(wait(lambda: moves() > .05, 20), '铺满整屏的视频放着', logs(t='视频')[-4:])
+    note('怎么放的：' + '；'.join(logs(t='视频出来了')[-1:] + logs(t='换一种放法')[-1:]))
+    look('视频-铺满')
+    plain()
+    for n in ('h265.mp4', 'h264.mp4'):
+        do('mediaDrop', name=n)
+
+
+def motion(q):
+    """会动的背景：放得出来；关掉就停在一张画上"""
+    p = cast()
+    q.gear('P')
+    do('web', set={'cluster': '', 'theme': 'titan', 'motion': True})
+    say(wait(lambda: moves() > .1, 30), '背景动起来了', f"{p.run('window.stage && stage.wallError')} {logs(t='视频')[-3:]}")
+    look('背景-动')
+    do('web', set={'motion': False})
+    say(wait(lambda: moves() < .03 and rich(pixels('cluster')), 15), '关掉就停在一张画上')
+
+
+def charge(q):
+    """充电画面：停着、发动机没转，车报了插着枪，或者电一直往电池里进，就换上；拔了枪、挂了 D 挡马上换回来"""
+    p = cast()
+    do('web', set={'cluster': '', 'theme': 'titan', 'charge': True})
+    q.gear('P')
+    for k, v in (('speed', 0), ('rpm', 0), ('soc', 64), ('volt', 380)):
+        q.say(k, v)
+    on = lambda: p.run('!!(window.stage && stage.charging)')
+    now = lambda: p.run("JSON.stringify([Live.D.chg, Live.get('use'), Live.get('gear'), Live.get('rpm')])")
+    flow = [0, 0]
+
+    def pour():
+        """电流和实车一样，半秒跳一下"""
+        while flow:
+            flow[1] ^= 1
+            q.say('amp', flow[0] - flow[1] / 5 if flow[0] else 0)
+            time.sleep(.5)
+    threading.Thread(target=pour, daemon=True).start()
+    try:
+        time.sleep(3)
+        say(not on(), '停着、没在充电，不换', now())
+        was = pixels('cluster')
+        t, flow[0] = time.time(), -18
+        q.say('plug', 1)
+        say(wait(on, 20, .2), '插上枪，换成充电画面', now())
+        note(f'插上 {time.time() - t:.0f} 秒后换的')
+        say(wait(lambda: p.run('Live.D.chg.say') == '正在充电' and abs(float(p.run('Live.D.chg.kw')) - 6.9) < .3, 8), '功率对：380 伏 18 安是 6.9 千瓦', now())
+        say(wait(lambda: apart(was, pixels('cluster'), 24) > .4, 8), '屏上真的换了画面', apart(was, pixels('cluster'), 24))
+        time.sleep(1)
+        look('充电')
+        t, flow[0] = time.time(), 0
+        q.say('plug', 0)
+        say(wait(lambda: not on(), 5, .2), '拔了枪，马上换回来', now())
+        note(f'{time.time() - t:.1f} 秒换回来的')
+        time.sleep(4)
+        t, flow[0] = time.time(), -18
+        say(wait(on, 40), '车没报插枪，光看电往里进，也换成充电画面', now())
+        note(f'开始进电 {time.time() - t:.0f} 秒后换的')
+        t = time.time()
+        q.gear('D')
+        say(wait(lambda: not on(), 5, .2), '挂了 D 挡，马上换回来', now())
+        note(f'{time.time() - t:.1f} 秒换回来的')
+    finally:
+        flow.clear()
+        q.say('amp', 0)
+        plain()
+        q.gear('P')
+
+
+def music(q):
+    """假播放器在放歌：歌名、歌手、歌词跟着走，封面拿得到，暂停和退出都知道"""
+    say(wait(lambda: '读取通知' in source('音乐'), 10), '没允许“读取通知”时说清楚', source('音乐'))
+    api('permission', id='song')
+    sh(f'cmd notification allow_listener {CAR}/com.cockpitlab.car.MediaListener {ME}')
+    open_app()
+    p = cast()
+    lay(item('music', 640, 160, 560, 120), item('lyric', 640, 320, 560, 200))
+    words = '|'.join(f'[00:{t:02d}.00]第{n}句歌词' for n, t in enumerate(range(0, 60, 4), 1))
+    play = lambda pos, on=True: tell('PlayerService', f"--es title 自检之歌 --es artist 小明 --ei dur 60 --ei pos {pos} --ez play {str(on).lower()} --es words '{words}'")
+    play(9)
+    d = lambda: json.loads(p.run("JSON.stringify((D => ({t: Live.get('title'), a: Live.get('artist'), p: D.music.play, l: D.lyric, pic: !!D.music.pic, at: D.music.pos}))(Live.D))") or '{}')
+    say(wait(lambda: d().get('t') == '自检之歌' and d().get('a') == '小明' and d().get('p'), 15), '歌名和歌手到了仪表', f'{d()} {source("音乐")}')
+    say(wait(lambda: '第' in json.dumps(d().get('l'), ensure_ascii=False), 8), '播放器自己带的歌词用上了', d())
+    say(wait(lambda: d().get('pic'), 8), '封面拿到了', d())
+    time.sleep(1)
+    look('歌词')
+    play(20, False)
+    say(wait(lambda: d().get('p') is False, 8), '暂停了知道', d())
+    sh(f'am force-stop {PROPS}')
+    say(wait(lambda: '没有在放歌' in source('音乐'), 10), '播放器退出了知道', source('音乐'))
+    plain()
+
+
+def navi(q):
+    """假的高德走一段：转向、红绿灯、车道、限速、路况到仪表，坏数据不出错，结束了就收"""
+    adb('push', ROOT / 'test/props/drive.sh', '/data/local/tmp/drive.sh')
+    p = cast()
+    lay(item('nav', 620, 140, 320, 150), item('light', 960, 140, 150, 150), item('lane', 620, 310, 420, 90), item('tmc', 620, 420, 560, 60))
+    d = lambda: json.loads(p.run('JSON.stringify((D => ({icon: D.nav.icon, dist: D.nav.dist, road: D.nav.road, light: D.light, lanes: D.nav.lanes, on: D.nav.on}))(Live.D))') or '{}')
+    b = subprocess.Popen([ADB, '-s', SERIAL, 'shell', 'for x in left odd end; do sh /data/local/tmp/drive.sh $x; done'], env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    say(wait(lambda: d().get('road') and d().get('light'), 20), '转向、路名和红绿灯到了仪表', f'{d()} {source("导航")}')
+    time.sleep(1)
+    look('导航')
+    b.wait(120)
+    no = [x for x in logs() if '.js' in x or '出错' in x]
+    say(not no, '坏数据不出错', no[:3])
+    say(wait(lambda: not d().get('icon'), 15), '导航结束，仪表上收了', d())
+    plain()
+
+
+def can(q):
+    """车内总线：停好车才头一次去读，读到转速和油门；关了开关就断开"""
+    p = cast()
+    # 屏上有人要的才去拿：这个主题不显示油门，另外放一个
+    lay(item('pedal', 640, 160, 360, 110), bg='theme')
+    q.gear('P')
+    q.say('rpm', 1500)
+    q.say('pedal', 20)
+    d = lambda: json.loads(p.run('JSON.stringify((D => ({rpm: D.rpm, pedal: D.pedal, real: D.rpmReal}))(Live.D))') or '{}')
+    near = lambda rpm: abs((d().get('rpm') or 0) - rpm) < 5
+    say(wait(lambda: near(1500) and abs((d().get('pedal') or 0) - 20) < 1, 60), '读到了转速和油门', f'{source("车内总线")} {d()}')
+    note(source('车内总线'))
+    t = time.time()
+    q.say('rpm', 2600)
+    say(wait(lambda: near(2600), 5, .05), '转速跟着变', d())
+    note(f'变了以后 {time.time() - t:.2f} 秒到仪表，连着 {links()} 条')
+    do('bus', on=False)
+    say(wait(lambda: d().get('rpm') is None and not links(), 10), '关了开关，数就没了，连接也断了', f'{d()} {links()}')
+    do('bus', on=True)
+    say(wait(lambda: near(2600), 40), '再打开又有了', f'{source("车内总线")} {d()}')
+    q.say('rpm', 0)
+    plain()
+
+
+def links():
+    """车机上连着车内总线的有几条：10.0.2.2 的 18401、18406、18412"""
+    return len(re.findall(r'0202000A:47(?:E1|E6|EC) 01 ', sh('cat /proc/net/tcp /proc/net/tcp6')))
+
+
+def feeder(q):
+    """往副屏送图的那个线程：副屏不取画面时，界面不能被拖住。单独的小程序，不用开着鸣野"""
+    jar = build.dexjar('feeder', build.sources('core/src', 'droid/src', 'car/src', 'car/test'))
+    adb('push', jar, '/data/local/tmp/feeder.jar')
+    x = sh('CLASSPATH=/data/local/tmp/feeder.jar app_process / com.cockpitlab.car.FeederCheck 2>&1')
+    for l in x.split('\n'):
+        if l[:2] in ('通过', '失败'):
+            say(l[:2] == '通过', l[3:])
+    say('全部通过' in x, '送图线程都对', x[-800:])
+
+
+# ---------------------------------------------------------------- 环视
+
+# 假画面里四边的天空各是一种颜色，看颜色就知道是哪一路
+SKY = {'front': lambda r, g, b: b > r + 40 and g > r, 'rear': lambda r, g, b: r > b + 60, 'left': lambda r, g, b: g > r + 25 and g > b, 'right': lambda r, g, b: b > g + 25 and r > g}
+SEATS = {'front': 'q6', 'rear': 'q4', 'left': 'q7', 'right': 'q5'}
+
+
+def sky(screen, box, at=.3):
+    """这一块上边的颜色。at 是从左往右几成的地方：正中间有假画面自己的字牌，两个角是黑的"""
+    l, t, r, b = box
+    x = l + (r - l) * at
+    p = pixels(screen, (x - 20, t + 2, x + 20, t + 30))
+    return tuple(sum(x[i] for x in p) // len(p) for i in range(3))
+
+
+def runs():
+    """四路各是什么情况：{哪边: {on, live, users, fps, lost…}}"""
+    return {x['seat']: x['run'] for x in state()['cams']['list']}
+
+
+def around(q):
+    """停着车，在车机上打开环视"""
+    q.gear('P')
+    wait(lambda: state()['parked'], 20)
+    if state()['cams']['ring']['on']:
+        return
+    t = time.time()
+    do('camSet', set={'ring': True})
+    say(wait(lambda: state()['cams']['ring']['on'], 20, .2), '打开了环视', state()['cams']['ring'])
+    note(f'查这台车能不能用，花了 {time.time() - t:.1f} 秒')
+    l = {x['seat']: x['id'] for x in state()['cams']['list']}
+    say(l == SEATS, '前后左右四路的位置对', l)
+    say(wait(lambda: state()['cams']['hold'] is None, 12), '停着车，可以打开', state()['cams']['hold'])
+
+
+def tiles():
+    """影像页上的几格：{哪一路: (写着什么, 左, 上, 右, 下)}，屏上的像素"""
+    at = inner('BoardActivity')
+    l = json.loads(APP.run("""JSON.stringify((() => { const o = DK.frame.getBoundingClientRect(), k = devicePixelRatio;
+        return [].map.call(DK.frame.contentDocument.querySelectorAll('.cam'), e => { const b = e.getBoundingClientRect();
+            return [e.dataset.v, e.firstChild.textContent, (o.left + b.left) * k, (o.top + b.top) * k, (o.left + b.right) * k, (o.top + b.bottom) * k]; }); })())"""))
+    return {x[0]: (x[1], at[0] + x[2], at[1] + x[3], at[0] + x[4], at[1] + x[5]) for x in l}
+
+
+def inner(name):
+    """一个页面除去系统栏，自己能画的那一块：左上右下"""
+    b = next((b for b in sh('dumpsys window windows').split('Window #') if f'.{name}}}' in b.split('\n')[0]), '')
+    m = re.search(r' content=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', b)
+    return tuple(map(int, m.groups())) if m else (0, 0, 0, 0)
+
+
+def ring(q):
+    """影像页、打转向时中控和仪表上的小窗、挂 R 挡、原厂占用以后自己回来、悬浮窗"""
+    around(q)
+    page('eyes')
+    t, seen = time.time(), {}
+
+    def shown():
+        for k, x in tiles().items():
+            if not x[0] and k not in seen:
+                seen[k] = time.time() - t
+        return len(seen) == 4
+    say(wait(shown, 60, .3), '影像页上四路都有画面', tiles())
+    note('影像页，打开以后：' + '，'.join(f'{k} {v:.1f} 秒' for k, v in seen.items()))
+    time.sleep(1)
+    look('影像页', 'center')
+    for seat, k in SEATS.items():
+        b = tiles()[k][1:]
+        say(rich(pixels('center', b)) and SKY[seat](*sky('center', b)), f'影像页上{dict(front="前", rear="后", left="左", right="右")[seat]}面那一格是它自己的画面', sky('center', b))
+
+    # ---------------------------------------------------------------- 转向小窗
+    no = refused(lambda: do('camSet', set={'turn': True}))
+    say('标对了位置' in no, '没看过位置，不能打开转向小窗', no)
+    do('camSure')
+    no = refused(lambda: do('camSet', set={'turn': True, 'turnAt': 'both'}))
+    say('投一次' in no or out('cluster')['trusted'], '仪表没投过，不能弹到仪表上', no)
+    cast()
+    do('camSet', set={'turn': True, 'turnAt': 'both', 'turnKeep': 0})
+    leave()
+    q.gear('D')
+    q.say('speed', 30)
+    say(wait(lambda: all(runs()[k]['live'] for k in ('left', 'right')), 40), '开着车，左右两路先热着', runs())
+    say(not windows(), '没打转向时没有小窗', windows())
+    for i in range(4):
+        for name, seat in (('左', 'left'), ('右', 'right')):
+            q.turn(name)
+            w = wait(lambda: len(windows()) == 2 and windows(), 6, .1)
+            say(w, f'打{name}转，中控和仪表都弹出小窗', windows())
+            # 截图很费模拟器，前三轮只量时间
+            if w and i == 3:
+                for title, *box in w:
+                    s = 'center' if title == SIDE else 'cluster'
+                    say(wait(lambda: SKY[seat](*sky(s, box)) and rich(pixels(s, box)), 6, .1), f'{"中控" if s == "center" else "仪表"}的小窗里是{name}边', sky(s, box))
+                look(f'仪表-{name}转')
+                look(f'中控-{name}转', 'center')
+            n = i * 2 + (name == '右') + 1
+            say(wait(lambda: all(len(logs('小窗', x)) >= n for x in ('中控的转向小窗', '仪表的转向小窗')), 6, .3), '两块都有画面了', logs('小窗')[-3:])
+            q.turn('')
+            say(wait(lambda: not windows(), 6, .1), '回正就收', windows())
+    for what in ('中控的转向小窗', '仪表的转向小窗'):
+        l = [int(m[1]) for x in logs('小窗', what) for m in [re.search(r'等了 (\d+) 毫秒有画面', x)] if m]
+        note(f'{what}，从灯亮到有画面：{l} 毫秒')
+        say(len(l) >= 8, f'{what}每次都有画面', l)
+
+    q.turn('左')
+    if w := wait(lambda: [x for x in windows() if x[0] == SIDE]):
+        tap((w[0][1] + w[0][3]) / 2, (w[0][2] + w[0][4]) / 2)
+    say(wait(lambda: not windows(), 5), '点一下小窗就收', windows())
+    time.sleep(2)
+    say(not windows(), '这一次转向不再弹', windows())
+    q.turn('')
+    time.sleep(3)
+
+    # ---------------------------------------------------------------- 原厂在用
+    q.say('speed', 5)
+    q.turn('左')
+    say(wait(lambda: len(windows()) == 2), '下一次打转向又会弹', windows())
+    q.gear('R')
+    say(wait(lambda: not [x for x in windows() if x[0] == SIDE], 8), '挂 R 挡，中控让给原厂的倒车影像', windows())
+    q.turn('')
+    q.say('camTaken', 2)
+    say(wait(lambda: logs('环视', '原厂在用摄像头'), 15), '知道原厂在用摄像头')
+    wait(lambda: not any(runs()[k]['live'] for k in ('left', 'right')), 20)
+    note(f'原厂占着的时候：{ {k: (v["on"], v["live"]) for k, v in runs().items()} }')
+    time.sleep(8)
+    q.say('camTaken', 0)
+    q.gear('D')
+    t = time.time()
+    say(wait(lambda: all(runs()[k]['live'] for k in ('left', 'right')), 90), '原厂用完，两路自己回来', f'{runs()} {logs("环视")[-6:]}')
+    note(f'原厂用完 {time.time() - t:.0f} 秒后都回来了')
+    q.say('speed', 30)
+    q.turn('右')
+    w = wait(lambda: [x for x in windows() if x[0] == SIDE])
+    say(w and wait(lambda: SKY['right'](*sky('center', w[0][1:])), 8), '回来以后打转向，小窗里有画面', windows())
+    q.turn('')
+    wait(lambda: not windows())
+
+    # ---------------------------------------------------------------- 悬浮窗
+    do('camSet', set={'turn': False, 'float': True, 'floatWhat': 'gauge'})
+    w = wait(lambda: [x for x in windows() if x[0] == SIDE])
+    say(w and wait(lambda: rich(pixels('center', w[0][1:])), 20), '悬浮窗里是小仪表', w)
+    look('悬浮窗-小仪表', 'center')
+    do('camSet', set={'floatWhat': 'left'})
+    w = wait(lambda: [x for x in windows() if x[0] == SIDE])
+    say(w and wait(lambda: SKY['left'](*sky('center', w[0][1:])), 20), '换成左边的摄像头，也有画面', w)
+    look('悬浮窗-左边', 'center')
+    _, l, t, r, b = wait(lambda: [x for x in windows() if x[0] == SIDE])[0]
+    sh(f'input swipe {(l + r) // 2} {(t + b) // 2} {(l + r) // 2 - 900} {(t + b) // 2 + 300} 500')
+    n = wait(lambda: [x for x in windows() if x[1] < l - 500])
+    say(n, '能拖到别处', windows())
+    do('camSet', set={'float': False})
+    say(wait(lambda: not windows()), '关掉悬浮窗')
+    do('camSet', set={'float': True})
+    w = wait(lambda: [x for x in windows() if x[0] == SIDE])
+    say(w and n and abs(w[0][1] - n[0][1]) < 60, '再打开还在拖过去的地方', f'{n} {w}')
+    sh('input keyevent 223; sleep 2; input keyevent 224')
+    say(wait(lambda: windows()), '熄屏再亮，悬浮窗还在')
+
+    # ---------------------------------------------------------------- 收掉
+    do('camSet', set={'float': False})
+    do('camSet', set={'ring': False})
+    say(wait(lambda: not q.filming(), 40, .5), '关掉环视，仪表系统里的录像程序都停了', f'{q.filming()} {logs("环视")[-6:]}')
+    note('；'.join(x for x in logs('环视') if '已停掉' in x)[-300:])
+    do('stop', out='cluster')
+    q.gear('P')
+    q.say('speed', 0)
+    open_app()
+
+
+def why(q):
+    """没有画面时说清卡在哪；要先敲门的防火墙；应用突然没了，下次启动收拾干净。以前来过画面的就不敲门了，所以排在别的环视前面"""
+    words = lambda: [x[0] for x in tiles().values()]
+    fine = lambda: len(words()) == 4 and not any(words())
+    told = lambda: any(x and '正在' not in x for x in words())
+
+    def again(k, v):
+        """关掉环视，换一种毛病，再打开来看"""
+        do('camSet', set={'ring': False})
+        wait(lambda: not q.filming(), 40, .5)
+        q.say(k, v)
+        around(q)
+        page('eyes')
+    again('camWall', 2)
+    say(wait(told, 60), '防火墙一直挡着：写了原因', words())
+    note('格子里写的：' + '；'.join(sorted(set(words()))))
+    again('camWall', 1)
+    t = time.time()
+    say(wait(fine, 120, 1), '防火墙要先敲门：敲过就有画面', words())
+    note(f'{time.time() - t:.0f} 秒后四路都有了。' + '；'.join(logs('环视', '敲过门以后画面才来')[-1:]))
+    q.say('camWall', 0)
+    again('camQuit', 1)
+    say(wait(told, 60), '录像程序自己退出：写了原因', words())
+    note('格子里写的：' + '；'.join(sorted(set(words()))))
+    say(logs('环视', 'input is busy'), '它说的那句话记进了日志', logs('环视')[-6:])
+    q.say('camQuit', 0)
+    say(wait(fine, 120, 1), '好了自己回来', words())
+
+    # 登录一断，录像程序有的跟着没，有的留着。这里看留着的
+    q.say('camHardy', 1)
+    was = q.filming()
+    sh(f'am force-stop {CAR}')
+    time.sleep(3)
+    say(len(was.split()) == 4 and q.filming() == was, '应用突然没了，四路录像程序还在跑', f'{was} → {q.filming()}')
+    global FROM
+    FROM = int(sh('date +%s')) * 1000
+    open_app()
+    say(wait(lambda: len([x for x in logs('环视') if '已停掉' in x]) >= len(was.split()), 60, 1), '下次启动，把上次留下的录像程序停掉', f'{was}：{logs("环视")[-8:]}')
+    q.say('camHardy', 0)
+    do('camSet', set={'ring': False})
+    wait(lambda: not q.filming(), 40, .5)
+
+
+def cams(q):
+    """仪表和 HUD 的画面里自己放的摄像头：只换布局，看它怎么要、要到了没有、不要了收不收"""
+    cam = lambda seat, x, y, w, h, **k: item('cam', x, y, w, h, **dict({'p': {'seat': seat}}, **k))
+    around(q)
+    dial, hud = cast(), cast('hud')
+    # 页上的每一块：[哪边, 有没有画面, 写着什么]
+    items = lambda p: json.loads(p.run("JSON.stringify((window.stage && stage.board ? stage.board.all('cam') : []).map(o => [o.q.p.seat, !!o.on, o.say || '']))"))
+    lit = lambda p, n: (lambda l: len(l) == n and all(x[1] for x in l))(items(p))
+    t = time.time()
+    do('web', set={'cluster': 'cams'})
+    say(wait(lambda: lit(dial, 2), 30, .1), '模板“两侧影像”：网页知道两块都有画面', items(dial))
+    note(f'换上模板 {time.time() - t:.1f} 秒后有画面')
+    say(wait(lambda: SKY['left'](*sky('cluster', (612, 130, 952, 356))) and SKY['right'](*sky('cluster', (1200, 130, 1302, 356))), 6), '左边是左，右边是右')
+    look('两侧影像')
+    both = [cam('left', 612, 130, 340, 226), cam('right', 780, 130, 340, 226)]
+    for name, l in (('right', both), ('left', both[::-1])):
+        lay(*l)
+        say(wait(lambda: SKY[name](*sky('cluster', (800, 130, 940, 356), .5)) and lit(dial, 2), 8), '叠在一起，后面的在上面', f'该是 {name}：{sky("cluster", (800, 130, 940, 356), .5)}，{items(dial)}')
+    lay(cam('left', 700, 200, 400, 300, a=70, f=30, fs='lr'))
+    solid = lambda x, y: pixels('cluster', (x - 8, y - 8, x + 8, y + 8))[0][3]
+    say(wait(lambda: solid(900, 350) in range(170, 188) and solid(900, 212) in range(170, 188) and solid(712, 350) < 60 and lit(dial, 1), 8), '七成的透明度，只淡左右两边', [solid(900, 350), solid(900, 212), solid(712, 350)])
+    lay(cam('left', 700, 200, 400, 300, f=20), bg='theme')
+    say(wait(lambda: SKY['left'](*sky('cluster', (700, 260, 1100, 500))) and lit(dial, 1), 10), '有主题打底也露得出来', sky('cluster', (700, 260, 1100, 500)))
+    look('主题里的摄像头')
+    lay(cam('right', 300, 20, 150, 94), item('speed', 100, 80, 120, 80), name='hud')
+    say(wait(lambda: lit(hud, 1), 15, .1), 'HUD 上的一小块有画面', items(hud))
+    look('HUD上的摄像头', 'hud')
+
+    q.say('camMute', 1 << int(SEATS['left'][1]))
+    seen = []
+
+    def cut():
+        for x in items(dial):
+            if x[2] not in seen:
+                seen.append(x[2])
+        return any(x and '正在' not in x for x in seen)
+    say(wait(cut, 20, .1), '画面停了，网页写上原因', seen)
+    note('写的是：' + '，'.join(x for x in seen if x))
+    say(wait(lambda: not SKY['left'](*sky('cluster', (700, 260, 1100, 500))), 5), '那一块不留停住的画面')
+    q.say('camMute', 0)
+    say(wait(lambda: lit(dial, 1), 60, .2), '好了自己回来', items(dial))
+
+    q.say('camLoss', 1.5)
+    q.say('camSwap', 40)
+    time.sleep(6)
+    say(runs()['left']['live'] and lit(dial, 1), '丢包、乱序时画面还在', runs()['left'])
+    note(f'丢 1.5%、四成乱序：{runs()["left"]}')
+    q.say('camLoss', 0)
+    q.say('camSwap', 0)
+    plain()
+    say(wait(lambda: not any(x['users'] for x in runs().values()), 10), '两块屏都换成没有摄像头的，就没人在看了', runs())
+    do('camSet', set={'ring': False})
+    wait(lambda: not q.filming(), 40, .5)
+    do('stop', out='hud')
+
+
+# ---------------------------------------------------------------- 鸣野那边
+
+
+def ball(q):
+    """仪表盘开着，离开应用就有悬浮球，不管它自己的开关；关掉仪表盘，按原来的开关"""
+    there = lambda: windows(CAR)
+
+    def away(want, what):
+        leave()
+        ok = wait(there, 6) if want else not wait(there, 3)
+        say(ok, what, there())
+        return there()
+    api('settings', ball=True)
+    away(True, '仪表盘开着、悬浮球开着：离开应用，球在')
+    open_app()
+    APP.run("deckSide('talk'); 1")
+    say(wait(lambda: not there(), 6), '回到喊话这边，球就藏起来', there())
+    api('settings', ball=False)
+    w = away(True, '仪表盘开着、悬浮球关着：离开应用，球也在')
+    look('悬浮球', 'center')
+    if w:
+        tap((w[0][1] + w[0][3]) / 2, (w[0][2] + w[0][4]) / 2)
+        say(wait(lambda: 'BoardActivity' in front(), 8), '点一下就回来了', front())
+    open_app()
+    turn(False)
+    away(False, '仪表盘关了、悬浮球关着：没有球')
+    open_app()
+    api('settings', ball=True)
+    away(True, '仪表盘关了、悬浮球开着：球在')
+    open_app()
+    say(turn(True), '仪表盘又打开了')
+
+
+def howl(q):
+    """声浪跟随行车：仪表盘开着，数从座舱拿，自己不另连；关着，自己连总线，停了就断干净"""
+    now = lambda: APP.run('H.rev(0, 0)').split('|')
+
+    def near(rpm, kmh, gas):
+        """转速、车速、油门都跟上了"""
+        x = now()
+        return abs(int(x[11]) - rpm) < 30 and abs(int(x[2]) / 10 - kmh) < 3 and abs(int(x[8]) - gas) <= 2
+
+    def drive(rpm, kmh, gas):
+        for k, v in (('lever', 5), ('speed', kmh), ('rpm', rpm), ('pedal', gas)):
+            q.say(k, v)
+    api('channel/set', host='10.0.2.2', port=18323)   # 鸣野自己听车速的那条日志，也接到假的 QNX
+    page('cluster')
+    # 模拟器的型号对不上坦克 400，仪表盘关了以后它不敢自己连，选过这一份就行，要停着车选
+    drive(0, 0, 0)
+    q.gear('P')
+    wait(lambda: state()['parked'], 20)
+    do('spec', do='use', id='tank400-hi4t-2024')
+    # 头一次读总线也要停着，平安读满 20 秒，开起来才接着读
+    say(wait(lambda: 'busGoodAsk' in own('cat files/cockpit/bus.json'), 60, 1), '停着车，头一次读总线没事')
+    base = links()
+    drive(1800, 42, 30)
+    say(wait(lambda: api('rev')['rev']['speed'], 40, 1), '鸣野读得到车速', api('rev')['rev'])
+    no = refused(lambda: api('rev', op='follow', on=True))
+    say(not no and api('rev')['rev']['on'], '仪表盘开着，声浪跟上了', no)
+    say(wait(lambda: near(1800, 42, 30), 15), '车速、转速、油门是座舱读到的', now())
+    say(links() == base > 0, '没有另连总线', f'{base} → {links()}')
+    t = time.time()
+    drive(2600, 42, 55)
+    say(wait(lambda: near(2600, 42, 55), 8, .1), '踩油门，跟着变', now())
+    note(f'变了以后 {time.time() - t:.1f} 秒跟上')
+    turn(False)
+    say(wait(lambda: links() and near(2600, 42, 55), 40, 1), '关掉仪表盘，自己连总线，接着跟', f'{now()} {links()} 条 {api("rev")["rev"]["reads"]}')
+    t = time.time()
+    drive(1500, 36, 12)
+    say(wait(lambda: near(1500, 36, 12), 8, .1), '自己连的也跟着变', now())
+    note(f'变了以后 {time.time() - t:.1f} 秒跟上，连着 {links()} 条')
+    api('rev', op='bus', on=False)
+    say(wait(lambda: not links() and api('rev')['rev']['on'], 15), '不让读总线就断开，声浪还响着', links())
+    api('rev', op='bus', on=True)
+    say(wait(lambda: links() and near(1500, 36, 12), 40, 1), '又让读，自己连上', f'{now()} {links()} 条')
+    api('rev', op='follow', on=False)
+    say(wait(lambda: not links(), 15), '停了就断干净', links())
+    say(turn(True) and page('cluster'), '仪表盘又打开了')
+    say(wait(lambda: links() == base, 60), '座舱自己又连上了', links())
+    drive(0, 0, 0)
+    q.gear('P')
+
+
+# ---------------------------------------------------------------- 采集工具
+
+
+def capture(q):
+    """从“设置 → 诊断 → 采集工具”进去，录一份停车采集，看包里有没有该有的，再存到下载目录"""
+    q.gear('P')
+    for o in ('cluster', 'hud'):
+        do('stop', out=o)
+    page('set')
+    press = lambda what: wait(lambda: APP.run(f"(e => {{ if (e) e.click(); return !!e; }})(DK.frame.contentDocument.querySelector('{what}'))"), 8)
+    press('[data-do=at][data-v=check]')
+    press('[data-do=tools]')
+    say(wait(lambda: 'ToolsActivity' in front(), 10), '“设置 → 诊断”里的“采集工具”打开了', front())
+
+    def hit(x, y):
+        """这几页是画出来的，没有按钮可找，照 CenterUi 里的位置点。负数是从右边、下边量"""
+        l, t, r, b = inner('ToolsActivity')
+        k = min((r - l) / 2736, (b - t) / 980)
+        tap((l if x > 0 else r) + x * k, (t if y > 0 else b) + y * k)
+    ph = lambda: state()['capture']
+    time.sleep(1.5)
+    look('采集工具', 'center')
+    hit(-1036, 528)
+    say(wait(lambda: ph() == 'steps', 15), '停车采集开始了', f'{ph()} {state()["say"]}')
+    look('采集-第一步', 'center')
+    # 头一步是八秒别动，到点自己往下走。刚换步骤的 0.3 秒里按了不算
+    time.sleep(9)
+    for i in range(6):
+        hit(600, -115)
+        time.sleep(1.2)
+    bright = 78 if sh('settings --user current get system screen_brightness') == '77' else 77
+    sh(f'settings --user current put system screen_brightness {bright}')
+    time.sleep(2)
+    hit(-420, -188)
+    t = time.time()
+    say(wait(lambda: ph() != 'steps', 15), '动作不做了，去读参数', ph())
+    say(wait(lambda: ph() == 'idle', 420, 2), '采完了', f'{ph()} {state()["say"]}')
+    note(f'读参数花了 {time.time() - t:.0f} 秒')
+    l = logs('采集', '已存好')
+    say(l, '包存好了', logs('采集')[-6:])
+    name = re.search(r'采集_\w+\.zip', l[-1])[0]
+    b = adb('exec-out', 'run-as', CAR, '--user', ME, 'cat', f'files/cockpit/captures/{name}', raw=True)
+    z = zipfile.ZipFile(io.BytesIO(b))
+    text = lambda n: z.read(n).decode('utf-8', 'replace') if n in z.namelist() else ''
+    info, line = json.loads(text('info.json') or '{}'), text('timeline.txt')
+    did = [x['did'] for x in info.get('steps', [])]
+    say(did.count('next') >= 5, '做过的动作记下来了', did)
+    say(line.count('\nQ ') > 100, 'QNX 日志录进来了', f'{line.count(chr(10) + "Q ")} 行')
+    say(re.search(rf'\nS \d+ system/screen_brightness \S+ -> {bright}\n', line), '系统设置一变就记下来', re.findall(r'\nS .*', line)[:5])
+    for n, want, what in (('android/displays.txt', r'(?s)1920x720.*480x240|480x240.*1920x720', '仪表和 HUD 两块副屏'), ('android/build.txt', r'SDK_INT = 28', '系统版本'),
+                          ('android/getprop.txt', r'\[ro\.build\.version\.sdk\]: \[28\]', '系统属性'), ('qnx/pidin-ar.txt', 'screen', 'QNX 进程表')):
+        say(re.search(want, text(n)), f'{what}（{n}）', text(n)[:200] or '没有这个文件')
+    miss = [f'{x["name"]}：{x["note"]}' for x in info.get('items', []) if not x['ok']]
+    note(f'一共读 {len(info.get("items", []))} 项，没读到 {len(miss)} 项。包 {len(b) // 1024} KB')
+    no = sh('getprop ro.serialno')
+    say(not no or no not in line + text('android/getprop.txt'), '序列号没有进包')
+    time.sleep(1)
+    look('采集-包', 'center')
+    hit(-416 if state().get('tell', {}).get('on') else -664, 394)
+    there = lambda: [x for x in do('files', do='list', root='shared', path='')['items'] if x['name'] == name]
+    say(wait(there, 10), '点“存到下载目录”，包就到了车机的下载目录', f'{there()} {state()["say"]}')
+    say([x['size'] for x in there()] == [len(b)], '一个字节不差', there())
+    sh('input keyevent BACK')
+    say(wait(lambda: 'BoardActivity' in front(), 8), '返回键回到鸣野', front())
+
+
+# ---------------------------------------------------------------- 重启
+
+
+def boot(q):
+    """车机重启：没人碰应用，仪表自己亮起来，数据也接上"""
+    q.gear('P')
+    cast()
+    plain()
+    sh(f'run-as {CAR} --user {ME} am startservice --user {ME} -n {CAR}/com.cockpitlab.car.CockpitService -a quit')
+    time.sleep(3)
+    sh(f'am force-stop {CAR}')
+    # 稳定用过两次的屏，两分钟内断电才不上锁。这里把账补上，不用真等
+    f = 'files/cockpit/settings.json'
+    s = json.loads(own(f'cat {f}'))
+    s['good.cluster'] = 3
+    own(f'echo {base64.b64encode(json.dumps(s).encode()).decode()} | base64 -d > {f}')
+    open_app()
+    say(wait(lambda: out('cluster')['state'] == 'on', 40, .5), '打开应用，仪表自己投上', out('cluster'))
+    sh('sync')
+    adb('reboot')
+    time.sleep(10)
+    print(subprocess.run([sys.executable, ROOT / 'tools/emu.py', 'start', '--wait', '240'], capture_output=True, encoding='utf-8', errors='replace', env=dict(ENV, PYTHONUTF8='1')).stdout.strip())
+    t = time.time()
+    # 用着用着重启的，应用会多等一会儿：启动一分钟后才投
+    say(wait(lambda: ':cluster' in alive() and rich(pixels('cluster')), 150, 2), '重启后没人碰，仪表自己投上', alive())
+    note(f'屏接上后 {time.time() - t:.0f} 秒投上，开机 {float(sh("cat /proc/uptime").split()[0]):.0f} 秒')
+    say('BoardActivity' not in front(), '没有自己打开界面', front())
+    say(wait(lambda: DIAL.run("Live.get('gear')") == 'P', 40), '实车数据也接上了', DIAL.run("JSON.stringify([Live.get('gear'), Live.get('speed')])"))
+    time.sleep(2)
+    look('开机自动投')
+    open_app()
+    do('stop', out='cluster')
+
+
+# ---------------------------------------------------------------- 放着跑
+
+
+def weigh():
+    """各进程现在占的：{进程: (内存 MB, 线程, 打开的文件, 处理器用过几秒)}"""
+    r = {}
+    for who, pid in alive().items():
+        x = sh(f'dumpsys meminfo {pid} | grep -m1 TOTAL; grep Threads /proc/{pid}/status; cut -d" " -f14,15 /proc/{pid}/stat; run-as {CAR} --user {ME} ls /proc/{pid}/fd | wc -l').split('\n')
+        if len(x) >= 4 and 'TOTAL' in x[0]:
+            r[who] = (int(x[0].split()[1]) / 1024, int(x[1].split()[1]), int(x[3]), sum(map(int, x[2].split())) / 100)
+    return r
+
+
+def soak(q, minutes=30):
+    """投着两块屏、数据在走，座舱的页面开着一半时间，再退到后台一半时间。涨个不停的就是漏"""
+    cast()
+    cast('hud')
+    plain()
+    do('demo', on=True)
+    page('cluster')
+    time.sleep(20)
+    rows, t0 = [], time.time()
+    with open(OUT / 'soak.csv', 'w', encoding='utf-8', newline='\n') as f:
+        f.write('分钟,在哪,进程,内存MB,线程,打开的文件,处理器秒\n')
+        for i in range(minutes + 1):
+            time.sleep(max(0, t0 + i * 60 - time.time()))
+            where = '前台' if i <= minutes // 2 else '后台'
+            w = weigh()
+            rows.append((i, where, w))
+            for k, v in w.items():
+                f.write(f'{i},{where},{k or "鸣野"},{v[0]:.1f},{v[1]},{v[2]},{v[3]:.1f}\n')
+            f.flush()
+            note(f'{i} 分钟 {where}　' + '　'.join(f'{k or "鸣野"} {v[0]:.0f}MB {v[1]}线程 {v[2]}文件' for k, v in w.items()))
+            if i == minutes // 2:
+                # 退到后台时演示数据会自己停，换成假的 QNX 一直报着车速
+                leave()
+                q.gear('D')
+                q.road = True
+    q.road = False
+    q.gear('P')
+    q.say('speed', 0)
+    for where in ('前台', '后台'):
+        # 头几分钟还在装东西，不算
+        part = [(i, w) for i, h, w in rows if h == where][4:]
+        for who in ('', ':cockpit', ':cluster', ':hud'):
+            l = [(i, w[who]) for i, w in part if who in w]
+            if len(l) < 5:
+                say(False, f'{where}：{who or "鸣野"} 一直在', len(l))
                 continue
-            asked += 1
-            if asked == 6:
-                shot('没有弹窗')
-                say(False, '“允许 USB 调试”弹出来了', ' | '.join(t for t, x, y in l)[:900] + '\n' + sh('logcat -d -s UsbDebuggingManager adbd')[-1200:])
-                c.post('/api/capture', {'do': 'skip'} if ph == 'read' else {'do': 'read'})
-        elif ph == 'steps' and step:
-            step(c, s)
-        time.sleep(.25)
-    say(False, f'{limit} 秒内采完', json.dumps(s, ensure_ascii=False)[:900])
-    return s
+            name, n = who or '鸣野', len(l)
+            mx = sum(i for i, _ in l) / n
+            up = [sum((i - mx) * (v[k] - sum(x[k] for _, x in l) / n) for i, v in l) / sum((i - mx) ** 2 for i, _ in l) for k in range(3)]
+            cpu = (l[-1][1][3] - l[0][1][3]) / (l[-1][0] - l[0][0]) / 60 * 100
+            say(up[0] < 1 and up[1] < .3 and up[2] < .5, f'{where}：{name} 没有一直涨', f'每分钟 内存 {up[0]:+.2f} MB，线程 {up[1]:+.2f}，文件 {up[2]:+.2f}')
+            note(f'{where} {name}：内存 {l[0][1][0]:.0f} → {l[-1][1][0]:.0f} MB（每分钟 {up[0]:+.2f}），线程 {l[0][1][1]} → {l[-1][1][1]}，文件 {l[0][1][2]} → {l[-1][1][2]}，处理器 {cpu:.0f}%')
+    open_app()
 
 
-def extra(c, *lines):
-    """照清单补采一次，返回打开的包"""
-    s = c.post('/api/capture', {'do': 'start', 'mode': 'extra', 'list': list(lines)})
-    say(s['phase'] != 'idle', '开始补采', s['said'])
-    return pack(c, follow(c, limit=120)['packs'][0]['name'])
+# ---------------------------------------------------------------- 开头和结尾
+
+PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, cams, ball, howl, capture, boot)}
 
 
-def pack(c, name):
-    f = OUT / name
-    f.write_bytes(c.pull('captures', name))
-    look.main([str(f)])
-    return zipfile.ZipFile(f)
-
-
-def text(z, n):
-    return z.read(n).decode('utf-8', 'replace') if n in z.namelist() else None
-
-
-def has(z, *want):
-    for n, pattern, what in want:
-        s = text(z, n)
-        say(s is not None and re.search(pattern, s) is not None, f'{what}（{n}）', lack(z) if s is None else '内容不对：' + s[:300])
-
-
-def lack(z):
-    """包里少了文件时，应用自己记的原因"""
-    why = [f'{x["file"]} {x["note"]}' for x in json.loads(text(z, 'info.json') or '{}').get('items', []) if not x['ok']]
-    return '没有这个文件。没读到的：' + ('；'.join(why)[:900] or '一项都没记')
+def ready(apk):
+    """装好，给好权限，走完第一次打开，打开仪表盘"""
+    global ME
+    ME = sh('am get-current-user') or '0'
+    note(f'安卓 {sh("getprop ro.build.version.release")}，当前用户 {ME}，副屏 {ask("list").decode().split(chr(10))[:-1]}')
+    sh(f'settings put global verifier_verify_adb_installs 0; settings put global package_verifier_enable 0; am force-stop {CAR}')
+    for f, pkg in ((ROOT / 'dist/prop-hvac.apk', HVAC), (ROOT / 'dist/prop-stage.apk', PROPS), *([(apk, CAR)] if apk != '-' else [])):
+        adb('uninstall', pkg)
+        r = adb('install', '-g', f, timeout=180)
+        if 'Success' not in r:
+            raise SystemExit(f'装不上 {f}：{r[-600:]}')
+    if apk == '-':
+        sh(f'pm clear --user {ME} {CAR}')
+    # 数据清空以后权限也没了，要的都再给一遍
+    risky = set(re.findall(r'permission:(\S+)', sh('pm list permissions -g -d')))
+    for pkg in (HVAC, PROPS, CAR):
+        sh(f'appops set --user {ME} {pkg} SYSTEM_ALERT_WINDOW allow; ' + '; '.join(f'pm grant --user {ME} {pkg} {p}' for p in risky & set(re.findall(r'[\w.]+\.[A-Z_]+', sh(f'dumpsys package {pkg}')))))
+    if 'DEBUGGABLE' not in sh(f'dumpsys package {CAR} | grep flags='):
+        raise SystemExit('要一个能调试的车机包')
+    sh('svc wifi enable; logcat -G 8M; logcat -c; input keyevent 224')
+    if not open_app(''):
+        raise SystemExit('鸣野打不开：' + sh('logcat -d -b crash -t 60'))
+    key = lambda t: APP.run(f"(l => {{ if (l[0]) l[0].click(); return !!l[0]; }})([].filter.call(document.querySelectorAll('button,.btn'), e => e.textContent.trim() === '{t}' && e.offsetParent))")
+    for i in range(8):
+        if not key('知道了') and not key('跳过') and i > 3:
+            break
+        time.sleep(.9)
+    say(turn(True) and page('cluster'), '仪表盘打开了', APP.run('JSON.stringify(S.deck)'))
+    if not state()['qnx']:
+        do('qnxlink', on=True)
+    plain()
 
 
 def clean():
-    """两个应用都没有闪退、没有卡死"""
-    l = sh('logcat -d -b crash')
+    """没有闪退、没有卡死"""
+    l, a = sh('logcat -d -b crash'), sh(f'logcat -d | grep "ANR in {CAR}"', 90)
     (OUT / 'crash.txt').write_text(l, encoding='utf-8')
-    (OUT / 'logcat.txt').write_text(sh('logcat -d', timeout=90), encoding='utf-8')
-    k = l.find('com.cockpitlab')
+    (OUT / 'logcat.txt').write_text(sh('logcat -d', 90), encoding='utf-8')
+    (OUT / 'box.jsonl').write_text(own('cat files/cockpit/logs/*'), encoding='utf-8')
+    k = l.find(CAR)
     say(k < 0, '没有闪退', l[max(0, k - 300):k + 1500])
-    a = stuck((OUT / 'logcat.txt').read_text(encoding='utf-8'))
-    say(not a, '没有卡死', '\n'.join(a[:3]))
+    say(not a, '没有卡死', a[:600])
 
 
-def stuck(log):
-    """系统说过没有响应的那几次。模拟器没有显卡，头一次画什么都要好几秒，界面只是在等它画完：那种只记一笔。
-    要看得到系统存的记录才分得清，所以只有能 root 的手机模拟器上这样分"""
-    a = re.findall(r'ANR in com\.cockpitlab\S*.*', log)
-    if not a:
-        return a
-    t = sh("for f in /data/anr/anr_*; do grep -am1 'Cmd line:' $f; grep -am1 -A 30 '^\"main\" prio' $f; echo =====; done")
-    slow = [x for x in t.split('=====') if 'com.cockpitlab' in x and re.search('DrawFrameTask|[sS]yncAndDrawFrame', x)]
-    if len(slow) < len(a):
-        return a
-    note(f'系统说过 {len(a)} 次没有响应，都是在等模拟器把画面画完')
-    return []
-
-
-def finish(name):
-    end = f'{name}：{"全部通过" if not bad else f"{len(bad)} 项没过：" + "；".join(bad)}，用了 {time.time() - began:.0f} 秒'
-    print(end)
-    if CI:
-        print(f'::notice title={name}::' + '\n'.join([end] + told)[:6000].replace('%', '%25').replace('\n', '%0A'))
-    return 1 if bad else 0
-
-
-# ---------------------------------------------------------------- 车机
-
-
-def lit(png):
-    """一张 PNG 里亮着的点占多少、有几种颜色。不靠文件大小猜：HUD 大半是黑的，画得少文件就小"""
-    at, d, w, h, kind = 8, b'', 0, 0, 0
-    while at < len(png):
-        n, t = struct.unpack('>I4s', png[at:at + 8])
-        b = png[at + 8:at + 8 + n]
-        at += n + 12
-        if t == b'IHDR':
-            w, h, _, kind = struct.unpack('>IIBB', b[:10])
-        elif t == b'IDAT':
-            d += b
-    k = {2: 3, 6: 4}[kind]
-    d, row, old, on, seen = zlib.decompress(d), w * k, bytes(w * k), 0, set()
-    for y in range(h):
-        f, r = d[y * (row + 1)], bytearray(d[y * (row + 1) + 1:(y + 1) * (row + 1)])
-        for i in range(row):
-            a, u, c = r[i - k] if i >= k else 0, old[i], old[i - k] if i >= k else 0
-            if f == 4:
-                p = a + u - c
-                q = min((abs(p - a), 0, a), (abs(p - u), 1, u), (abs(p - c), 2, c))[2]
-            else:
-                q = (0, a, u, a + u >> 1)[f]
-            r[i] = r[i] + q & 255
-        old = r
-        for x in range(0, row, k):
-            if max(r[x:x + 3]) > 60:
-                on += 1
-                seen.add((r[x] >> 4, r[x + 1] >> 4, r[x + 2] >> 4))
-    return on / (w * h), len(seen)
-
-
-def pictures(c):
-    """仪表和 HUD 各投一次：画面要自己出来、一直在动，收回后画面进程要退干净"""
-    find = lambda o: o['windows'] if 'windows' in o else next((x for x in map(find, [v for v in o.values() if isinstance(v, dict)]) if x), None)
-    for out, name in (('cluster', '仪表'), ('hud', 'HUD')):
-        # 应用退到后台会关掉演示数据，下面正好退过。没有数据的 HUD 差不多是空的
-        c.do('demo', on=True)
-        s = c.get('/api/state')
-        at = next(o['pick'] for o in s['outs'] if o['id'] == out)
-        # 1920×720 的有两块，编号大的那块在原厂仪表上面
-        want = max(x['id'] for x in s['screens'] if (x['w'], x['h']) == ((1920, 720) if out == 'cluster' else (480, 240)))
-        say(at == want, f'{name}自己认对了屏', f'认成了屏 {at}，应该是 {want}')
-        c.do('project', out=out, display=at, parked=True)
-        c.do('confirm', out=out)
-        w, end = {}, time.time() + 60
-        while time.time() < end and not w.get('ready'):
-            time.sleep(1)
-            w = next((x for x in find(c.get('/api/report')) or [] if x['out'] == out), {})
-        say(w.get('ready'), f'{name}的画面出来了', str(w))
-        time.sleep(6)
-        l = [next((x for x in find(c.get('/api/report')) or [] if x['out'] == out), {})]
-        time.sleep(4)
-        l.append(next((x for x in find(c.get('/api/report')) or [] if x['out'] == out), {}))
-        say(l[1].get('pulls', 0) > l[0].get('pulls', 0) and not l[1].get('restarts'), f'{name}的画面一直在动，没有重开过', str(l))
-        note(f'{name}：{l[1].get("page")}')
-        j = c.raw('GET', f'/api/shot?screen={out}&w=1920&type=jpg')
-        (OUT / f'{name}.jpg').write_bytes(j)
-        # 仪表铺满一屏；HUD 只有几行字，亮的地方占百分之一就算有
-        part, kinds = (len(j) > 60000, 99) if out == 'cluster' else lit(c.raw('GET', f'/api/shot?screen={out}&w=480&type=png'))
-        say(part > .01 and kinds > 4, f'{name}的画面不是空的', f'{len(j)} 字节，亮着 {part:.1%}，{kinds} 种颜色')
-        if out == 'cluster':
-            # 不按 Home：这个镜像没有地图应用，它的桌面第二次打开就崩，又退回我们这里
-            away, home = '-a android.settings.SETTINGS', f'-n {CAR}/.MainActivity'
-            for go, want, what in ((away, 'on', '切到别的应用，仪表还开着'), (home, 'on', '回到应用，仪表还开着'), (away, 'off', '打开“离开应用时收回画面”再切走，仪表变回原厂'), (home, 'on', '回到应用，仪表自动投回去')):
-                if want == 'off':
-                    c.do('fgonly', on=True)
-                sh('am start ' + go)
-                time.sleep(2)
-                state, end = '', time.time() + 15
-                while time.time() < end and state != want:
-                    time.sleep(1)
-                    state = next(o['state'] for o in c.get('/api/state')['outs'] if o['id'] == out)
-                say(state == want, what, state)
-            c.do('fgonly', on=False)
-        c.do('stop', out=out)
-        time.sleep(4)
-        left = sh(f'ps -A -o ARGS | grep {CAR}:{out} | grep -v grep')
-        say(not left, f'{name}收回后，画面进程退干净了', left)
-    c.do('demo', on=False)
-
-
-def car():
-    f = apk('test-car-*.apk')
-    me = sh('am get-current-user') or '0'
-    note(f'安卓 {sh("getprop ro.build.version.release")}，{sh("getprop ro.build.type")} 版，当前用户 {me}，ro.adb.secure={sh("getprop ro.adb.secure")}')
-    sh(f'pm uninstall {CAR}')
-    install(f, '装上车机应用', '-g')
-    put = lambda name, body: sh(f"run-as {CAR} --user {me} sh -c 'mkdir -p files/cockpit && echo {b64(body)} | base64 -d > files/cockpit/{name}'")
-    put('settings.json', paired())
-    # 应用连自己这台机器的 5555，转一圈回到这台模拟器真正的 adbd。车机的 ADB 走网络，所以把端口也写上：
-    # 不写的话系统以为是插着线调试，一看没插线，“允许 USB 调试”刚弹出来就自己关了
-    WIRES.append(('reverse', 'tcp:5555', f'tcp:{int(emu.SERIAL[-4:]) + 1}'))
-    sh('setprop service.adb.tcp.port 5555; logcat -G 8M; logcat -c')
-    adbd = sh('pidof adbd')
-    note(sh(f'am start -W -n {CAR}/.MainActivity').replace('\n', '，')[-200:])
-    c = link()
-    time.sleep(6)
-    shot('中控页')
-    say(len(c.raw('GET', '/api/shot?screen=center&w=1600&type=jpg')) > 60000, '手机上能看到中控页')
-    c.do('tools', on=True)
-    time.sleep(1.5)
-    shot('采集页')
-
-    s = c.post('/api/capture', {'do': 'start', 'mode': 'park'})
-    say(s['phase'] == 'steps', '开始停车采集', json.dumps(s, ensure_ascii=False)[:600])
-    seen = []
-
-    # 同一台模拟器再跑一遍时，要和上次设的不一样
-    bright = 78 if sh('settings --user current get system screen_brightness').strip() == '77' else 77
-
-    def step(c, s):
-        n = s['step']
-        if n['id'] == 'turn.left' and not seen:
-            seen.append(1)
-            shot('采集中')
-            sh(f'settings --user current put system screen_brightness {bright}')
-            time.sleep(1.2)
-        # 刚换步骤的 0.3 秒里按了不算，所以没走就再按
-        if not n['auto'] and not n['settling']:
-            c.post('/api/capture', {'do': 'next'})
-    s = follow(c, step)
-    shot('采完了')
-    say(s['said'].startswith('已存好'), '停车采集存好了', s['said'])
-    say(told.count(ASKED) == 1, '系统弹出“允许 USB 调试”，点了允许', f'弹了 {told.count(ASKED)} 次')
-    z = pack(c, s['packs'][0]['name'])
-    info = json.loads(text(z, 'info.json'))
-    say([x['did'] for x in info['steps']] == ['next'] * 37, '37 个动作都做完了', str([(x['id'], x['did']) for x in info['steps'] if x['did'] != 'next']))
-    miss = [f"{x['name']}（{x['file']}）：{x['note']}" for x in info['items'] if x['note'] or not x['ok']]
-    note(f'参数一共 {len(info["items"])} 项。没读全的 {len(miss)} 项：\n' + '\n'.join(miss[:60]))
-    slow = sorted(info['items'], key=lambda x: -x['ms'])[:6]
-    note('最慢的几项：' + '，'.join(f'{x["name"]} {x["ms"] / 1000:.1f} 秒' for x in slow))
-    has(z, ('android/displays.txt', r'(?s)1920x720.*480x240|480x240.*1920x720', '仪表和 HUD 两块副屏记下来了'), ('android/window.txt', r'content \d+x\d+', '应用窗口'),
-        ('android/build.txt', r'VERSION\.SDK_INT = 28', '系统版本'), ('android/getprop.txt', r'\[ro\.build\.version\.sdk\]: \[28\]', '系统属性'),
-        ('android/settings.txt', r'(?s)== system\n\S+ = .*== global\n\S+ = ', '系统设置'), ('android/packages.txt', r'== com\.android\.car ', '应用清单'),
-        ('android/services.txt', r'(?m)^car_service$', '服务名单'), ('android/gl.txt', r'renderer ', '显卡'),
-        ('props/list.txt', r'共 \d{2,} 个', '车辆属性清单'), ('props/values.txt', r'0x11600207 区域 0 = ', '车辆属性的值'),
-        ('qnx/pidin-ar.txt', r'screen', 'QNX 进程表'), ('qnx/slog2info.txt', r'tt_gear', 'QNX 全部日志'),
-        ('adb/display.txt', r'DISPLAY MANAGER', '从真的 adbd 读到了显示设备'), ('adb/surfaceflinger.txt', r'Display', '从真的 adbd 读到了显示合成'),
-        ('adb/car_service.txt', r'\w', '车辆服务'), ('adb/getprop.txt', r'\[ro\.build\.type\]', '从真的 adbd 读到了系统属性'), ('adb/logcat.txt', r'\d\d-\d\d \d\d:\d\d:\d\d', '安卓日志'))
-    say(any(re.match(r'qnx/screen/\d+/dpy-', n) for n in z.namelist()), 'QNX 屏幕参数')
-    say((z.read('adb/screen0.png') if 'adb/screen0.png' in z.namelist() else b'')[:8] == b'\x89PNG\r\n\x1a\n', '中控截图是完整的图片')
-    t = text(z, 'timeline.txt')
-    say(t.count('\nQ ') > 200, 'QNX 日志录进来了', f'{t.count(chr(10) + "Q ")} 行')
-    say(re.search(rf'\nS \d+ system/screen_brightness \S+ -> {bright}\n', t), '系统设置一变就记下来', '\n'.join(re.findall(r'\nS .*', t)[:10]))
-    say('\nP ' in t, '车辆属性录进来了')
-    no = sh('getprop ro.serialno')
-    say(not no or no not in t + text(z, 'android/getprop.txt') + (text(z, 'adb/getprop.txt') or ''), '序列号没有进包')
-
-    more = ('# 补采', 'qnx od -An -v -tx1 /opt/hmi/res/arrow.png', 'dir /system/media', 'prop 0x11600207', 'adb dumpsys display')
-    z = extra(c, *more)
-    if text(z, 'extra/004.txt') is None:
-        # 在这里，应用连的 ADB 要从电脑上绕一圈才回到模拟器，偶尔有一条命令发出去没有回音。真坏了的话，再来一次也一样没有
-        note('ADB 那一条头一次没读到，再来一次。' + lack(z))
-        z = extra(c, *more)
-    has(z, ('extra/001.txt', r'89 50 4e 47', '补采 QNX 上的图片'), ('extra/002.txt', r'/system/media', '补采目录'), ('extra/003.txt', r'0x11600207 区域 0 = ', '补采车辆属性'),
-        ('extra/004.txt', r'DISPLAY MANAGER', '补采 ADB 命令'))
-    keys = re.findall(r'Received public key: (\S+)', sh('logcat -d -s UsbDebuggingManager'))
-    say(len(keys) > 1 and len(set(keys)) == 1, '再连一次，用的还是原来那把钥匙', f'连了 {len(keys)} 次，用了 {len(set(keys))} 把')
-    # 系统认得的钥匙，签名对就直接放行，不弹窗。这台模拟器的系统存不下“一律允许”，但它开机时就认得电脑的钥匙，所以换上那一把来试
-    put('adb.key', ''.join(l for l in (Path.home() / '.android/adbkey').read_text().split('\n') if not l.startswith('---')))
-    n = told.count(ASKED)
-    has(extra(c, 'adb getprop'), ('extra/001.txt', r'ro\.build', '系统认得的钥匙也能读'))
-    say(told.count(ASKED) == n, '系统认得的钥匙，签名对，不再弹窗')
-
-    # 手机连不上时的退路：在车机上点最新那个包的“存到下载目录”
-    name = c.get('/api/capture')['packs'][0]['name']
-    time.sleep(0.6)  # 界面一秒画四次，等它从“正在采集”换回清单
-    c.do('tap', x=2354 / 2736, y=394 / 980)
-    time.sleep(2)
-    shot('存到下载目录')
-    got = [f['name'] for f in c.get('/api/files', root='shared')['items']]
-    say(name in got and c.pull('shared', name) == c.pull('captures', name), '车机上点“存到下载目录”，包就到了公共下载目录', str(got))
-    say(sh('pidof adbd') == adbd, '连了几次，系统的 adbd 一直没有重启', f'{adbd} -> {sh("pidof adbd")}')
-    pictures(c)
-    clean()
-    return finish('车机自检')
-
-
-# ---------------------------------------------------------------- 手机
-
-
-def own(pkg, path, body):
-    """替应用写一个它自己的文件（要 root）"""
-    d = f'/data/data/{pkg}'
-    sh(f'mkdir -p $(dirname {d}/{path}) && echo {b64(body)} | base64 -d > {d}/{path} && chown -R $(stat -c %u:%g {d}) {d} && restorecon -R {d}')
-
-
-def host():
-    """手机模拟器不是 emu.py 开的，用系统默认的 ADB"""
-    emu.SERIAL = os.environ.get('ANDROID_SERIAL', 'emulator-5554')
-    emu.ENV['ANDROID_ADB_SERVER_PORT'] = os.environ.get('ANDROID_ADB_SERVER_PORT', '5037')
-
-
-def steady():
-    """手机模拟器开跑前：不要动画，清掉旧的卡死记录，关掉定位。
-    安卓 16 的模拟器，用着定位的应用一停，系统的定位服务会自己锁死，一分钟后整个系统重启，应用全没了"""
-    sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; '
-       'rm -f /data/anr/*; cmd location set-location-enabled false')
-
-
-class Box(http.server.ThreadingHTTPServer):
-    """假的上报收件箱。发来的日志包放在 got 里：[(编号, zip)]"""
-    daemon_threads = True
-
-    def __init__(self):
-        super().__init__(('127.0.0.1', 47404), Post)
-        self.got = []
-        threading.Thread(target=self.serve_forever, daemon=True).start()
-        WIRES.append(('reverse', 'tcp:47404', 'tcp:47404'))
-        wire()
-
-
-class Post(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-
-    def do_POST(self):
-        b, f = self.rfile.read(int(self.headers['Content-Length'])), {}
-        for p in b.split(b'--' + self.headers['Content-Type'].split('boundary=')[1].encode()):
-            h, _, v = p.partition(b'\r\n\r\n')
-            m = re.search(rb'name="(\w+)"', h)
-            if m:
-                f[m[1].decode()] = v[:-2]
-        key = f['key'].decode()
-        self.server.got.append((Path(key).stem, f['file']))
-        r = json.dumps({'key': key}).encode()
-        self.send_response(200)
-        self.send_header('Content-Length', str(len(r)))
-        self.end_headers()
-        self.wfile.write(r)
-
-
-def aim(run, hit):
-    """网页里的点在屏上是哪：盖一层空的，点一下，看它收到的是哪，返回 [左右, 上下, 倍数]。run 在网页里跑一句，hit 去点。
-    只靠拦下触摸不行，网页一忙，系统等不及就照样点下去了"""
-    run("""(()=>{window.T0=null;const d=window.LAYER=document.createElement('div');d.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:99999';
-        d.onclick=e=>{e.stopPropagation();T0=[e.clientX,e.clientY,devicePixelRatio]};document.body.appendChild(d)})()""")
-    if not (n := hits(hit, lambda: run('window.T0'))):
-        raise RuntimeError('网页没有收到点击，' + screen())
-    # 点了不止一次的，前面那下也许只是慢，别让它落到底下去
-    time.sleep(4 if n > 1 else 0)
-    run('LAYER.remove()')
-    return run('window.T0')
-
-
-def hits(hit, got, tries=3, limit=12):
-    """点到网页收到为止，返回点了几次，一直没收到就是 0。机器太慢时，按下到松开隔了半秒以上，网页会当成长按，那一下就不算点击"""
-    for i in range(tries):
-        hit()
-        end = time.time() + limit
-        while time.time() < end:
-            if got():
-                return i + 1
-            time.sleep(.1)
-        patient(nodes())
-    return 0
-
-
-class Face:
-    """手机主界面那张网页。画面一直在动，系统量不出字在哪，就问网页自己；点还是在屏上真的点，被别的东西盖住就点不到"""
-    FIND = """((w,last)=>{const r=new RegExp('^(?:'+w+')$'),all=[...document.querySelectorAll('body *')];if(last)all.reverse();for(const e of all){
-        const t=[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.nodeValue).join('').trim();if(!r.test(t))continue;
-        let b=e.getBoundingClientRect();if(b.width<1||b.height<1)continue;
-        if(b.top<0||b.bottom>innerHeight||!e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2))){e.scrollIntoView({block:'center'});b=e.getBoundingClientRect()}
-        const x=b.left+b.width/2,y=b.top+b.height/2,a=document.elementFromPoint(x,y);if(a&&(a===e||e.contains(a)||a.contains(e)))return [x,y,t]}return null})"""
-
-    def __init__(self):
-        self.page = self.map = None
-
-    def run(self, js):
-        """应用重开以后，原来那张网页就没了，重新找。刚打开时脚本可能还没跑完，也再试一次"""
-        from smoke_cam import Page
-        for i in range(3):
-            try:
-                self.page = self.page or Page('phone=1')
-                return self.page.run(js)
-            except (OSError, TypeError, IndexError, ValueError, RuntimeError, struct.error) as e:
-                self.page, why = None, e
-                time.sleep(1.5)
-        raise RuntimeError(f'网页连不上，或者脚本出错：{why}')
-
-    def front(self):
-        """上面没有盖着别的页。盖着的时候应用会把网页藏起来"""
-        return not self.run('document.hidden')
-
-    def seek(self, want, limit=30, last=False):
-        """等网页上出现写着这些字的地方，要整个对上。看不见的先翻到中间。last 是有几处时要最后一处"""
-        end = time.time() + limit
-        while True:
-            got = self.run(f'{self.FIND}({json.dumps(want)},{json.dumps(last)})')
-            if got or time.time() > end:
-                return got
-            time.sleep(.3)
-
-    def wait(self, js, limit=15):
-        """等一句脚本成真"""
-        end = time.time() + limit
-        while not (ok := self.run(f'!!({js})')) and time.time() < end:
-            time.sleep(.4)
-        return ok
-
-    def said(self):
-        return '网页上写着：' + re.sub(r'\s+', ' ', self.run("[...document.querySelectorAll('.mask')].map(e=>'【弹窗】'+e.innerText+'【后面】').join('')+document.body.innerText") or '')[:900]
-
-    def tap(self, x, y):
-        if not self.map:
-            at = aim(self.run, lambda: tap(540, 900))
-            self.map = (at[2], 540 - at[0] * at[2], 900 - at[1] * at[2])
-        k, dx, dy = self.map
-
-        def hit():
-            # 先等画面空下来：正卡着时点下去，系统等五秒就说应用没有响应。页面藏着时不画，所以也不能一直等
-            self.run("new Promise(ok=>{setTimeout(ok,9000);requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(ok)))}).then(()=>0)")
-            self.run("window.HIT||addEventListener('click',()=>{HIT=2},true);window.HIT=1")
-            tap(round(x * k + dx), round(y * k + dy))
-        # 点完应用自己重开了的，是另一张网页，没有这个记号
-        hits(hit, lambda: self.run('window.HIT') != 1)
-
-    def press(self, want, limit=30, must=True, last=False):
-        got = self.seek(want, limit, last)
-        if got:
-            self.tap(*got[:2])
-            time.sleep(.6)
-        elif must:
-            shot('没找到')
-            say(False, f'点“{want}”', self.said)
-        return bool(got)
-
-    def home(self):
-        """退掉盖在上面的页和弹窗，回到网页"""
-        for i in range(9):
-            if self.front() and not self.run("document.querySelectorAll('.mask').length"):
-                return True
-            if i > 2:
-                patient(nodes())
-            sh('input keyevent BACK')
-            time.sleep(.8)
-        return say(False, '回到主界面', screen)
-
-    def shut(self, want, which):
-        """点到弹窗真的关掉。引导里一直在动，安卓 9 的模拟器画得慢，按下去会被当成长按，那一下不算"""
-        for i in range(5):
-            self.press(want, 10, must=not i)
-            if self.wait(f'!Sheet.is("{which}")', 8):
-                return True
-        return say(False, f'点“{want}”，弹窗就关了', self.said)
-
-    def welcome(self):
-        """头一次打开、更新以后：使用声明，然后是使用引导"""
-        if say(bool(self.seek('使用声明', 40)), '第一次打开，先看到使用声明', self.said):
-            self.shut('知道了', 'notice')
-        if say(bool(self.seek('跳过', 25)), '接着是使用引导', self.said):
-            shot('手机-引导')
-            self.shut('跳过', 'guide')
-
-
-def meet():
-    """头一次用手机：没有车机也能换主题；它自己搜到车机；再手动填地址、输配对码。
-    车机应用的配对码画在屏上，脚本读不到，所以和电脑上不开窗口的仿真车机配"""
-    p = sim('SimMain', '--home', ROOT, '--data', OUT / 'sim', '--serve', '47402', stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+def main():
+    global FROM
+    if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
+        sys.exit(__doc__)
+    apk, want = sys.argv[1], sys.argv[2:] or list(PARTS)
+    OUT.mkdir(parents=True, exist_ok=True)
+    ports()
+    q, took = Qnx(), []
     try:
-        pin = p.stdout.readline().decode('utf-8', 'replace').strip()
-        if not say(re.fullmatch(r'配对码 \d{6}', pin), '电脑上的仿真车机起来了', pin):
-            return
-        sh(f'am start -W -n {PHONE}/.MainActivity')
-        f = Face()
-        f.welcome()
-        if f.press('仪表') and f.press('红夜'):
-            say(f.wait("S.set.theme==='rouge'"), '没连车机，也能换仪表主题', str(f.run('S.set.theme')))
-        shot('手机-没连车机')
-        f.press('连接')
-        say(bool(seek('自检', 25)), '手机自己搜到了车机', screen)
-        shot('手机-连接')
-        press(r'192\.168\.1\.20')
-        sh('input text 10.0.2.2:47402')
-        press('连接')
-        if say(bool(seek('和 .+ 配对', 20)), '填了地址，问配对码', screen):
-            shot('手机-配对码')
-            sh('input text ' + pin[-6:])
-            if say(bool(f.seek('送到车上', 25)), '输完配对码就连上了，问没连时改的要不要送过去', f.said):
-                shot('手机-配好了')
-                f.press('送到车上')
-                time.sleep(2)
-                say(f.wait("S.link.on&&!S.unsent&&!S.sending&&S.set.theme==='rouge'"), '没连时改的送到了车上', str(f.run('[S.link, S.unsent, S.sending, S.set.theme]')))
+        ready(apk)
+        for k in want:
+            note(f'—— {k}')
+            FROM, t, n = int(sh('date +%s')) * 1000, time.time(), len(bad)
+            try:
+                # 上一样可能停在别处：没人看、也没投屏的时候，座舱自己会退
+                open_app()
+                (soak if k == 'soak' else PARTS[k])(q)
+            except Exception:
+                say(False, f'{k}：没做完', traceback.format_exc()[-1500:])
+                look(f'没做完-{k}', 'center')
+                open_app()
+            took.append(f'{k} {time.time() - t:.0f} 秒' + ('' if len(bad) == n else f'，{len(bad) - n} 项没过'))
+        clean()
     finally:
-        p.kill()
-        sh(f'am force-stop {PHONE}')
-
-
-def files(f):
-    """在手机上翻到车机的下载目录，删掉一个文件"""
-    there = '/sdcard/Download/自检 删掉我.txt'
-    sh(f'mkdir -p /sdcard/Download; echo hi > "{there}"')
-    if not f.press('设置') or not f.press('传文件') or not say(bool(seek('车机存储')), '手机上看得到车机的整个存储', screen):
-        return f.home()
-    press('Download', scroll='down')
-    shot('手机-文件')
-    press('自检 删掉我.txt', scroll='down')
-    press('删除')
-    if say(bool(seek('删除“自检 删掉我.txt”？')), '删之前先问', screen):
-        press('删除')
-        end = time.time() + 15
-        while time.time() < end and sh(f'ls "{there}" 2>/dev/null'):
-            time.sleep(.5)
-        say(not sh(f'ls "{there}" 2>/dev/null'), '在手机上删掉了车机里的文件', sh('ls -l /sdcard/Download'))
-    f.home()
-
-
-def cams(f):
-    """有没有摄像头要看模拟器怎么配，所以只看这一页说得清不清楚"""
-    if f.press('影像') and f.press('看摄像头'):
-        time.sleep(5)
-        shot('手机-摄像头')
-        # 画面在动时系统量不出字，那就是有画面
-        l = [t for t, x, y in nodes()]
-        say(not l or any('摄像头' in t and len(t) > 5 for t in l), '摄像头页有画面，或者说清楚为什么没有', ' | '.join(l)[:600])
-    f.home()
-
-
-def report(c, f):
-    box = Box()
-    if not f.press('设置') or not f.press('上报日志'):
-        return
-    f.press('数据不对')
-    shot('手机-上报日志')
-    f.press('发给作者')
-    seen = f.seek(r'(编号 )?R\d{4}-\w{4}', 40)
-    if say(bool(box.got) and bool(seen), '日志发给了作者，换回一个编号', f.said):
-        shot('手机-上报完了')
-        z = zipfile.ZipFile(io.BytesIO(box.got[0][1]))
-        say({'哪里不对.txt', '手机/手机情况.txt', '车机/检查结果.txt', 'report.json'} <= set(z.namelist()), '里面有手机和车机两边的情况', str(z.namelist()))
-        all_ = '\n'.join(text(z, n) for n in z.namelist())
-        say('【座舱工坊】数据不对' in all_ and '删掉我' not in all_ and not re.search(r'\b(10|192\.168)\.\d+\.\d+\b', all_), '日志包里没有文件名和局域网地址', all_[:900])
-    f.press('知道了')
-
-
-def phone():
-    host()
-    adb('root', check=False)
-    time.sleep(2)
-    adb('wait-for-device')
-    api = int(sh('getprop ro.build.version.sdk'))
-    note(f'安卓 {sh("getprop ro.build.version.release")}（API {api}），{sh("id")}')
-    steady()
-    for p in (CAR, PHONE):
-        sh(f'pm uninstall {p}')
-    install(apk('cockpit-car-*.apk'), '装上车机应用', '-g')
-    # 手机应用不预先给权限，和用户自己装的一样，要的时候再弹窗问
-    install(apk('test-phone-*.apk'), '装上手机应用')
-    own(CAR, 'files/cockpit/settings.json', paired())
-    sh('logcat -G 8M; logcat -c')
-    sh(f'am start -W -n {CAR}/.MainActivity')
-    c = link()
-    shot('车机')
-    meet()
-
-    own(PHONE, 'shared_prefs/cars.xml', "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map><string name=\"dev\">" + ME + '</string><string name="list">'
-        + html.escape(json.dumps([{'id': ME, 'name': '自检', 'host': '127.0.0.1', 'port': 47401, 'token': TOKEN}], ensure_ascii=False)) + '</string></map>')
-    sh('mkdir -p /sdcard/Pictures')
-    (OUT / 'side.jpg').write_bytes(base64.b64decode(PHOTO))
-    adb('push', OUT / 'side.jpg', '/sdcard/Pictures/side.jpg')
-    sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/side.jpg; content call --uri content://media --method scan_volume --arg external_primary')
-    sh(f'am start -W -n {PHONE}/.MainActivity')
-
-    f = Face()
-    if f.press('仪表', 60) and f.press('夜骑'):
-        end = time.time() + 15
-        while time.time() < end and c.get('/api/state')['web']['theme'] != 'rider':
-            time.sleep(.5)
-        say(c.get('/api/state')['web']['theme'] == 'rider', '在手机上换了仪表主题', str(c.get('/api/state')['web']))
-        shot('手机-仪表页')
-    files(f)
-    cams(f)
-    report(c, f)
-    if f.press('设置') and f.press('调试') and f.press('采集'):
-        say(bool(seek('开始停车采集', scroll='down')), '手机连上车机，打开了采集页')
-        shot('手机-采集页')
-    press('开始停车采集', scroll='down')
-    press('都好了，开始')
-    # 存到手机、显示进度要的权限，第一次会问
-    press('Allow|ALLOW|允许|始终允许', 10, must=False)
-    big = seek('做完了，下一步', 60)
-    say(bool(big), '停车采集开始了，等到了第一个要按的动作')
-    shot('手机-动作')
-    at = lambda: c.get('/api/capture')['step']['i']
-    n = at()
-    for i in range(3):
-        press('做完了，下一步')
-    time.sleep(1.2)
-    say(at() == n + 3, '按三下“做完了”，走了三步', f'{n} -> {at()}')
-    press('上一步')
-    press('跳过')
-    press('跳过这组')
-    if press('记一句'):
-        sh('input text hello-note')
-        press('记下')
-    press('剩下的不做了')
-    press('不做了')
-    time.sleep(1.5)
-    shot('手机-读参数')
-    s = follow(c)
-    say(s['said'].startswith('已存好'), '停车采集存好了', s['said'])
-    name = s['packs'][0]['name']
-    there = f'/sdcard/Download/座舱助手/{name}'
-    end = time.time() + 40
-    while time.time() < end and not sh(f'ls "{there}" 2>/dev/null'):
-        time.sleep(1)
-    want = c.pull('captures', name)
-    got = adb('exec-out', f'cat "{there}"', raw=True, check=False)
-    say(got == want, '采集包自己存到了手机的“下载/座舱助手”，一个字节不差', f'{len(got)} / {len(want)} 字节，' + sh('ls -lR /sdcard/Download'))
-    z = pack(c, name)
-    t = text(z, 'timeline.txt')
-    did = [x['did'] for x in json.loads(text(z, 'info.json'))['steps']]
-    say(all(x in did for x in ('next', 'back', 'skip', 'group', 'read')), '上一步、跳过、跳过这组、剩下的不做了，都记下来了', str(did))
-    say('note hello-note' in t, '“记一句”记下来了')
-    has(z, ('android/getprop.txt', r'ro\.build', '系统属性'), ('qnx/pidin-ar.txt', r'screen', 'QNX 进程表'))
-    say(any(re.match(r'qnx/screen/\d+/dpy-', n) for n in z.namelist()), 'QNX 屏幕参数')
-    items = {x['file']: x['note'] for x in json.loads(text(z, 'info.json'))['items']}
-    if 'adb/getprop.txt' in items:
-        # 有的模拟器自己就开着 ADB，应用连上去读到了
-        has(z, ('adb/getprop.txt', r'\[ro\.build\.type\]', '从真的 adbd 读到了系统属性'), ('adb/display.txt', r'DISPLAY MANAGER', '从真的 adbd 读到了显示设备'))
-    else:
-        say('没有开 USB 调试' in (items.get('adb/') or ''), '没开 USB 调试时说清楚，不影响别的', str(items.get('adb/')))
-
-    if press('加照片', 40, scroll='down'):
-        time.sleep(3)
-        shot('手机-选照片')
-        # 新系统是相册选择器，老系统是文件选择器
-        if api >= 33:
-            press(r'(?i)(photo|image|media item)\b.*(taken|on|,).*', 30)
-            shot('手机-选中照片')
-            press(r'(?i)(add|done|select)( *\(\d+\)| \d+.*)?|添加.*|完成', 30)
-        else:
-            press(r'side\.jpg', 30)
-        if say(bool(seek(r'(?s).*加了 1 张照片.*', 60)), '照片加进了采集包', screen):
-            f = OUT / '带照片.zip'
-            f.write_bytes(adb('exec-out', f'cat "{there[:-4]}_1张照片.zip"', raw=True, check=False))
-            m = zipfile.ZipFile(io.BytesIO(f.read_bytes()))
-            say(set(z.namelist()) | {'photos/01.jpg', 'photos/list.txt'} == set(m.namelist()), '合并后原来的内容一样不少')
-            j = m.read('photos/01.jpg')
-            k = j.find(b'\xff\xc0')
-            say((j[k + 7] << 8 | j[k + 8], j[k + 5] << 8 | j[k + 6]) == (32, 64) and b'Exif' not in j, '照片转正了，照片信息没带进去', str(j[k:k + 10]))
-            say('2026:12:28 09:30:00' in text(m, 'photos/list.txt'), '拍摄时间留下了', text(m, 'photos/list.txt'))
-    shot('手机-采完了')
-    if press('分享', 40, scroll='down'):
-        time.sleep(2.5)
-        shot('手机-分享')
-        say('ResolverActivity' in sh('dumpsys activity activities') or 'ChooserActivity' in sh('dumpsys activity activities'), '分享面板打开了')
-        sh('input keyevent BACK')
-        time.sleep(1)
-
-    if big and press('开始行车采集', 40, scroll='up'):
-        time.sleep(6)
-        shot('手机-行车')
-        say(c.get('/api/capture')['phase'] == 'drive', '行车采集开始了')
-        # 时钟一直在走，系统量不出画面。大按钮的位置是固定的，直接点
-        tap(*big[0])
-        s = follow(c, limit=60)
-        z = pack(c, s['packs'][0]['name'])
-        say(text(z, 'timeline.txt').count('\nQ ') > 10, '行车采集录到了 QNX 日志')
-    clean()
-    return finish(f'手机自检（API {api}）')
+        q.p.kill()
+    print('；'.join(took))
+    print('全部通过' if not bad else f'{len(bad)} 项没过：' + '；'.join(bad))
+    return 1 if bad else 0
 
 
 if __name__ == '__main__':
     if hasattr(sys.stdout, 'reconfigure'):
-        sys.stdout.reconfigure(encoding='utf-8')
-    what = {'car': car, 'phone': phone}.get(' '.join(sys.argv[1:]))
-    if not what:
-        raise SystemExit(__doc__)
-    OUT.mkdir(parents=True, exist_ok=True)
-    fake = qnx()
-    try:
-        code = what()
-    except Exception:
-        # 不登录看不到 Actions 的日志，所以脚本自己出的错也写成批注
-        say(False, '自检脚本没有出错', traceback.format_exc()[-2500:])
-        code = finish('自检中断')
-    finally:
-        fake.kill()
-    sys.exit(code)
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    sys.exit(main())

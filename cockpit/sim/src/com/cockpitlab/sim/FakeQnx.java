@@ -267,11 +267,15 @@ public final class FakeQnx implements Closeable {
             if (spam) for (int k = 0; k < 3; k++) log("avasSvr.1753217", "slog", "[onBroadcast][507]onBroadcast msg_code:" + new int[]{38084352, 36779904, 10555376}[k] + ".");
             if (i % 50 == 0) log("GAUGE.614475", "GAUGE", "ProcessNewEnergy energyPre.PowerPointer 100 energyPre.AvailPower 0 energyPre.PowerBattery_Status 1 energyPre.PowerBattery_Percent "
                     + Math.round(get("soc")) + " energyPre.DriveHabit 100 energyPre.ChrgTime_Hour 254");
+            // 开着的时候车速总在跳，一秒报很多次；停着不报
+            if (get("speed") > 0) speed(get("speed") + i % 3 * 0.05625);
             // 这里的 gear 是挡杆的位置
             if (i % 300 == 0) log("avasSvr.1753217", "slog", String.format(Locale.US, "[writeData][358][AVAS-OTHER]receive mode:2, gear:%d, speed:%.3f, speedValid:1, engineRuning:%d, power mode:2, powermodValid:1",
                     (int) get(car.containsKey("lever") ? "lever" : "gear"), get("speed"), get("rpm") > 0 ? 3 : 1));
         }
     }
+
+    private void speed(double v) { log("avasSvr.1753217", "slog", String.format(Locale.US, "[signalAdapter][222]ESP_FD2_VehSpd value:%.6f", v)); }
 
     private double get(String k) { Double v = car.get(k); return v == null ? 0 : v; }
 
@@ -304,7 +308,11 @@ public final class FakeQnx implements Closeable {
             }
             // 发动机转起来、停下来，PRO 各写一行
             case "rpm" -> { if ((old != null && old > 0) != v > 0) log("PRO.1650808", "PRO", "broadcast 4915229,0 " + (v > 0 ? 2 : 0) + " ;  "); }
-            case "speed", "soc" -> { }
+            // 动力电池：往里充时电流是负的。插枪这一行只管慢充
+            case "amp", "volt" -> log("PRO.1650808", "PRO", String.format(Locale.US, "broadcast %d,0 %.6f ;  ", k.equals("amp") ? 3997716 : 7340033, v));
+            case "plug" -> log("WARNING.340025", "WARNING", "[callbackchimeData][634]CChimeClient:OBC2_317 CAN timeoutflag:0, sts_flag:0, OBC_ConnectSts:" + n + " !");
+            case "speed" -> speed(v);
+            case "soc" -> { }
             default -> log("sim.1", "sim", "SIM_ONLY " + k + "=" + n);
         }
     }
@@ -488,6 +496,8 @@ public final class FakeQnx implements Closeable {
                 if (c.startsWith("echo ")) { say(c.substring(5).replace("\"", "").replace("$?", String.valueOf(code)) + "\n"); continue; }
                 if (c.endsWith(" 2>&1 &")) { ran.add(c); behind(c.substring(0, c.length() - 7)); code = 0; continue; }
                 if (c.endsWith(" 2>&1")) c = c.substring(0, c.length() - 5);
+                // 鸣野自己听日志时这样写
+                if (c.startsWith("slog2info ") && c.endsWith(" 2>/dev/null")) c = c.substring(0, c.length() - 12);
                 if (c.startsWith("nice -n 5 ")) {
                     if (noNice) { say("sh: nice: cannot execute - No such file or directory\n"); code = 1; continue; }
                     c = c.substring(10);

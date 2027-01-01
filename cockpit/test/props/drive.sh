@@ -4,7 +4,7 @@
 #   adb shell "sh /data/local/tmp/drive.sh all"      可以只走一段：cruise start left motorway exit round end odd
 # 第二个词是收广播的应用
 PART=${1:-all}
-P=${2:-com.cockpitlab.car}
+P=${2:-com.car.talk}
 ALL=8200
 ALLT=1080
 

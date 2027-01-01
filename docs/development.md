@@ -46,6 +46,7 @@ bash tools/test.sh                     # 全部测试，约十二分钟
 - 车外通道测试按真实时间播放，电脑太忙会误报，所以单独运行。Windows 进程不足时可用 `CHANNEL_SHARDS=1 bash tools/test.sh` 依次跑完同一批场景
 - 界面测试前加 `SLOW=3`，浏览器减速三倍。GitHub 上的机器较慢，推送前先这样运行一次
 - 座舱的测试是 `cockpit/test.sh`，见 [cockpit.md](cockpit.md)
+- 座舱在车机模拟器里的检查是 `cockpit/tools/smoke.py`，GitHub 上不跑，改了 `cockpit/car` 就自己跑一次。怎么准备写在文件开头
 
 推送到 `main` 或 `beta`（合入 PR 也算）后，GitHub Actions 会运行全部测试、打包，再装进 Android 9 和 14 的模拟器，测试打开、从上一版更新、覆盖安装、更新到下一版（见 `tools/make-ladder.sh`）。Android 9 上还会走一遍仪表盘：打开、四个页面、投两块屏、各个进程坏掉后能不能自己回来、关掉（`tools/smoke-cockpit.js`）。安装包在 [Actions](https://github.com/shimmerjordan/car-megaphone/actions/workflows/build.yml) 里，文件名带 `-testkey` 的用临时密钥签名，不能和正式版互相覆盖。
 

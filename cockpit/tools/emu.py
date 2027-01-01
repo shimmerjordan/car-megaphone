@@ -2,16 +2,17 @@
 """安卓 9 车机模拟器（Google 官方 Android Automotive 9 镜像），用独立的 adb 端口，不影响别的模拟器和真机。
 
 用法：
-  python tools/emu.py start [--mem 1536] [--window] [--gpu host]  启动，等开机完成，按车型档案加上仪表和 HUD 副屏
-  python tools/emu.py app                               装上 dist 里的车机应用并打开
-  python tools/emu.py screens [tank400|menglong|h7|off] 换一组副屏
-  python tools/emu.py adb <参数…>                       对这台模拟器执行 adb
-  python tools/emu.py shot 文件.png [cluster|hud]       截中控，或截某块副屏上真正显示的画面
-  python tools/emu.py view                              在电脑上开一个窗口，实时看仪表和 HUD
-  python tools/emu.py car speed=60 gear=D soc=70        改虚拟车辆的数据，应用从标准车辆接口读到，和实车走同一条路
-                                                        可用：speed gear rpm soc fuel range temp coolant power ignition
-  python tools/emu.py check                             检查送图线程：副屏不取画面时，界面不能被拖住
-  python tools/emu.py stop
+  python cockpit/tools/emu.py start [--mem 1536] [--window] [--gpu host]  启动，等开机完成，按车型档案加上仪表和 HUD 副屏
+  python cockpit/tools/emu.py screens [tank400|menglong|h7|off] 换一组副屏
+  python cockpit/tools/emu.py adb <参数…>                       对这台模拟器执行 adb，装应用也用它：adb install -r 车机.apk
+  python cockpit/tools/emu.py shot 文件.png [cluster|hud]       截中控，或截某块副屏上真正显示的画面
+  python cockpit/tools/emu.py view                              在电脑上开一个窗口，实时看仪表和 HUD
+  python cockpit/tools/emu.py car speed=60 gear=D soc=70        改虚拟车辆的数据，应用从标准车辆接口读到，和实车走同一条路
+                                                                可用：speed gear rpm soc fuel range temp coolant power ignition
+  python cockpit/tools/emu.py stop
+
+要安卓 SDK 里的 emulator、platform-tools 和 IMAGE 那份系统镜像：先认 ANDROID_HOME，没设就找 cockpit/toolchain/sdk。
+模拟器自己的数据在 cockpit/emu/avd，想放别处就设 ANDROID_AVD_HOME。头一次造副屏还要 build.py 说的 JAVA_HOME、JAR、BT。
 """
 import argparse
 import json
@@ -23,10 +24,9 @@ import sys
 import time
 from pathlib import Path
 
-from build import SDK
-
 ROOT = Path(__file__).resolve().parent.parent
-AVD_HOME = ROOT / 'emu/avd'
+SDK = Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or ROOT / 'toolchain/sdk')
+AVD_HOME = Path(os.environ.get('ANDROID_AVD_HOME') or ROOT / 'emu/avd')
 NAME = 'tank400'
 SERIAL = 'emulator-5584'
 GRPC = 8584
@@ -34,8 +34,9 @@ SCREENS = 47502
 IMAGE = 'system-images/android-28/android-automotive-playstore/x86/'
 EXE = '.exe' if os.name == 'nt' else ''
 ENV = dict(os.environ, ANDROID_SDK_ROOT=str(SDK), ANDROID_HOME=str(SDK), ANDROID_AVD_HOME=str(AVD_HOME), ANDROID_ADB_SERVER_PORT='5038',
-           ANDROID_EMULATOR_HOME=str(ROOT / 'emu'))
+           ANDROID_EMULATOR_HOME=str(AVD_HOME.parent))
 ADB = SDK / f'platform-tools/adb{EXE}'
+LOG = AVD_HOME.parent / 'emulator.log'
 
 
 def adb(*a, check=True, timeout=60, raw=False):
@@ -70,7 +71,7 @@ def running():
 def start(a):
     if not running():
         make_avd(a.mem)
-        log = open(ROOT / 'emu/emulator.log', 'wb')
+        log = open(LOG, 'wb')
         cmd = [str(SDK / f'emulator/emulator{EXE}'), '-avd', NAME, '-port', '5584', '-no-audio', '-no-boot-anim', '-no-snapshot', '-gpu',
                a.gpu, '-memory', str(a.mem), '-cores', '3', '-no-metrics', '-netdelay', 'none', '-netspeed', 'full',
                '-grpc', str(GRPC), '-grpc-use-token']
@@ -96,7 +97,7 @@ def wait(limit):
         except subprocess.TimeoutExpired:
             pass
         time.sleep(2)
-    raise SystemExit(f'{limit} 秒内没有开机完成，可以再执行一次 start 接着等；日志在 emu/emulator.log')
+    raise SystemExit(f'{limit} 秒内没有开机完成，可以再执行一次 start 接着等；日志在 {LOG}')
 
 
 def tidy():
@@ -169,17 +170,6 @@ def screens(profile):
     tell(profile, got)
 
 
-def app():
-    """装上最新构建的车机应用并打开，再把调试端口接到电脑上"""
-    l = sorted((ROOT / 'dist').glob('cockpit-car-*.apk'), key=os.path.getmtime)
-    if not l:
-        raise SystemExit('dist 里没有车机应用，先构建：python tools/build.py car')
-    adb('install', '-r', l[-1], timeout=180)
-    adb('shell', 'am start -n com.cockpitlab.car/.MainActivity')
-    adb('forward', 'tcp:47501', 'tcp:47401')
-    print(f'{l[-1].name} 已装好并打开。打开“手机调试”后，电脑端用地址 127.0.0.1:47501 连它')
-
-
 def view():
     """实时看副屏"""
     import base64
@@ -224,16 +214,6 @@ def view():
     threading.Thread(target=fetch, daemon=True).start()
     refresh()
     root.mainloop()
-
-
-def check():
-    import build
-    gen = ROOT / 'out/build/car/gen'
-    if not gen.exists():
-        raise SystemExit('先构建一次：python tools/build.py car')
-    jar = build.dexjar('check', build.sources('core/src', 'droid/src', 'car/src', 'car/test') + [str(p) for p in gen.rglob('*.java')])
-    adb('push', jar, '/data/local/tmp/check.jar')
-    print(adb('shell', 'CLASSPATH=/data/local/tmp/check.jar app_process / com.cockpitlab.car.FeederCheck 2>&1', check=False))
 
 
 # ---------------------------------------------------------------- 虚拟车辆
@@ -301,7 +281,7 @@ def main():
         r = subprocess.run([str(ADB), '-s', SERIAL, *sys.argv[2:]], env=ENV)
         sys.exit(r.returncode)
     p = argparse.ArgumentParser()
-    p.add_argument('cmd', choices=['start', 'app', 'screens', 'shot', 'view', 'car', 'check', 'stop'])
+    p.add_argument('cmd', choices=['start', 'screens', 'shot', 'view', 'car', 'stop'])
     p.add_argument('args', nargs='*')
     p.add_argument('--mem', type=int, default=1536)
     p.add_argument('--window', action='store_true')
@@ -311,8 +291,6 @@ def main():
     a = p.parse_args()
     if a.cmd == 'start':
         start(a)
-    elif a.cmd == 'app':
-        app()
     elif a.cmd == 'screens':
         screens(a.args[0] if a.args else 'tank400')
     elif a.cmd == 'shot':
@@ -324,8 +302,6 @@ def main():
         view()
     elif a.cmd == 'car':
         car(a.args)
-    elif a.cmd == 'check':
-        check()
     elif a.cmd == 'stop':
         adb('emu', 'kill', check=False)
         for _ in range(20):

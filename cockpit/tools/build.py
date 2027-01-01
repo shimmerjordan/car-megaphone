@@ -6,8 +6,9 @@
       python cockpit/tools/build.py assets <文件夹>  把安装包里要带的网页、字体、车型配置放进去，build-car.sh 用
       python cockpit/tools/build.py check            只查网页里有没有车机不认识的写法
       python cockpit/tools/build.py compile          对着安卓 9 的接口把车机上跑的代码编译一遍，不打包
+      python cockpit/tools/build.py prop hvac stage  模拟器检查用的假应用，产物是 cockpit/dist/prop-<名字>.apk
 
-要 JDK 17：先认 JAVA_HOME，没有就用 toolchain/jdk 里的。compile 还要 JAR（android-28 的 android.jar），没设就到 tools/.cache 里找。
+要 JDK 17：先认 JAVA_HOME，没有就用 toolchain/jdk 里的。compile 和 prop 还要 JAR（android-28 的 android.jar），没设就到 tools/.cache 里找；prop 还要 BT（build-tools），和 tools/build-car.sh 一样。
 """
 import os
 import re
@@ -118,15 +119,65 @@ def sim():
     return f'{out.relative_to(ROOT)}  {out.stat().st_size / 1024:.0f} KB  {time.time() - t:.1f} 秒'
 
 
-def compile_car():
-    t = time.time()
+def jar28():
     jar = Path(os.environ.get('JAR') or ROOT.parent / 'tools/.cache/android-28/android-9/android.jar')
     if not jar.is_file():
         sys.exit('没有安卓 9 的 android.jar：先跑 export $(bash tools/get-tools.sh jar28)')
-    w = fresh(OUT / 'car')
-    stubs = javac(fresh(w / 'stubs'), sources('../tools/stubs'), ['-source', '8', '-target', '8', '-bootclasspath', jar])
-    javac(fresh(w / 'classes'), sources('core/src', 'droid/src', 'car/src'), ['-source', '8', '-target', '8', '-bootclasspath', jar, '-classpath', stubs])
+    return jar
+
+
+def droid(w, srcs):
+    """对着安卓 9 的接口编译到 w/classes"""
+    a = ['-source', '8', '-target', '8', '-bootclasspath', jar28()]
+    return javac(fresh(w / 'classes'), srcs, [*a, '-classpath', javac(fresh(w / 'stubs'), sources('../tools/stubs'), a)])
+
+
+def bt():
+    if not os.environ.get('BT'):
+        sys.exit('没有 BT（build-tools）：先跑 export $(bash tools/get-tools.sh bt)')
+    return Path(os.environ['BT'])
+
+
+def d8(out, classes):
+    # 先并成一个文件：几百个类一个个写在命令里，Windows 嫌太长
+    one = classes.parent / 'classes.zip'
+    with zipfile.ZipFile(one, 'w') as z:
+        for p in classes.rglob('*.class'):
+            z.write(p, p.relative_to(classes).as_posix())
+    run([java('java'), '-cp', bt() / 'lib/d8.jar', 'com.android.tools.r8.D8', '--release', '--min-api', '26', '--lib', jar28(), '--output', out, one])
+
+
+def dexjar(name, srcs):
+    """给 app_process 直接跑的小程序，不用装"""
+    w = fresh(OUT / name)
+    d8(w / f'{name}.jar', droid(w, srcs))
+    return w / f'{name}.jar'
+
+
+def compile_car():
+    t = time.time()
+    droid(fresh(OUT / 'car'), sources('core/src', 'droid/src', 'car/src'))
     return f'车机上的代码编译通过  {time.time() - t:.1f} 秒'
+
+
+def prop(name):
+    """源码在 test/props。用临时的签名，只装进模拟器，不发布"""
+    t = time.time()
+    w, d = fresh(OUT / f'prop-{name}'), ROOT / 'test/props' / name
+    (w / 'gen').mkdir()
+    (w / 'dex').mkdir()
+    run([bt() / f'aapt2{EXE}', 'compile', '--dir', d / 'res', '-o', w / 'res.zip'])
+    run([bt() / f'aapt2{EXE}', 'link', '-o', w / 'base.apk', '-I', jar28(), '--manifest', d / 'AndroidManifest.xml', '--java', w / 'gen', w / 'res.zip'])
+    d8(w / 'dex', droid(w, [str(p) for x in (d / 'src', w / 'gen') for p in sorted(x.rglob('*.java'))]))
+    with zipfile.ZipFile(w / 'base.apk', 'a', zipfile.ZIP_DEFLATED) as z:
+        z.write(w / 'dex/classes.dex', 'classes.dex')
+    run([bt() / f'zipalign{EXE}', '-f', '-p', '4', w / 'base.apk', w / 'aligned.apk'])
+    key = ['-storepass', 'props-only', '-keypass', 'props-only']
+    run([java('keytool'), '-genkeypair', '-keystore', w / 'key', '-storetype', 'PKCS12', '-alias', 'a', '-keyalg', 'RSA', '-validity', '30', '-dname', 'CN=props', *key])
+    DIST.mkdir(exist_ok=True)
+    out = DIST / f'prop-{name}.apk'
+    run([java('java'), '-jar', bt() / 'lib/apksigner.jar', 'sign', '--ks', w / 'key', '--ks-pass', 'pass:props-only', '--v4-signing-enabled', 'false', '--out', out, w / 'aligned.apk'])
+    return f'{out.relative_to(ROOT).as_posix()}  {out.stat().st_size / 1024:.0f} KB  {time.time() - t:.1f} 秒'
 
 
 def test(only):
@@ -157,9 +208,10 @@ def main():
     if a == ['check']:
         print(f'{len(pages())} 个网页文件没问题')
         return None
-    if a in (['sim'], ['compile']):
+    if a in (['sim'], ['compile']) or a[:1] == ['prop'] and a[1:]:
         try:
-            print(sim() if a == ['sim'] else compile_car())
+            for f in [sim] if a == ['sim'] else [compile_car] if a == ['compile'] else [lambda n=n: prop(n) for n in a[1:]]:
+                print(f())
         except RuntimeError as e:
             sys.exit(str(e))
         return None

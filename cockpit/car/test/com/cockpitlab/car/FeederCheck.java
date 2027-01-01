@@ -8,7 +8,7 @@ import android.media.Image;
 import android.media.ImageReader;
 import android.view.Surface;
 
-/** 在模拟器里检查送图线程：python tools/emu.py check。用真的 Surface，不经过界面。 */
+/** 在模拟器里检查送图线程，用真的 Surface，不经过界面。cockpit/tools/smoke.py 的 feeder 就是它 */
 public final class FeederCheck {
     private static int bad;
 
