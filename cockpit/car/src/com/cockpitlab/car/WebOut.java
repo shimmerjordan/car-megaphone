@@ -193,8 +193,8 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
         looked = now;
         // 屏灭了系统就不让画，不算停
         if (display.getState() == Display.STATE_OFF) { seen = opened = now; return null; }
-        // 这里平常半秒来看一次。隔了这么久才来，是整台车机刚才卡住了：先让它缓一秒再说
-        if (gap > 1500) calm = now + 1000;
+        // 平常一秒来看一次。隔了这么久才来，是整台车机刚才卡住了：先让它缓一秒再说
+        if (gap > 2500) calm = now + 1000;
         long quiet = ready ? now - seen : now - opened;
         if (quiet < (ready ? QUIET_MS : START_MS) || now < calm && quiet < 3 * QUIET_MS) return null;
         c.box.warn("投屏", name() + "：" + (ready ? "画面停了 " : "等了 ") + quiet / 1000 + " 秒" + (ready ? "" : "还没出来") + "，收掉重开");
