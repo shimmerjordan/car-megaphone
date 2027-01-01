@@ -26,7 +26,7 @@ final class EnergyTests {
         Energy e = new Energy();
         long now = 100000;
         String gear = "P";
-        double kw = .5, v, ign = 4, eng, soc = 90, odo = 1000, ac, low = .36, out, gun = Double.NaN;
+        double kw = .5, v, ign = 4, eng, soc = 90, odo = 1000, ac, low = .36, out, gun = Double.NaN, state = Double.NaN;
         final double[] used = new double[3], told = new double[3];
         /** same 电流没变，所以不写；mute 连别的也不写了；gone 日志断了 */
         boolean same, mute, gone;
@@ -62,6 +62,7 @@ final class EnergyTests {
             l.put("ignition", ign, now);
             if (eng >= 0) l.put("eng", eng, now);
             if (gun >= 0) l.put("plug", gun, now);
+            if (state >= 0) l.put("chgState", state, now); else l.drop("chgState");
             l.put("soc", soc, now);
             l.put("odo", Math.floor(odo * 10) / 10, now);
             u = e.tick(l, now);
@@ -306,6 +307,49 @@ final class EnergyTests {
                 r.gun = 0;
                 r.go(15).is("charge");
                 r.no("gun");
+            });
+            g.test("快充：枪那个数一直是 0，看充电状态。电真在进才认，三秒；充完还插着也算；状态没了就是拔了", () -> {
+                Rig r = new Rig().use(.3);
+                r.gun = 0;
+                r.state = 1;
+                r.go(30).is("park");
+                r.use(-58).go(3).is("park");
+                r.go(4).is("charge");
+                eq(1, r.u.get("gun"));
+                r.state = 3;
+                r.use(.2).go(300).is("charge");
+                eq(1, r.u.get("gun"));
+                r.state = -1;
+                r.go(1).is("park");
+                r.go(60).is("park");
+                // 不知道发动机转没转：说在充、电也在进，认
+                r = new Rig().use(-58);
+                r.eng = -1;
+                r.state = 1;
+                r.go(8).is("charge");
+                // 只说充完了、没充过的，不算插着
+                r = new Rig().use(.3);
+                r.gun = 0;
+                r.state = 3;
+                r.go(120).is("park");
+                // 发动机转着、不在 P 挡，说什么都不算
+                r = new Rig().use(-58);
+                r.state = 1;
+                r.eng = 2;
+                r.go(60).is("park");
+                r = new Rig().use(-58);
+                r.state = 1;
+                r.gear = "D1";
+                r.go(60).is("drive");
+                // 慢充拔了枪，状态晚一步才变：不再认回去
+                r = new Rig().use(-6);
+                r.gun = r.state = 1;
+                r.go(20).is("charge");
+                r.gun = 0;
+                r.use(.3).go(1).is("park");
+                for (int i = 0; i < 20; i++) r.go(1).is("park");
+                r.state = 3;
+                r.go(60).is("park");
             });
             g.test("还要多久：车报的先用，会自己往下减；没报就按功率算，写明是算的；快充八成以前只说到八成", () -> {
                 Rig r = new Rig().use(-6);

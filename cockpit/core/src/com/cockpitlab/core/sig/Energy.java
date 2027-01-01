@@ -141,8 +141,8 @@ public final class Energy {
     private int k;
     /** mark 是这次停车里上一次重新听到时的数；parkWas、driveWas 是可能开始充电那一刻的数 */
     private Sum park, drive, charge, mark, parkWas, driveWas;
-    /** plug 正在充电；gun 这次充电时车报过插着枪；off 电源关着；woke 刚开了电源；acWas 空调开着 */
-    private boolean plug, gun, off, woke, acWas, dirty;
+    /** plug 正在充电；gun 这次充电时车报过插着枪；fast 是快充，枪插没插只能看充电状态；off 电源关着；woke 刚开了电源；acWas 空调开着 */
+    private boolean plug, gun, fast, off, woke, acWas, dirty;
     /** pace 是这一分钟充电的平均功率 */
     private double kw = Double.NaN, pace = Double.NaN, total, odo = Double.NaN;
     /** 电量 1% 合多少千瓦时，用车自己报的两个数除出来 */
@@ -287,17 +287,19 @@ public final class Energy {
 
     /**
      * 停着、发动机没转，电池一直在进电，就是插着充电。宁可不认：发动机转着往回充的、对外放电的都不算。
-     * 车报插着枪的认得快，充满了、还没开始充也算插着；拔了马上结束。没报过这个，就只看电往哪边走
+     * 车报插着枪的认得快，充满了、还没开始充也算插着；拔了马上结束。没报过这个，就只看电往哪边走。
+     * plug 只管慢充，快充时一直是 0。快充看 chgState：1 正在充，3 充完了或者停了，拔了就没有这个数。光说在充不够，电得真在往里进
      */
     private void plug(Live l, double eng, long now) {
-        double g = num(l, "plug");
-        boolean still = k == PARK && (eng == 0 || Double.isNaN(eng) && g > 0) && !(now - l.at("rpm") < FRESH && num(l, "rpm") > 300),
+        double g = num(l, "plug"), st = num(l, "chgState");
+        boolean tied = st == 1 || st == 3, still = k == PARK && (eng == 0 || Double.isNaN(eng) && (g > 0 || st == 1)) && !(now - l.at("rpm") < FRESH && num(l, "rpm") > 300),
             heard = now - this.heard < GAP, in = still && heard && mean() < -.5,
-            held = still && g > 0 && !(heard && mean() > .5) && !(out.kw(now) >= .05);
+            held = still && (g > 0 || plug && fast && tied) && !(heard && mean() > .5) && !(out.kw(now) >= .05);
         if (plug) {
             if (in || held) took = now;
-            if (!still || gun && g == 0 || now - took > 60000) plug = gun = false;
-            else if (g > 0) gun = true;
+            if (!still || gun && (fast ? !tied : g == 0) || now - took > 60000) plug = gun = fast = false;
+            else if (g > 0) { gun = true; fast = false; }
+            else if (in && st == 1) gun = fast = true;
             if (in) pace = Double.isNaN(pace) ? -mean() : pace + (-mean() - pace) / 60;
         } else if (!in && !held) parkWas = null;
         else if (parkWas == null) {
@@ -305,7 +307,7 @@ public final class Energy {
             driveWas = drive == null ? null : drive.copy();
             took = now;
             pace = Double.NaN;
-        } else if (now - took >= (held ? GUN : SURE)) {
+        } else if (now - took >= (held || st == 1 ? GUN : SURE)) {
             // 这几秒先算进停车里了，挪过来
             if (charge == null) charge = new Sum();
             charge.add(park, parkWas);
@@ -314,7 +316,8 @@ public final class Energy {
             drive = driveWas;
             parkWas = null;
             plug = true;
-            gun = g > 0;
+            gun = g > 0 || st == 1;
+            fast = gun && !(g > 0);
             took = now;
         }
     }
