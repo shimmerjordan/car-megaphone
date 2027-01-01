@@ -461,6 +461,8 @@ public final class Cams implements Eyes.Back, Around.Host {
 
     /** 退出以后，仪表系统里的录像程序还没停完。结束进程之前先等它，最多等几秒 */
     public boolean closing() { return around.closing(); }
+    /** 环视的录像程序正开着 */
+    public boolean filming() { return around.busy(); }
 
     /** 有小窗要开，或者手机正在看，后台服务就不能退 */
     public boolean busy() {

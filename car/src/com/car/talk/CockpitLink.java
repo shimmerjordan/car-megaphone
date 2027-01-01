@@ -86,6 +86,7 @@ final class CockpitLink implements ServiceConnection {
         app = c;
         sp = c.getSharedPreferences("cartalk", Context.MODE_PRIVATE);
         Pack.from(new Pack.Source() { @Override public InputStream open(String path) throws IOException { return Own.open("cockpit/" + path); } });
+        Drive.cockpit = howl;
     }
 
     void ear(Ear e) { ear = e; }
@@ -136,7 +137,7 @@ final class CockpitLink implements ServiceConnection {
 
     // ---------------------------------------------------------------- 起来、退出
 
-    /** 主进程起来了。刚开机、刚换好新版的，照原来的样子接着投；别的时候只看它是不是还在跑 */
+    /** 主进程起来了，TalkHost 一建好就叫一次，开机和换包的广播来了再叫一次。刚开机、刚换好新版的，照原来的样子接着投；别的时候只看它是不是还在跑 */
     void boot(boolean boot, boolean replaced) {
         if (!on()) return;
         boolean swap = replaced || Math.abs(System.currentTimeMillis() - sp.getLong(SWAP_AT, 0)) < SWAP_MS;
@@ -357,7 +358,7 @@ final class CockpitLink implements ServiceConnection {
                         if (got != null || SystemClock.elapsedRealtime() - askedAt > 2000) continue;
                         from = after;
                     }
-                    String s = Gate.pull(b, from);
+                    String s = Gate.pull(b, from, Gate.PAGE, null);
                     if (s != null && !s.isEmpty()) synchronized (box) { if (from == after) got = s; }
                 }
             }
@@ -365,6 +366,19 @@ final class CockpitLink implements ServiceConnection {
         pump.setDaemon(true);
         pump.start();
     }
+
+    /** 声浪跟着真车走时从这里取，在它自己的线程上。座舱没在跑就由它自己去读 */
+    private final Drive.Link howl = new Drive.Link() {
+        private String want;
+        @Override public boolean on() { return gate != null; }
+        @Override public void need(String names) { want = names; }
+        @Override public String pull(long after) {
+            IBinder b = gate;
+            String n = want;
+            want = null;
+            return b == null ? null : Gate.pull(b, after, Gate.HOWL, n);
+        }
+    };
 
     /** 座舱的诊断包。它在跑就让它现做一份，没在跑是 null。会等，不能在主线程上 */
     File report() {

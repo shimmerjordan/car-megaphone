@@ -105,6 +105,20 @@ final class PageTests {
                 }
             });
 
+            g.test("压好的视频顶替原来的，还排在原来的位置", () -> {
+                for (String n : new String[]{"一.mov", "二.mp4"}) Files.write(new File(c.media.dir(), n).toPath(), new byte[]{1});
+                c.media.syncOrder();
+                while (c.media.move("一.mov", -1)) { }
+                Files.write(new File(c.media.dir(), "一.mp4").toPath(), new byte[]{1, 2});
+                c.media.swap("一.mov", "一.mp4");
+                List<Object> l = new ArrayList<>();
+                for (Object o : c.media.list()) l.add(Json.str(Json.obj(o), "name", ""));
+                eq("一.mp4", l.get(0));
+                yes(!l.contains("一.mov") && l.contains("二.mp4") && !new File(c.media.dir(), "一.mov").exists(), "原来的还在，或者别的没了：" + l);
+                c.media.swap("没有的.mov", "一.mp4");
+                yes(new File(c.media.dir(), "一.mp4").exists(), "原来的早没了，压好的也删了");
+            });
+
             g.test("安卓那边不会缩小图时，peek 说没有这个动作，不会崩", () -> {
                 PageApi api = new PageApi(c);
                 Garage plain = new Garage(c);

@@ -140,6 +140,7 @@ public class TalkHost {
             @Override public void changed() { BoardActivity a = ui; if (a != null) a.deckChanged(); repaint(); }
             @Override public void eye(String slot, String text) { BoardActivity a = ui; if (a != null) a.eyeSaid(slot, text); }
         });
+        deck.boot(false, false);
         mind = new Mind(new File(app.getNoBackupFilesDir(), "mind.json"), PhoneLink.get(app).id(), new Mind.Ear() {
             @Override public void changed() { repaint(); }
             @Override public String facts() { return "用户正在用：车机端\n" + Brief.text(app); }

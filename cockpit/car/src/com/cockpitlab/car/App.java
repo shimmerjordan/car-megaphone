@@ -24,6 +24,7 @@ public final class App extends ContextWrapper {
     private Cockpit cockpit;
     private AndroidPlatform platform;
     private Sources sources;
+    private Slim slim;
     /** 车机正常关机会先说一声。没听到就没了的，是突然断的 */
     private final BroadcastReceiver off = new BroadcastReceiver() {
         @Override public void onReceive(Context x, Intent i) { if (cockpit != null) cockpit.past.bye("随车机关机"); }
@@ -67,6 +68,8 @@ public final class App extends ContextWrapper {
             cockpit.start();
             sources = new Sources(this, cockpit);
             sources.start();
+            slim = new Slim(cockpit);
+            slim.start();
             registerReceiver(off, new IntentFilter(Intent.ACTION_SHUTDOWN));
         }
         return cockpit;
@@ -75,15 +78,18 @@ public final class App extends ContextWrapper {
     boolean running() { return cockpit != null; }
     AndroidPlatform platform() { return platform; }
     Sources sources() { return sources; }
+    Slim slim() { return slim; }
 
     void shutdown() {
         if (cockpit == null) return;
         unregisterReceiver(off);
+        slim.stop();
         sources.stop();
         cockpit.stop();
         platform.release();
         cockpit = null;
         platform = null;
         sources = null;
+        slim = null;
     }
 }

@@ -199,5 +199,13 @@ public final class MediaBox {
         return any;
     }
 
+    /** to 已经在文件夹里了，让它顶替 from，还排在原来的位置 */
+    public synchronized void swap(String from, String to) {
+        List<Object> names = new ArrayList<Object>();
+        for (File f : orderedFiles()) if (!f.getName().equals(to)) names.add(f.getName().equals(from) ? to : f.getName());
+        if (!names.contains(to) || !new File(dir, from).delete()) return;
+        prefs.set(PREF, names);
+    }
+
     public synchronized void syncOrder() { saveOrder(orderedFiles()); }
 }

@@ -339,6 +339,7 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await change('S.steerHeat.service=false'); check(await wait(`/要先打开“无障碍”/.test($('.scroll').textContent)`), '没开无障碍：告诉去哪开');
       /* 图片和视频 */
       await item('media'); await press(on('pickMedia')); check(await wait(`Sheet.is('choose')&&$('#sheet .shots svg')`), '图片和视频都列'); await sleep(300); await shot('deck-choose'); await press('.shots button'); check(await wait(`S.media.length===2`) && /山路\.mp4/.test((await last('takeMedia')).path), '加一段视频');
+      await change(`S.slim={name:'山路.mp4',at:35}`); check(await wait(`/正在压小 35%/.test($('.scroll').textContent)`), '太大的在后台压小，写着压到哪了'); await change('S.slim=null');
       await press(on('mediaUp')); check((await last('mediaMove')).dir === -1 && await wait(`S.media[0].name==='山路.mp4'`), '能往前挪'); await press(on('mediaDrop', '山路.mp4')); await key('删除'); check(await wait(`S.media.length===1`), '能删'); await press('[data-k=mediaFit][data-v=contain]'); await webbed({mediaFit: 'contain'}, '整张都看到');
       /* 诊断 */
       await item('check'); await press('[data-do=demo][data-v=trail]'); check((await last('demo')).scene === 'trail' && await wait(`$('[data-do=demo].cur').dataset.v==='trail'`), '演示越野，按钮亮的是它'); await press('[data-do=demo][data-v=""]'); check((await last('demo')).on === false, '关掉演示');

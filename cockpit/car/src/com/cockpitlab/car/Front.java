@@ -51,7 +51,7 @@ final class Front {
 
     private Object own(String act, Map<String, Object> m) throws Exception {
         switch (act) {
-            case "facts": return Json.map("importing", done);
+            case "facts": return Json.map("importing", done, "slim", app.slim().state());
             case "takePhoto": take(garage.pick(m, false), Json.bool(m, "wrap", false)); return Json.map("ok", true);
             case "takeMedia":
                 done = 0;
@@ -116,7 +116,7 @@ final class Front {
         String saveExt = staticImg ? (ext.equals("png") || ext.equals("webp") ? "png" : "jpg") : ext;
         String name = c.media.uniqueName(hint, saveExt);
         File dst = new File(c.media.dir(), name), part = new File(dst.getPath() + ".part");
-        if (!dst.getParentFile().isDirectory() && !dst.getParentFile().mkdirs()) throw new IOException("建不了媒体目录");
+        if (!dst.getParentFile().isDirectory() && !dst.getParentFile().mkdirs()) throw new IOException("建不了文件夹");
         if (staticImg) {
             Bitmap out = Pics.open(app.getContentResolver(), Uri.fromFile(from), MEDIA_W, MEDIA_H);
             try (FileOutputStream s = new FileOutputStream(part)) {
@@ -140,11 +140,11 @@ final class Front {
                 }
                 s.getFD().sync();
             }
-            if (total <= 0) { part.delete(); throw new HttpServer.Halt(400, "文件为空"); }
+            if (total <= 0) { part.delete(); throw new HttpServer.Halt(400, "这个文件是空的"); }
         }
-        if (dst.exists() && !dst.delete() || !part.renameTo(dst)) throw new IOException("媒体文件保存失败");
-        c.onUi(() -> { c.touchMedia(); return null; });
-        c.box.step("轮播媒体", "车机导入" + BlackBox.name(name));
+        if (dst.exists() && !dst.delete() || !part.renameTo(dst)) throw new IOException("存不进去");
+        c.onUi(() -> { c.touchMedia(); app.slim().soon(); return null; });
+        c.box.step("图片和视频", "收进来" + BlackBox.name(name));
     }
 
 }

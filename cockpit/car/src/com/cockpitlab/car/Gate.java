@@ -69,8 +69,12 @@ public final class Gate {
     /** 办一件事：一句 JSON 进，一句 JSON 出。会等，不能在主线程上。对面没了返回 null */
     public static String call(IBinder to, final String json) { return ask(to, CALL, p -> p.writeString(json), Gate::text); }
 
-    /** 从 after 以后变了的数据，没有新的是空的。对面没了返回 null */
-    public static String pull(IBinder to, final long after) { return ask(to, PULL, p -> p.writeLong(after), Gate::text); }
+    /** 谁在取数据：座舱的网页，鸣野的声浪 */
+    public static final int PAGE = 0, HOWL = 1;
+    /** 从 after 以后变了的数据，没有新的是空的。对面没了返回 null。who 各记各的；need 不是 null 时，顺便说接着还要用哪几样 */
+    public static String pull(IBinder to, final long after, final int who, final String need) {
+        return ask(to, PULL, p -> { p.writeLong(after); p.writeInt(who); p.writeString(need); }, Gate::text);
+    }
 
     /** 座舱的界面在不在前面 */
     public static void front(IBinder to, final boolean on) { tell(to, FRONT, p -> p.writeInt(on ? 1 : 0)); }

@@ -18,6 +18,7 @@ import android.os.SystemClock;
 import android.view.Surface;
 
 import com.cockpitlab.core.Cockpit;
+import com.cockpitlab.core.sig.Needs;
 
 import java.util.List;
 
@@ -86,7 +87,7 @@ public final class CockpitService extends Service {
             String who = c.cams.watching();
             String t = cap ? "正在采集" : !who.isEmpty() ? who + " 正在看摄像头" : live ? "正在投屏" : phone ? "手机连着" : eyes ? "小窗开着" : "待机";
             if (!t.equals(shown)) { shown = t; getSystemService(NotificationManager.class).notify(NOTE, note(t)); }
-            idle = live || phone || eyes || seen || app.platform().activity != null || autoPending || cap ? 0 : idle + 1;
+            idle = live || phone || eyes || seen || app.platform().activity != null || autoPending || cap || app.slim().busy() ? 0 : idle + 1;
             if (idle >= 6) finish("没事可做", false); else h.postDelayed(this, 5000);
         }
     };
@@ -117,8 +118,8 @@ public final class CockpitService extends Service {
     @Override public IBinder onBind(Intent i) { return gate; }
 
     private final Binder gate = new Binder() {
-        /** 上次给过新数据时是第几拍，见 Live.diff */
-        private long told;
+        /** 网页、声浪上次各拿到第几拍，见 Live.diff */
+        private final long[] told = new long[2];
 
         @Override protected boolean onTransact(int code, Parcel d, Parcel r, int flags) throws RemoteException {
             if (code < Gate.HELLO || code > Gate.LEAVE) return super.onTransact(code, d, r, flags);
@@ -144,10 +145,12 @@ public final class CockpitService extends Service {
                 }
                 case Gate.PULL: {
                     long after = d.readLong(), pulse = c.live.pulse();
-                    String s;
-                    synchronized (this) {
-                        s = c.live.diff(after, SystemClock.elapsedRealtime(), told);
-                        if (!s.isEmpty()) told = pulse;
+                    int who = d.readInt() == Gate.HOWL ? 1 : 0;
+                    String need = d.readString(), s;
+                    if (need != null) c.need(Needs.of(need), Needs.KEEP);
+                    synchronized (told) {
+                        s = c.live.diff(after, SystemClock.elapsedRealtime(), told[who]);
+                        if (!s.isEmpty()) told[who] = pulse;
                     }
                     r.writeNoException();
                     Gate.text(r, s);

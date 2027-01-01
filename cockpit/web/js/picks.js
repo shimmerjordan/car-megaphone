@@ -23,9 +23,9 @@ const pickMedia = () => choose('选图片或视频', true, path => { say('正在
 
 /** 轮着放的图片和视频 */
 function mediaList() {
-  const l = S.media || [], s = S.set, v = s.mediaVer ? '?v=' + encodeURIComponent(s.mediaVer) : '', on = S.importing;
-  return row(l.length ? l.length + ' 个，按顺序轮着放' : '还没有', '视频没有声音，一个最大 ' + (S.mediaMax >> 20) + ' MB', btn(on >= 0 ? '正在存 ' + on + '%' : '添加', 'pickMedia', '', 'hi', on >= 0))
-    + l.map((m, i) => '<div class="line file">' + (m.kind === 'vid' ? '<div class=im>' + svg('film') + '</div>' : '<img class=im src="/media/' + encodeURIComponent(m.name) + v + '" alt="">') + '<div><div class="t cut">' + esc(m.name) + '</div><div class=d>' + esc(m.note || size(m.size || 0)) + '</div></div>' + (i ? btn('往前', 'mediaUp', m.name) : '') + btn('删除', 'mediaDrop', m.name) + '</div>').join('')
+  const l = S.media || [], s = S.set, v = s.mediaVer ? '?v=' + encodeURIComponent(s.mediaVer) : '', on = S.importing, z = S.slim;
+  return row(l.length ? l.length + ' 个，按顺序轮着放' : '还没有', '视频没有声音，一个最大 ' + (S.mediaMax >> 20) + ' MB。4K、60 帧的会自己压小', btn(on >= 0 ? '正在存 ' + on + '%' : '添加', 'pickMedia', '', 'hi', on >= 0))
+    + l.map((m, i) => '<div class="line file">' + (m.kind === 'vid' ? '<div class=im>' + svg('film') + '</div>' : '<img class=im src="/media/' + encodeURIComponent(m.name) + v + '" alt="">') + '<div><div class="t cut">' + esc(m.name) + '</div><div class=d>' + esc(size(m.size || 0) + (z && z.name === m.name ? '，正在压小 ' + z.at + '%，好了自动换上' : '')) + '</div></div>' + (i ? btn('往前', 'mediaUp', m.name) : '') + btn('删除', 'mediaDrop', m.name) + '</div>').join('')
     + (l.length ? row('一张图片放多久', '', seg('mediaSec', s.mediaSec || 8, [[5, '5 秒'], [8, '8 秒'], [15, '15 秒'], [30, '30 秒']])) + row('比例不一样时', '', seg('mediaFit', s.mediaFit || 'cover', [['cover', '铺满，裁掉边'], ['contain', '整张都看到']])) : '');
 }
 
