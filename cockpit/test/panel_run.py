@@ -20,7 +20,8 @@ NAMES = {'city': '通勤', 'far': '长途', 'trail': '越野', 'charge': '充电
 HOST = '''<!doctype html><html style="font-size:100px"><meta charset=utf-8><body style="margin:0;background:#101214;overflow:hidden"><script>
 const did = [], mark = (n, r) => (...a) => { did.push([n].concat(a)); return Promise.resolve(r); }, now = {busy: '', name: '', ref: '', outside: false}, rev = {on: false, name: '直列四缸', where: 'in'};
 const change = f => (...a) => { f(...a); frames[0].megaChanged(); return Promise.resolve({}); };
-window.Mega = {phrases: () => Promise.resolve(['谢谢礼让', '请先走', '借过一下', '倒车请注意', '远光灯请关一下', '车门要开了'].map((t, i) => ({ref: 'say:s' + i, name: t, text: t}))),
+const words = ['谢谢礼让', '请先走', '借过一下', '倒车请注意', '远光灯请关一下', '车门要开了'];
+window.Mega = {phrases: () => Promise.resolve(words.map((t, i) => ({ref: 'say:s' + i, name: t, text: t}))),
   say: change(r => { did.push(['say', r]); Object.assign(now, {busy: 'play', name: '', ref: r, outside: true}); }), stop: change(() => { did.push(['stop']); Object.assign(now, {busy: '', ref: '', outside: false}); }),
   hold: change(on => { did.push(['hold', on]); Object.assign(now, {busy: on ? 'talk' : '', outside: on}); }), now: () => now, rev: change(on => { did.push(['rev', on]); rev.on = on; }), revNow: () => rev,
   apps: () => Promise.resolve(['地图', '音乐', '收音机', '设置', '相机', '日历'].map((n, i) => ({id: 'a.b' + i, name: n}))), open: mark('open', {}), perm: mark('perm', {}), full: mark('full'), isFull: () => false, go: mark('go')};
@@ -182,6 +183,10 @@ def play(t, url, shots):
     t.js("T.Live.demo(true, 'park')"); time.sleep(1.4); t.slide(R, L); quiet(); time.sleep(8.4); check(t.js(page) == 'far', '刚停好车就自己翻页，过后也不把人带走', t.js(page))
     t.js("T.Live.demo(true, 'drive')"); check(t.till(page + " === 'city'", 7), '再开走，还是回到上次开着时看的那一页', t.js(page)); quiet()
 
+    t.js('did.length = 0; 1')
+    for _ in range(3): t.slide(R, L, 110)
+    check(t.till(page + " === 'charge'", 1) and quiet() and not [x for x in did('eyes') if x[0]], '还没停稳就接着划，也翻；一路划过去的不开摄像头', [t.js(page), did('eyes')]); t.js("T.Panel.show('city', 0, true)"); quiet()
+
     time.sleep(.6); check(t.js("T.text('#warn')") == '水温' + t.js('T.Live.D.temps[0].t'), '这一页没放水温，最下面也看得到', t.js("T.text('#warn')"))
 
     print('按模块上的东西')
@@ -189,10 +194,14 @@ def play(t, url, shots):
     t.tap('.m-say [data-do]'); check(did('say') == [['say:s0']], '点一句，播到车外', did('say'))
     check(t.till("!!T.d.querySelector('.m-say .air')"), '正在响的那一句是橙色')
     t.tap('.m-say [data-do]'); check(len(did('stop')) == 1 and len(did('say')) == 1, '再点一下停', [did('stop'), did('say')])
+    t.js('did.length = 0; 1'); t.press(t.at('.m-say [data-do]', 1), 750); check(did('say') == [['say:s1']] and not t.js("T.d.querySelector('#toast').className"), '开着车按久了一点，照样播', [did('say'), t.js("T.text('#toast')")]); t.tap('.m-say [data-do]', 1)
+    t.js("words[1] = '您先请'; frames[0].megaChanged(); 1"); check(t.till("T.text('.m-say').includes('您先请')", 1), '常用的几句改了，键跟着变', t.js("T.text('.m-say')"))
     p = t.at('.m-say [data-do]', 1); t.js('did.length = 0; 1'); t.slide((p[0] + 300, p[1]), (p[0] - 800, p[1])); check(t.till(page + " === 'far'") and quiet() and not did('say'), '手指落在喊话键上划走，只翻页，不喊', [t.js(page), did('say')])
     t.press((SIDE + 1100, 500), 700); check(not t.js('T.ed()') and '停好车' in t.js("T.text('#toast')"), '开着车，长按进不了编辑', t.js("T.text('#toast')"))
     t.tap('#foot'); check(t.js('T.sheet()') and t.js("T.d.querySelector('[data-do=edit]').disabled"), '点最下面出来“面板”，开着车“编辑”是灰的')
     t.tap('#sheet [data-do="to:city"]'); check(t.till(page + " === 'city'") and not t.js('T.sheet()'), '点小图换页', t.js(page)); quiet()
+
+    t.tap('#foot'); t.js("T.Live.demo(true, 'park')"); time.sleep(.8); t.tap('#sheet [data-do="to:far"]'); check(t.js('T.Panel.get().state') == 'park', '“面板”开着时挂了 P 再挑一页，过后也不换走', t.js('T.Panel.get().state')); quiet()
 
     print('长按，拼')
     t.js("T.Live.demo(true, 'park'); T.Live.fix = {gear: 'P', speed: 0}; 1"); t.till('!T.Panel.moving()', 4); time.sleep(.3); t.js("T.Panel.show('city', 0, true)"); quiet()
@@ -233,8 +242,9 @@ def play(t, url, shots):
     t.js("'abcd'.split('').forEach(s => T.w.eyeSaid(s, '先在“影像”里打开“环视摄像头”')); did.length = 0; 1"); a = t.js("[].filter.call(T.one('cam').querySelectorAll('.pl span'), e => T.w.getComputedStyle(e).visibility === 'visible' && e.offsetWidth).map(e => e.textContent)"); t.press(t.part('cam')); check(a == ['先在“影像”里打开“环视摄像头”'] and did('go') == [['eyes']] and did('full') == [[False]], '四格打不开的原因一样，只说一遍；点一下退出整屏，去“影像”', [a, did('go'), did('full')])
     t.touch('touchStart', R); t.touch('touchMove', (R[0] - 120, 560)); time.sleep(.05); check(did('eyes')[-1] == [[]], '一划就先不要画面'); t.touch('touchEnd'); quiet(); check(t.till('did.filter(x => x[0] === "eyes").pop()[1].length === 4', 2), '弹回来再要')
     t.js("T.Panel.page().s.items[1] = {k: 'talk', x: 0, y: 6, w: 8, h: 2, p: {}}; T.Panel.again()"); quiet(); p = t.part('talk'); t.js('did.length = 0; 1'); t.touch('touchStart', p); time.sleep(.3); check(did('hold') == [[True]], '按下就喊', did('hold')); t.touch('touchMove', (p[0] + 500, p[1])); time.sleep(.6); check(t.js(page) == 'trail' and not t.js('T.ed()') and did('hold') == [[True]], '按着挪开一点，还在喊，不翻页', did('hold')); t.touch('touchEnd'); time.sleep(.1); check(did('hold') == [[True], [False]], '松手就停', did('hold'))
+    t.js('did.length = 0; 1'); t.touch('touchStart', p); time.sleep(.2); t.js('T.w.panelHold(true); 1'); check(did('hold') == [[True], [False]], '按着的时候这一页被收走，当作松手', did('hold')); t.touch('touchEnd'); t.js('T.w.panelHold(false); 1'); time.sleep(.2)
     Site.deny = True; t.js("T.Live.fix = {title: '', artist: ''}; T.Panel.show('city', 0, true); did.length = 0; 1"); quiet(); check(t.till("T.text('.m-song .ti') === '看不到歌名'", 4) and not t.js("T.d.querySelector('.m-song .ct').offsetHeight"), '没给读通知的权限：说看不到歌名，切歌的键换成“允许读歌名”', t.js("T.text('.m-song .ti')"))
-    t.tap('.m-song .ask'); check(did('perm') == [['song']], '点它去给权限', did('perm')); Site.deny = False; t.js("T.Live.fix = {gear: 'P', speed: 0}; T.Panel.show('trail', 0, true); 1"); quiet()
+    t.tap('.m-song .ask'); check(did('perm') == [['song']], '点它去给权限', did('perm')); Site.deny = False; t.js("T.Live.fix = {gear: 'P', speed: 0}; T.Panel.show('trail', 0, true); 1"); quiet(); t.till("did.some(x => x[0] === 'eyes' && x[1].length)", 2)
     t.js('T.frames = 0; T.was = T.Live.frame; T.Live.frame = function () { T.frames++; return T.was.apply(this, arguments); }; T.w.panelHold(true); 1'); time.sleep(.7); check(t.js('T.frames') == 0 and did('eyes')[-1] == [[]], '不看它的时候，一次都不取数，也不占摄像头', t.js('T.frames'))
     t.js('T.w.panelHold(false); 1'); time.sleep(.5); check(t.js('T.frames') > 1 and t.till('did.filter(x => x[0] === "eyes").pop()[1].length === 4', 2), '回来接着动', t.js('T.frames'))
     check(t.js("T.text('#e')") == '' and not did('log'), '从头到尾没有脚本出错', [t.js("T.text('#e')"), did('log')])

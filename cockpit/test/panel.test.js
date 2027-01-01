@@ -71,7 +71,8 @@ test('自己换场景：稳住几秒才换，不来回跳，不知道就不动',
   assert.deepEqual(run([[3, park], [10, plug], [20, park]]), ['park@1.5', 'charge@6', 'park@21'], '拔了枪回到停车');
   assert.deepEqual(run([[3, road], [6, park], [30, road]]), ['road@1.5'], '路边停几秒不换'); assert.deepEqual(run([[3, road], [5, low], [8, road], [5, low], [20, road]]), ['road@1.5', 'trail@5', 'road@33'], '越野里临时换一下四驱，不跳');
   assert.deepEqual(run([[3, park], [60, none], [5, blank], [3, park]]), ['park@1.5'], '断了数不动');
-  const st = {now: 'road', want: '', at: 0}; for (let t = 0; t < 3; t++) assert.equal(Auto.step(st, 'park', t), ''); assert.equal(Auto.hand(st), 'park'); for (let t = 3; t < 40; t++) assert.equal(Auto.step(st, 'park', t), '', '刚停好就自己翻了页，不再带走'); assert.equal(Auto.step(st, 'charge', 40), ''); assert.equal(Auto.step(st, 'charge', 44), 'charge', '情形再变就照常换');
+  const st = {now: 'road', want: '', at: 0}; for (let t = 0; t < 3; t++) assert.equal(Auto.step(st, 'park', t), ''); assert.equal(Auto.hand(st, 'park'), 'park'); for (let t = 3; t < 40; t++) assert.equal(Auto.step(st, 'park', t), '', '刚停好就自己翻了页，不再带走'); assert.equal(Auto.step(st, 'charge', 40), ''); assert.equal(Auto.step(st, 'charge', 44), 'charge', '情形再变就照常换');
+  const late = {now: 'road', want: 'road', at: 0}; assert.equal(Auto.hand(late, 'park'), 'park'); for (let t = 0; t < 40; t++) assert.equal(Auto.step(late, 'park', t), '', '弹层开着时挂的 P，再挑页也算看过'); assert.equal(Auto.hand(late, ''), 'park', '没有数时不忘');
   const cfg = Grid.clean({last: 'far'}), to = k => Auto.pick(cfg, k); assert.deepEqual([to('road'), to('trail'), to('charge'), to('park')], ['far', 'trail', 'charge', 'park']); cfg.scenes = cfg.scenes.filter(s => s.id !== 'park' && s.id !== 'far'); assert.deepEqual([to('road'), to('park')], ['city', '']);
 });
 

@@ -35,7 +35,7 @@
     }};
   };
 
-  /* ---- 歌。封面 live.js 已经取好了；歌词跟着进度走 */
+  /* ---- 歌。封面 live.js 已经取好了 */
   const keys = () => `<div class=ct>${btn('music:prev', K.icon('prev'))}${btn('music:play', K.icon('play', 'i1') + K.icon('pause', 'i2'), 'pp')}${btn('music:next', K.icon('next'))}</div>`, music = {music: a => K.call({act: 'music', do: a}).then(r => { if (r.error) Panel.say(r.error); })};
   /* 没有歌名：没在放，还是没给读通知的权限。没权限也切不了歌，按键换成去给 */
   /* 去座舱的别的页：先退出整屏，那边要靠侧栏回来 */
@@ -55,7 +55,6 @@
     return {f(D) { const L = D.lyric, all = L && L.all, now = L ? L.now || '♪' : ''; if (now !== me.v) box.on('two', K.em(now) * f > m.w); for (let i = 0; i < k; i++) r['l' + i].set(!D.title ? i === mid ? hush(D) : '' : !L ? i === mid ? D.title : i === mid + 1 ? '这首没有歌词' : '' : i === mid ? now : all ? all[L.i + i - mid] || '' : ''); if (by) r.by.set(D.title && L ? D.title + (D.artist ? '  ' + D.artist : '') : ''); }};
   };
 
-  /* ---- 时钟 */
   Mods.clock = m => {
     const big = m.h > 3.4 && m.w > 7, tall = !big && m.h > 3.2; cls(m, big ? 'big' : tall ? 'tall' : 'small'); size(m, big ? m.style === 'sand' ? min((m.h - 1) * .98, m.w / 2.95) : min(m.h * .86, (m.w - 3.9) / {stone: 2.28, draft: 2.32, paper: 2.45}[m.style]) : min(m.h * (tall ? .42 : .6), m.w * .36)); const r = K.fill(m.e, `<div class=tm><b class=nu><span data-r=h>--</span><span class=co>:</span><span data-r=m>--</span></b></div><div class=dt data-r=dt><span data-r=d></span><span data-r=w></span><span data-r=o></span></div>${big ? '<div class=day><i data-r=day></i></div>' : ''}`);
     if (big && m.style === 'sand') r.dt.css('font-size', RE(min(.6, m.w / 13.5)));
@@ -84,16 +83,16 @@
     return {eyes: l.map((seat, i) => ({seat, e: r['e' + i].e})), said(i, t) { why[i] = t; r['e' + i].on('wait', t); draw(); }, do: {go: () => leave(/“设置”/.test(why) ? 'set' : 'eyes')}, tap: 'go'};
   };
 
-  /* ---- 鸣野的功能。在电脑上单独打开就摆几个样子 */
+  /* ---- 鸣野的功能。单独打开就摆几个样子 */
   const DEMO = ['谢谢', '您先过', '请让一下', '不好意思', '关远光灯', '车灯没开', '麻烦挪车', '倒车'].map((name, i) => ({ref: 'demo' + i, name, text: ''})), none = () => Panel.say('要在车机上用'); let words = null;
   const grid = (m, c, r, pad) => m.q.css('--n', c).css('--m', r).css('--w', RE(m.w / c - pad));
   /* 一句话断成两行：尽量断在标点后面，两行差不多长 */
   const two = s => { let o = {w: 99, c: 99}; for (let i = 1; i < s.length; i++) { const a = s.slice(0, i), b = s.slice(i), w = Math.max(K.em(a), K.em(b)), c = w + (/[，。！？、 ]$/.test(a) ? 0 : 1); if (c < o.c && !/^[，。！？、]/.test(b) && !(/\w$/.test(a) && /^\w/.test(b))) o = {a, b, w, c}; } return o; };
   Mods.say = m => {
-    const col = lim(floor((m.w + .1) / 2.7), 1, 6), row = Math.max(1, floor((m.h + .1) / 1.45)), r = K.fill(m.e, '<div class=keys data-r=k></div>'), G = K.mega(); let l = [], e = [];
-    const draw = x => { l = x.slice(0, col * row); const c = min(col, Math.ceil(l.length / row) || 1), last = l.length % c; grid(m, c, Math.ceil(l.length / c), .5); const rh = m.h / Math.ceil(l.length / c); const f = min(.56, m.w / c * .17, rh * (rh < 1.2 ? .46 : .36)), W = m.w / c - .5; size(m, f); r.k.html(l.map(q => { const e = two(q.name), f1 = min(f, W / (K.em(q.name) + .1)), f2 = min(f, rh * .31, W / (e.w + .1)), x = f2 > f1 * 1.25; return btn('say:' + q.ref, `<span class=nm style="font-size:${(Math.max(.22, x ? f2 : f1) - .005).toFixed(2)}rem">${x ? K.esc(e.a) + '<br>' + K.esc(e.b) : K.esc(q.name)}</span>` + K.icon('stop')); }).join('') || '<div class=lb>还没有常用的话</div>'); e = [].map.call(r.k.e.querySelectorAll('button'), b => new K.Ref(b)); if (last && e.length) e[e.length - 1].e.style.gridColumn = `span ${c - last + 1}`; news(); }, news = () => { const t = G && G.now(); e.forEach((b, i) => { const me = t && t.busy === 'play' && (t.ref === l[i].ref || t.name === l[i].name); b.on('air', me && t.outside).on('on', me && !t.outside); }); };
-    if (words) draw(words); if (G) G.phrases().then(x => { words = x; draw(x); }).catch(() => {}); else draw(DEMO);
-    return {mega: news, do: {say(ref) { if (!G) return none(); const t = G.now(); if (t.busy === 'play' && e.some((b, i) => l[i].ref === ref && (b.c.air || b.c.on))) G.stop(); else G.say(ref); }}};
+    const col = lim(floor((m.w + .1) / 2.7), 1, 6), row = Math.max(1, floor((m.h + .1) / 1.45)), r = K.fill(m.e, '<div class=keys data-r=k></div>'), G = K.mega(); let l = [], e = [], was = '';
+    const draw = x => { const j = JSON.stringify(x); if (j === was) return; was = j; l = x.slice(0, col * row); const c = min(col, Math.ceil(l.length / row) || 1), last = l.length % c; grid(m, c, Math.ceil(l.length / c), .5); const rh = m.h / Math.ceil(l.length / c); const f = min(.56, m.w / c * .17, rh * (rh < 1.2 ? .46 : .36)), W = m.w / c - .5; size(m, f); r.k.html(l.map(q => { const e = two(q.name), f1 = min(f, W / (K.em(q.name) + .1)), f2 = min(f, rh * .31, W / (e.w + .1)), x = f2 > f1 * 1.25; return btn('say:' + q.ref, `<span class=nm style="font-size:${(Math.max(.22, x ? f2 : f1) - .005).toFixed(2)}rem">${x ? K.esc(e.a) + '<br>' + K.esc(e.b) : K.esc(q.name)}</span>` + K.icon('stop')); }).join('') || '<div class=lb>还没有常用的话</div>'); e = [].map.call(r.k.e.querySelectorAll('button'), b => new K.Ref(b)); if (last && e.length) e[e.length - 1].e.style.gridColumn = `span ${c - last + 1}`; news(); }, news = () => { const t = G && G.now(); e.forEach((b, i) => { const me = t && t.busy === 'play' && (t.ref === l[i].ref || t.name === l[i].name); b.on('air', me && t.outside).on('on', me && !t.outside); }); };
+    const pull = () => { news(); if (G) G.phrases().then(x => draw(words = x)).catch(() => {}); }; if (words) draw(words); if (!G) draw(DEMO); pull();
+    return {mega: pull, do: {say(ref) { if (!G) return none(); const t = G.now(); if (t.busy === 'play' && e.some((b, i) => l[i].ref === ref && (b.c.air || b.c.on))) G.stop(); else G.say(ref); }}};
   };
   Mods.talk = m => {
     size(m, m.h < 1.5 ? min(.5, m.h * .5, (m.w - .5) / 5.9) : min(.62, m.h * .26, m.w * .14)); cls(m, m.h < 1.5 ? 'slim' : ''); const r = K.fill(m.e, `<button class=ptt data-hold data-r=b>${K.icon('mic')}<span data-r=t>按住喊话</span></button>`), G = K.mega(); const news = () => { const t = G && G.now(), on = t && t.busy === 'talk'; r.b.on('air', on && t.outside).on('on', on && !t.outside); r.t.set(on ? t.name || '正在喊话' : '按住喊话'); };

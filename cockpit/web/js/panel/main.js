@@ -3,15 +3,15 @@
    调试用的参数：demo=drive|trail|park|charge 演示数据，at=固定在第几秒，fix={信号}，style、scene、dark、rem=一个 rem 多少像素。 */
 'use strict';
 const Panel = (function () {
-  const me = {}, $ = s => document.querySelector(s), Q = new URLSearchParams(location.search), q = (k, d) => Q.get(k) == null ? d : Q.get(k), root = document.documentElement, ed = () => document.body.classList.contains('ed');
+  const me = {}, {abs, min} = Math, now = () => performance.now(), $ = s => document.querySelector(s), Q = new URLSearchParams(location.search), q = (k, d) => Q.get(k) == null ? d : Q.get(k), root = document.documentElement, ed = () => document.body.classList.contains('ed');
   const PAD = .3, GAP = .2, FOOT = .78, INNER = {stone: .28, draft: .24, sand: .18, paper: .1}, KEY = 'panel.set';
   /* 这几种自己铺到边，不留里边距；写 2 的在右上角要给全屏按钮让 1rem */
   const BLEED = {nav: 1, curve: 1, charge: 1, photo: 1, cam: 1, say: 2, talk: 2, rev: 2, apps: 2, heat: 2};
   let cfg, W = 25, H = 9.8, U = 1, V = 1, rem = 100, dark = q('dark', '1') !== '0', cur = null, pages = {}, held = false, timer = 0, slowAt = -1e9, D = Live.D, busy = 0;
-  me.get = () => cfg; me.page = () => cur; me.pages = () => pages; me.data = () => D; me.rem = () => rem; me.log = t => { if (window.Bridge && Bridge.log) Bridge.log(t); else console.log(t); };
+  me.get = () => cfg; me.page = () => cur; me.rem = () => rem; me.log = t => { if (window.Bridge && Bridge.log) Bridge.log(t); else console.log(t); };
 
   /* ---- 大小。嵌在鸣野里时跟它用同一个 rem */
-  function measure() { let px = +q('rem', 0); try { if (!px && parent !== window) px = parseFloat(parent.document.documentElement.style.fontSize); } catch (e) { px = 0; } if (!(px > 0)) px = Math.min(innerWidth / 27.36, innerHeight / 9.8); root.style.fontSize = px + 'px'; rem = px; W = innerWidth / px; H = innerHeight / px; U = (W - 2 * PAD - (Grid.COLS - 1) * GAP) / Grid.COLS; V = (H - PAD - FOOT - (Grid.ROWS - 1) * GAP) / Grid.ROWS; }
+  function measure() { let px = +q('rem', 0); try { if (!px && parent !== window) px = parseFloat(parent.document.documentElement.style.fontSize); } catch (e) { px = 0; } if (!(px > 0)) px = min(innerWidth / 27.36, innerHeight / 9.8); root.style.fontSize = px + 'px'; rem = px; W = innerWidth / px; H = innerHeight / px; U = (W - 2 * PAD - (Grid.COLS - 1) * GAP) / Grid.COLS; V = (H - PAD - FOOT - (Grid.ROWS - 1) * GAP) / Grid.ROWS; }
   me.cell = () => ({U, V, PAD, GAP}); me.rect = o => ({x: PAD + o.x * (U + GAP), y: PAD + o.y * (V + GAP), w: o.w * U + (o.w - 1) * GAP, h: o.h * V + (o.h - 1) * GAP});
   const put = me.put = (e, o) => { const s = me.rect(o); for (const [k, v] of [['left', s.x], ['top', s.y], ['width', s.w], ['height', s.h]]) e.style[k] = v.toFixed(3) + 'rem'; e.classList.toggle('tr', o.x + o.w === Grid.COLS && !o.y); return s; };
   const night = me.night = () => cfg.tone === 'auto' ? dark : cfg.tone === 'dark', carSet = () => cfg.style === 'stone' ? 'g' : cfg.style === 'sand' ? 's' : night() ? 'w' : 'k';
@@ -38,21 +38,23 @@ const Panel = (function () {
   me.show = function (id, slide, mine) {
     if (!cfg.scenes.some(s => s.id === id)) return; if (mine) me.hand(id); if (cur && cur.id === id && !slide) return;
     const old = cur, p = need(id); Eyes.off(); cur = p; cfg.at = id; draw(p, true); p.e.style.display = ''; foot();
-    if (!old || old === p) { settle(); return; } busy = 1; const way = slide || 0; move(p, way * W, 0); if (!way) p.e.style.opacity = 0; p.e.offsetWidth;
+    if (!old || old === p) { settle(); return; } busy = 1; const way = slide || 0; move(p, way * W); if (!way) p.e.style.opacity = 0; p.e.offsetWidth;
     go(old, -way * W, way ? 1 : 0); go(p, 0, 1); clearTimeout(me.land); me.land = setTimeout(settle, 300);
   };
-  const move = (p, x, ms) => { p.e.style.transition = 'none'; p.e.style.transform = `translate3d(${x}rem,0,0)`; }, go = (p, x, o) => { p.e.style.transition = 'transform .26s cubic-bezier(.2,.7,.3,1),opacity .22s linear'; p.e.style.transform = `translate3d(${x}rem,0,0)`; p.e.style.opacity = o; };
-  function settle() { busy = 0; for (const id in pages) { const p = pages[id]; p.e.style.transition = p.e.style.transform = p.e.style.opacity = ''; p.e.style.display = p === cur ? '' : 'none'; } near(); Eyes.on(); }
+  const move = (p, x) => { p.e.style.transition = 'none'; p.e.style.transform = `translate3d(${x}rem,0,0)`; }, go = (p, x, o) => { p.e.style.transition = 'transform .26s cubic-bezier(.2,.7,.3,1),opacity .22s linear'; p.e.style.transform = `translate3d(${x}rem,0,0)`; p.e.style.opacity = o; };
+  function settle() { clearTimeout(me.land); busy = 0; for (const id in pages) { const p = pages[id]; p.e.style.transition = p.e.style.transform = p.e.style.opacity = ''; p.e.style.display = p === cur ? '' : 'none'; } near(); Eyes.on(); }
   /* 风格、大小、内容变了，全部重画 */
   me.again = function () { Eyes.off(); const id = cfg.scenes.some(s => s.id === cfg.at) ? cfg.at : cfg.scenes[0].id; Object.keys(pages).forEach(drop); cur = null; dress(); me.show(id); };
 
   /* ---- 摄像头。停稳了才要画面；有画面的那一格，把背景挖空 */
   const Eyes = me.eyes = (function () {
-    let plan = [], sent = '[]'; const can = () => window.Bridge && Bridge.eyes, tell = s => { if (s !== sent && can()) { sent = s; Bridge.eyes(s); } };
+    let plan = [], sent = '[]', late = 0; const can = () => window.Bridge && Bridge.eyes, tell = s => { if (s !== sent && can()) { sent = s; Bridge.eyes(s); } };
     function holes() { if (!cur) return; const l = plan.filter(x => x.ok); if (!l.length) { cur.hole.css('clip-path', 'none'); return; } cur.hole.css('clip-path', `polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,${l.map(x => { const a = x.x + 'px', b = x.y + 'px', c = x.x + x.w + 'px', d = x.y + x.h + 'px'; return [a + ' ' + b, c + ' ' + b, c + ' ' + d, a + ' ' + d, a + ' ' + b, '0 0'].join(); }).join()})`); }
+    function open() { if (!can() || held || busy || document.hidden || ed()) return; plan = []; for (const m of cur.l) if (m.i.eyes) m.i.eyes.forEach((y, i) => { if (plan.length > 3) { m.i.said(i, '最多同时看四路'); return; } const r = y.e.getBoundingClientRect(); plan.push({slot: 'abcd'[plan.length], m, i, seat: y.seat, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), ok: false}); }); tell(JSON.stringify(plan.map(x => ({slot: x.slot, seat: x.seat, view: '', x: x.x, y: x.y, w: x.w, h: x.h})))); }
     return {
-      off() { if (!plan.length && sent === '[]') return; tell('[]'); plan.forEach(x => { if (x.ok) x.m.i.said(x.i, '正在打开'); }); plan = []; holes(); },
-      on() { if (!can() || held || busy || document.hidden || ed()) return; plan = []; for (const m of cur.l) if (m.i.eyes) m.i.eyes.forEach((y, i) => { if (plan.length > 3) { m.i.said(i, '最多同时看四路'); return; } const r = y.e.getBoundingClientRect(); plan.push({slot: 'abcd'[plan.length], m, i, seat: y.seat, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), ok: false}); }); tell(JSON.stringify(plan.map(x => ({slot: x.slot, seat: x.seat, view: '', x: x.x, y: x.y, w: x.w, h: x.h})))); },
+      off() { clearTimeout(late); if (!plan.length && sent === '[]') return; tell('[]'); plan.forEach(x => { if (x.ok) x.m.i.said(x.i, '正在打开'); }); plan = []; holes(); },
+      /* 再等一下才要：接着又划走了就不用开 */
+      on() { clearTimeout(late); late = setTimeout(open, 200); },
       said(slot, t) { const x = plan.filter(a => a.slot === slot)[0]; if (!x) return; x.ok = !t; x.m.i.said(x.i, t); holes(); }
     };
   })();
@@ -61,7 +63,7 @@ const Panel = (function () {
   /* ---- 节拍：有车速、姿态这些的一秒二十次，别的十次，停着没事时五次 */
   const state = {now: '', want: '', at: 0};
   function tick() {
-    timer = 0; if (held || document.hidden) return; const t = performance.now(), slow = t - slowAt >= 480; D = Live.frame();
+    timer = 0; if (held || document.hidden) return; const t = now(), slow = t - slowAt >= 480; D = Live.frame();
     if (slow) { slowAt = t; Hist.tick(D); foot(); auto(t / 1000); if (ed() && moving()) { Edit.end(); me.say('车动了，已经存好'); } }
     if (cur && !busy && !ed()) draw(cur, slow); timer = setTimeout(tick, D.park && !D.turnL && !D.turnR ? 200 : cur && cur.fast ? 50 : 100);
   }
@@ -69,12 +71,12 @@ const Panel = (function () {
   const back = () => { wake(); if (cur) { Eyes.on(); near(); } };
   const moving = me.moving = () => D.live && (D.real > 3 || D.gear != null && !D.park);
   /* 人挑了这一页。开着车挑的，下次开车还回到这里 */
-  me.hand = id => { const k = cfg.state = Auto.hand(state); cfg.at = id; if (!k || k === 'road') cfg.last = id; me.save(); };
+  me.hand = id => { const k = cfg.state = Auto.hand(state, Auto.read(D)); cfg.at = id; if (!k || k === 'road') cfg.last = id; me.save(); };
   function auto(t) {
     if (busy || sheetOn() || G.id != null || ed()) return; const k = Auto.step(state, Auto.read(D), t); if (!k) return; cfg.state = k; const id = cfg.auto ? Auto.pick(cfg, k) : ''; if (id && id !== cur.id) me.show(id); me.save();
   }
-  window.panelHold = on => { held = !!on; if (held) { Eyes.off(); clearTimeout(timer); timer = 0; Hist.save(); } else back(); };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { Eyes.off(); Hist.save(); } else back(); });
+  window.panelHold = on => { held = !!on; if (held) { letGo(); Eyes.off(); clearTimeout(timer); timer = 0; Hist.save(); } else back(); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { letGo(); Eyes.off(); Hist.save(); } else back(); });
   addEventListener('pagehide', () => { Eyes.off(); Hist.save(); flush(); });
 
   /* ---- 最下面一条：哪一页，车上有什么不对 */
@@ -92,33 +94,38 @@ const Panel = (function () {
   const redo = () => { if (ed()) Edit.end(); me.again(); }; window.setDark = b => { dark = !!b; if (cfg && cfg.tone === 'auto') redo(); };
 
   /* ---- 手指：滑动换页，长按进编辑，按钮照点 */
-  const G = me.G = {id: null, x: 0, y: 0, mode: '', ate: 0, press: null}, slack = () => Math.min(innerWidth, innerHeight) / 60, own = t => { const e = t.closest('.mod'); return e && cur ? cur.l.filter(m => m.e === e)[0] : null; };
+  const G = me.G = {id: null, x: 0, y: 0, mode: '', ate: 0, press: null}, slack = () => min(innerWidth, innerHeight) / 60, own = t => { const e = t.closest('.mod'); return e && cur ? cur.l.filter(m => m.e === e)[0] : null; };
   const stage = $('#stage'); let long = 0, side = null;
   stage.addEventListener('pointerdown', e => {
-    if (G.id != null || !e.isPrimary || busy) return; G.id = e.pointerId; G.x = G.nx = e.clientX; G.y = G.ny = e.clientY; G.t = performance.now(); G.mode = 'wait';
-    if (ed()) { Edit.down(e); return; } const h = e.target.closest('[data-hold]'); if (h) { G.mode = 'hold'; G.press = own(h); try { h.setPointerCapture(e.pointerId); } catch (x) { /* 手指已经抬了 */ } G.press.i.hold(true); return; }
-    long = setTimeout(() => { if (G.mode !== 'wait') return; G.mode = 'dead'; G.ate = performance.now() + 1e5; if (moving()) return me.say('停好车再编辑'); Edit.begin(e.target); }, 480);
+    if (G.id != null || !e.isPrimary) return; if (busy) settle(); G.id = e.pointerId; G.x = G.nx = e.clientX; G.y = G.ny = e.clientY; G.t = now(); G.mode = 'wait';
+    if (ed()) { Edit.down(e); return; } const h = e.target.closest('[data-hold]'), m = h && own(h); if (m) { G.mode = 'hold'; G.press = m; try { h.setPointerCapture(e.pointerId); } catch (x) { /* 手指已经抬了 */ } m.i.hold(true); return; }
+    /* 开着车按键按久了，照样算点了一下 */
+    long = setTimeout(() => { if (G.mode !== 'wait') return; const go = moving(); G.btn = go && e.target.closest('button'); G.mode = G.btn ? 'late' : 'dead'; if (G.btn) return; G.ate = now() + 1e5; if (go) return me.say('停好车再编辑'); Edit.begin(e.target); }, 480);
   });
   addEventListener('pointermove', e => {
     if (e.pointerId !== G.id) return; G.nx = e.clientX; G.ny = e.clientY; if (Edit.move(e)) return; const dx = e.clientX - G.x, dy = e.clientY - G.y;
-    if (G.mode === 'wait' && Math.abs(dx) + Math.abs(dy) > slack()) { clearTimeout(long); G.mode = Math.abs(dx) > Math.abs(dy) * 1.2 && !ed() ? 'swipe' : 'dead'; if (G.mode === 'swipe') { Eyes.off(); busy = 1; side = null; G.x = e.clientX; } }
+    if (G.mode === 'wait' && abs(dx) + abs(dy) > slack()) { clearTimeout(long); G.mode = abs(dx) > abs(dy) * 1.2 && !ed() ? 'swipe' : 'dead'; if (G.mode === 'swipe') { Eyes.off(); busy = 1; side = null; G.x = e.clientX; } }
     if (G.mode !== 'swipe') return; const d = (e.clientX - G.x) / rem, id = at(d < 0 ? 1 : -1), p = id ? need(id) : null; if (p !== side) { if (side) side.e.style.display = 'none'; side = p; if (p) { draw(p, true); p.e.style.display = ''; } } move(cur, p ? d : d * .28); if (p) move(p, d + (d < 0 ? W : -W));
   });
   function up(e) {
-    if (e.pointerId !== G.id) return; clearTimeout(long); G.id = null; const mode = G.mode; G.mode = ''; if (G.ate > performance.now()) G.ate = performance.now() + 80;
-    if (mode === 'hold') { const p = G.press; G.press = null; p.i.hold(false); return; } if (Edit.up(e)) return; if (mode !== 'swipe') return; G.ate = performance.now() + 80;
-    const d = (e.clientX - G.x) / rem, v = d / Math.max(30, performance.now() - G.t) * 1000, yes = side && e.type === 'pointerup' && (Math.abs(d) > W * .22 || Math.abs(v) > 6 && Math.abs(d) > .5), s = d < 0 ? 1 : -1; if (yes) { const old = cur; cur = side; me.hand(cur.id); foot(); go(old, -s * W, 1); go(cur, 0, 1); } else { go(cur, 0, 1); if (side) go(side, s * W, 1); } side = null; clearTimeout(me.land); me.land = setTimeout(settle, 290);
+    if (e.pointerId !== G.id) return; clearTimeout(long); G.id = null; const mode = G.mode; G.mode = ''; if (G.ate > now()) G.ate = now() + 80;
+    if (mode === 'hold') { const p = G.press; G.press = null; p.i.hold(false); return; }
+    if (mode === 'late') { if (e.type === 'pointerup' && G.btn.contains(document.elementFromPoint(e.clientX, e.clientY))) G.btn.click(); G.ate = now() + 80; return; }
+    if (Edit.up(e)) return; if (mode !== 'swipe') return; G.ate = now() + 80;
+    const d = (e.clientX - G.x) / rem, v = d / Math.max(30, now() - G.t) * 1000, yes = side && e.type === 'pointerup' && (abs(d) > W * .22 || abs(v) > 6 && abs(d) > .5), s = d < 0 ? 1 : -1; if (yes) { const old = cur; cur = side; me.hand(cur.id); foot(); go(old, -s * W, 1); go(cur, 0, 1); } else { go(cur, 0, 1); if (side) go(side, s * W, 1); } side = null; clearTimeout(me.land); me.land = setTimeout(settle, 290);
   }
   addEventListener('pointerup', up); addEventListener('pointercancel', up); document.addEventListener('contextmenu', e => e.preventDefault());
-  /* 松手时人不在这一页了，也要当作松手 */
-  addEventListener('blur', () => { if (G.press) { G.press.i.hold(false); G.press = null; G.id = null; G.mode = ''; } });
-  stage.addEventListener('click', e => { if (performance.now() < G.ate) { e.stopPropagation(); e.preventDefault(); return; } if (ed()) return Edit.tap(e); const b = e.target.closest('[data-do]'), m = own(e.target); if (!m || !m.i.do) return; if (b) { const v = b.dataset.do, i = v.indexOf(':'), k = i < 0 ? v : v.slice(0, i); if (m.i.do[k]) m.i.do[k](i < 0 ? '' : v.slice(i + 1)); } else if (m.i.tap) m.i.do[m.i.tap](); }, true);
+  /* 按着喊话时这一页没了，也要当作松手 */
+  const letGo = () => { if (G.press) { G.press.i.hold(false); G.press = G.id = null; G.mode = ''; } }; addEventListener('blur', letGo);
+  /* data-do 里写着「做什么:对谁」 */
+  const run = (l, b) => { const v = b.dataset.do, k = v.split(':')[0]; if (l[k]) l[k](v.slice(k.length + 1), b); };
+  stage.addEventListener('click', e => { if (now() < G.ate) { e.stopPropagation(); e.preventDefault(); return; } if (ed()) return Edit.tap(e); const b = e.target.closest('[data-do]'), m = own(e.target); if (!m || !m.i.do) return; if (b) run(m.i.do, b); else if (m.i.tap) m.i.do[m.i.tap](); }, true);
 
   /* ---- 弹层 */
-  const mask = $('#mask'), sheetOn = me.sheetOn = () => mask.classList.contains('on'); let acts = {};
-  me.sheet = function (title, html, on, cls) { acts = on || {}; $('#sheet').className = cls || ''; $('#sheet').innerHTML = `<header><h2>${K.esc(title)}</h2><button data-do=close class=x>${K.icon('x')}</button></header><div class=body>${html}</div>`; mask.classList.add('on'); };
+  const mask = $('#mask'), sheetOn = () => mask.classList.contains('on'); let acts = {};
+  me.sheet = function (title, html, on, cls) { acts = Object.assign({close: me.close}, on); $('#sheet').className = cls || ''; $('#sheet').innerHTML = `<header><h2>${K.esc(title)}</h2><button data-do=close class=x>${K.icon('x')}</button></header><div class=body>${html}</div>`; mask.classList.add('on'); };
   me.close = () => { mask.classList.remove('on'); $('#sheet').innerHTML = ''; acts = {}; };
-  mask.addEventListener('click', e => { if (e.target === mask) return me.close(); const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; const v = b.dataset.do, i = v.indexOf(':'), k = i < 0 ? v : v.slice(0, i); if (k === 'close') return me.close(); if (acts[k]) acts[k](i < 0 ? '' : v.slice(i + 1), b); });
+  mask.addEventListener('click', e => { if (e.target === mask) return me.close(); const b = e.target.closest('[data-do]'); if (b && !b.disabled) run(acts, b); });
   window.goBack = () => { if (sheetOn()) { me.close(); return true; } if (ed()) { Edit.end(); return true; } return false; };
 
   /* ---- 存取。车机上一份，网页自己也留一份，开得快 */
@@ -130,7 +137,7 @@ const Panel = (function () {
     measure(); D = Live.frame(); Hist.tick(D); me.again(); fullIcon(); tick(); if (Q.has('style') || Q.has('scene')) return;
     K.call({act: 'panel', do: 'get'}).then(r => { if (!r || !r.v) return; const c = Grid.clean(r.v), s = JSON.stringify(c); if (s === JSON.stringify(cfg) || ed()) return; cfg = c; last = s; state.now = c.state; me.again(); });
   }
-  let rs = 0; addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() => { const a = W, b = H, c = rem; measure(); if (Math.abs(a - W) + Math.abs(b - H) > .01 || c !== rem) redo(); fullIcon(); }, 60); });
-  me.start = start; me.set = c => { cfg = c; };
+  let rs = 0; addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() => { const a = W, b = H, c = rem; measure(); if (abs(a - W) + abs(b - H) > .01 || c !== rem) redo(); fullIcon(); }, 60); });
+  me.start = start;
   return me;
 })();

@@ -1,10 +1,9 @@
-/* 中控面板的零件。规矩：值没变就什么都不碰，一帧都不重画。 */
+/* 中控面板的零件。值没变就什么都不碰，一帧都不重画 */
 'use strict';
 const K = (function () {
   const me = {};
   /* 图标在 panel.html 里，和鸣野的一套画法：实心、直角 */
   me.icon = (n, c) => `<svg class="ic${c ? ' ' + c : ''}"><use href="#i-${n}"/></svg>`;
-  /* 每种模块用哪个图标 */
   me.OF = {nav: 'nav', speed: 'rev', power: 'bolt', energy: 'fuel', road: 'road', trip: 'mode', curve: 'curve', temp: 'temp', tyre: 'tyre', body: 'car', tilt: 'tilt', head: 'head', mode: 'mode', charge: 'plug', fill: 'curve', used: 'bolt', cam: 'eye', song: 'song', lyric: 'lyric', clock: 'clock', photo: 'pic', say: 'horn', talk: 'mic', rev: 'sound', apps: 'apps', heat: 'wheel'};
   const esc = me.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 

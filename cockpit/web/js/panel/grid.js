@@ -106,7 +106,7 @@ const Auto = (function () {
       const wait = !st.now ? 1.2 : st.now === 'trail' && kind === 'road' ? BACK : WAIT[kind]; if (t - st.at < wait) return ''; st.now = kind; return kind;
     },
     /* 人动过手：眼下的情形算看过了 */
-    hand(st) { if (st.want) st.now = st.want; return st.now; },
+    hand(st, kind) { if (kind) st.now = st.want = kind; return st.now; },
     /* 这个情形该看哪一页。平时是上次开着时看的那一页 */
     pick(cfg, kind) { const s = kind === 'road' ? cfg.scenes.filter(q => q.id === cfg.last)[0] || cfg.scenes.filter(q => !q.when)[0] : cfg.scenes.filter(q => q.when === kind)[0]; return s ? s.id : ''; }
   };
