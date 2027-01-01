@@ -9,6 +9,7 @@ import com.cockpitlab.core.sig.Lyrics;
 import com.cockpitlab.core.sig.QnxParser;
 import com.cockpitlab.core.sig.Sig;
 import com.cockpitlab.core.sig.Song;
+import com.cockpitlab.core.theme.Film;
 import com.cockpitlab.core.theme.Layout;
 import com.cockpitlab.core.theme.Looks;
 import com.cockpitlab.core.theme.OemHud;
@@ -56,7 +57,62 @@ final class BoardTests {
     static final String LANES = "{\"drive_way_enabled\":true,\"drive_way_size\":5,\"drive_way_info\":[{\"drive_way_number\":0,\"drive_way_lane_Back_icon\":\"16\",\"trafficLaneAdvised\":true},"
             + "{\"drive_way_lane_Back_icon\":37,\"trafficLaneAdvised\":\"true\"},{\"drive_way_lane_Back_icon\":\"4\",\"trafficLaneAdvised\":false},{\"drive_way_lane_Back_icon\":\"88\",\"trafficLaneAdvised\":true}]}";
 
+    /** 照片子的帧率放 n 帧，看每两帧在屏上隔几次刷新。noise 是报上来的刷新时刻差多少 */
+    private static int[] beat(double fps, double hz, int n, long noise) {
+        Film.Beat b = new Film.Beat();
+        java.util.Random r = new java.util.Random(7);
+        long step = (long) (1e9 / hz), t0 = 5000000000L, was = 0;
+        int[] gaps = new int[12];
+        for (int i = 0; i < n; i++) {
+            long now = t0 + (long) (i * 1e9 / fps) + r.nextInt(6000000);
+            if (i % 30 == 0) b.screen(t0 + (now - t0) / step * step + 3000000 + (noise == 0 ? 0 : r.nextInt((int) noise * 2) - noise), step);
+            long due = b.due((long) (i * 1e6 / fps), now);
+            if (i > 0) gaps[(int) Math.min(11, Math.max(0, Math.round((due - was) / (double) step)))]++;
+            yes(due > now && due - now < 120000000, "第 " + i + " 帧排得太早或太晚 " + (due - now) / 1000000);
+            was = due;
+        }
+        return gaps;
+    }
+
     static void add() {
+        SUITES.put("放视频", g -> {
+            g.test("太大、帧太多、太密的才要压；压完比例不变，宽高是 16 的倍数，不放大", () -> {
+                for (int[] q : new int[][]{{1920, 1080}, {1080, 1920}, {1920, 720}, {640, 480}}) eq("", Film.heavy(q[0], q[1], 30, 12000000));
+                yes(Film.heavy(3840, 2160, 30, 0).contains("3840×2160"), Film.heavy(3840, 2160, 30, 0));
+                yes(Film.heavy(1920, 1080, 59.94, 0).contains("60 帧"), Film.heavy(1920, 1080, 59.94, 0));
+                yes(Film.heavy(1920, 1080, 30, 45000000).contains("45 兆位"), Film.heavy(1920, 1080, 30, 45000000));
+                eq("", Film.heavy(0, 0, 0, 0));
+                for (int[] q : new int[][]{{3840, 2160}, {2160, 3840}, {1920, 1080}, {4096, 1716}, {640, 360}, {2560, 1440}}) {
+                    int[] z = Film.fit(q[0], q[1]);
+                    yes(z[0] % 16 == 0 && z[1] % 16 == 0 && z[0] * z[1] < 1600 * 900 * 1.03 && z[0] <= q[0] + 8 && z[1] <= q[1] + 8, q[0] + "×" + q[1] + " → " + z[0] + "×" + z[1]);
+                    near(q[0] / (double) q[1], z[0] / (double) z[1], .045);
+                }
+                yes(Film.bits(1600, 896) > 4000000 && Film.bits(1600, 896) < 7000000, "" + Film.bits(1600, 896));
+            });
+            g.test("隔几帧放一帧：30 帧以内全放，再高的隔着放", () -> {
+                double[] f = {0, 15, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 90, 120};
+                int[] n = {1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 4};
+                for (int i = 0; i < f.length; i++) eq(n[i], Film.every(f[i]));
+            });
+            g.test("每一帧对准屏幕刷新：30 帧每帧正好两次，25 帧二三相间，29.97 帧难得多一次；刷新时刻报得不准也不来回跳", () -> {
+                eq(599, beat(30, 60, 600, 0)[2]);
+                eq(599, beat(30, 60, 600, 400000)[2]);
+                eq(599, beat(60 / 2.0, 59.94, 600, 300000)[2] + beat(30, 59.94, 600, 300000)[1]);
+                int[] a = beat(25, 60, 600, 300000);
+                eq(599, a[2] + a[3]);
+                near(.4, a[3] / 599.0, .02);
+                a = beat(29.97, 60, 1800, 400000);
+                yes(a[2] >= 1795 && a[2] + a[3] == 1799, java.util.Arrays.toString(a));
+            });
+            g.test("从头接着放时间往后顺延；卡住半秒以上不追，从现在重新数", () -> {
+                Film.Beat b = new Film.Beat();
+                long now = 1000000000L, due = b.due(0, now), d2 = b.due(33333, now + 33000000L);
+                near(33.3, (d2 - due) / 1e6, .1);
+                long late = b.due(66666, now + 900000000L);
+                yes(late > now + 900000000L && late < now + 1000000000L, "" + late);
+                near(33.3, (b.due(100000, now + 933000000L) - late) / 1e6, .1);
+            });
+        });
         SUITES.put("排法", g -> {
             g.test("位置收进屏幕，认不出来的不收，选项只留简单的值", () -> {
                 Map<String, Object> one = Json.map("k", "speed", "x", -20, "y", 700.4, "w", 5000, "h", 1, "a", 140, "f", "x", "fs", "lr", "hide", true, "lock", "yes", "oops", 1,

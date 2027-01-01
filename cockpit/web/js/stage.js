@@ -35,15 +35,15 @@ function Stage(host, which, opt) {
   const place = r => { const k = hud ? me.set.hudZoom || 1 : 1, dx = hud ? me.set.hudX || 0 : 0, dy = hud ? me.set.hudY || 0 : 0; return [Math.round((r.x - W / 2) * k + W / 2 + dx), Math.round((r.y - H / 2) * k + H / 2 + dy), Math.round(r.w * k), Math.round(r.h * k)]; }, solid = () => !hud && bg !== 'none';
   const deck = window.MediaDeck ? MediaDeck(which, base, {edit: me.edit, place, changed: () => { looked = 0; }}) : null; if (document.addEventListener) document.addEventListener('visibilitychange', () => { ft = 0; if (deck) deck.pause(document.hidden || !!window.held); });
   function syncMedia() {
-    if (!deck) return; const l = board.all('media').map(o => Object.assign({host: o.box, z: o.i, solid: solid()}, o.q)); reelEl.style.display = reel() ? '' : 'none'; if (reel()) l.unshift({host: reelEl, x: 0, y: 0, w: W, h: H, z: -1, solid: true});
-    deck.sync(l, me.set.mediaList || [], {sec: me.set.mediaSec, ver: me.set.mediaVer, dim: hud ? me.set.hudDim : 1, at: hud ? place({x: 0, y: 0, w: W, h: H}) : 0, paused: document.hidden || !!window.held});
+    if (!deck) return; const cams = board.all('cam'), l = board.all('media').map(o => Object.assign({host: o.box, z: o.i, solid: solid(), over: cams.some(c => c.i < o.i)}, o.q)); reelEl.style.display = reel() ? '' : 'none'; if (reel()) l.unshift({host: reelEl, x: 0, y: 0, w: W, h: H, z: -1, solid: true});
+    deck.sync(l, me.set.mediaList || [], {sec: me.set.mediaSec, ver: me.set.mediaVer, dim: hud ? me.set.hudDim : 1, at: hud ? place({x: 0, y: 0, w: W, h: H}) : 0, old: me.set.videoOld === true, paused: document.hidden || !!window.held});
   }
   const seat = {left: '左侧', right: '右侧', front: '前面', rear: '后面'}, camSay = {}; window.camState = (slot, t) => { camSay[slot] = t; looked = 0; }; let camKey = '', holeKey = '', looked = 0;
   function fake(o) {
     const k = o.q.k; o.fake = k === 'map' ? (g, w, h) => Factory.map(g, 0, 0, w, h, {heading: D.heading || 0, x: 0, y: D.run}) : (g, w, h) => { Factory.road(g, w, h, {run: D.run}, D.t); const f = Math.min(24, h * .12); P2.t(g, (seat[(o.q.p || {}).seat] || '左侧') + '摄像头', w / 2, h * .16, f, '#fff', {line: ['rgba(0,0,0,.6)', 4]}); };
   }
   function natives() {
-    const maps = board.all('map'), cams = board.all('cam'), live = deck ? deck.live() : -1, films = board.all('media'); films.forEach((o, i) => { o.on = live >= 0 && live - (reel() ? 1 : 0) === i; });
+    const maps = board.all('map'), cams = board.all('cam'), live = deck ? deck.live() : -1, films = board.all('media'); films.forEach((o, i) => { o.on = live >= 0 && live - (reel() ? 1 : 0) === i; }); reelEl.style.background = live === 0 ? '' : '#000';
     maps.forEach(o => { if (me.edit) { if (!o.fake) fake(o); o.stamp = '' + Math.floor(D.t); board.hint(o, ''); return; } o.on = me.mapOk; board.hint(o, me.mapOk ? '' : '还没有允许地图画面'); });
     cams.forEach((o, i) => { if (me.edit) { if (!o.fake) fake(o); o.stamp = '' + Math.floor(D.t * 2); return; } const s = camSay[i]; o.on = s === ''; board.hint(o, s == null ? (window.Bridge && Bridge.cam ? '正在打开摄像头' : '车机上才有摄像头') : s); });
     if (!me.edit) { const s = cams.length ? JSON.stringify(cams.map((o, i) => { const r = place(o.q), z = solid(); return {slot: i, seat: (o.q.p || {}).seat || 'left', x: r[0], y: r[1], w: r[2], h: r[3], opacity: z ? 100 : o.q.a, feather: z ? 0 : o.q.f, sides: o.q.fs || '', z: o.i}; })) : ''; if (s !== camKey) { camKey = s; for (const k in camSay) delete camSay[k]; ask('cam', s); } }
@@ -144,7 +144,7 @@ function Stage(host, which, opt) {
   /* ---- 换主题、换设置 */
   /* 刚投上和换主题时先藏起来（透出原厂画面），图片、车模、字体都好了再亮，不让人看到半成品。哪样坏了，等 4 秒也要亮 */
   let veil = 0; const light = () => { host.style.opacity = veil ? 0 : hud && me.set.hudDim || 1; };
-  const full = me.full = () => !(document.fonts && document.fonts.status === 'loading') && !(me.box && car && !car.ready && !me.mapped) && !wait && !(wall && wallV.style.display === 'none' && me.set.motion === true && !tired && !me.wallError && (wallDef() || {}).fx);
+  const full = me.full = () => !(document.fonts && document.fonts.status === 'loading') && !(me.box && car && !car.ready && !me.mapped) && !wait && !(reel() && deck && deck.wait()) && !(wall && wallV.style.display === 'none' && me.set.motion === true && !tired && !me.wallError && (wallDef() || {}).fx);
   me.use = function () {
     const id = THEMES[me.set.theme] ? me.set.theme : Object.keys(THEMES)[0]; L = me.charging ? null : Templates.now(which, me.set); bg = hud ? 'none' : L ? L.bg : 'theme'; board.set(L); me.id = hud ? me.set.hud : id; me.layout = L; looked = moved = 0;
     const s = me.set, k = hud ? 'hud' : JSON.stringify([id, bg, s.photo, s.photoSrc, s.photoSkin, s.photoFx, s.wallDim, s.motion, s.clusterNav, me.charging, reel()]); if (k !== themeKey) { if (!opt.now && !me.edit) { veil = performance.now(); host.style.transition = 'none'; light(); } themeKey = k; th = me.th = hud ? {} : me.charging ? Charge(id) : THEMES[id]; cuts = []; cutKey = ''; retheme(); } dress3d(); syncMedia();

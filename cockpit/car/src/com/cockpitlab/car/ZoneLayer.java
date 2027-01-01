@@ -34,6 +34,9 @@ final class ZoneLayer extends FrameLayout {
         invalidate();
     }
 
+    /** 里面只有一块画面，不会自己压着自己：透明时直接画淡一点，不用先画到别处再贴过来 */
+    @Override public boolean hasOverlappingRendering() { return false; }
+
     /** 放进 root，或者换个位置、换个次序。网页总在最上面 */
     static void put(FrameLayout root, ZoneLayer l, int z, int x, int y, int w, int h) {
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(w, h);

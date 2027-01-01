@@ -111,10 +111,14 @@ public abstract class OutService extends Service {
             // 画网页的进程没了，连自己一起退，主进程会重开一次
             @Override public void gone(boolean crashed) { log("网页内核" + (crashed ? "崩了" : "被系统收走了")); leave(""); }
         });
-        video = new VideoSlot(root, out.equals("hud") ? 480 : 1920, (seq, why) -> {
-            if (leaving || web == null) return;
-            if (!why.isEmpty()) Wire.tell(hub, Wire.LOG, p -> p.writeString(why));
-            web.evaluateJavascript("window.mediaEnded && window.mediaEnded(" + seq + "," + Json.write(why) + ")", null);
+        video = new VideoSlot(root, out.equals("hud") ? 480 : 1920, new VideoSlot.Events() {
+            @Override public void on(int seq) { if (!leaving) web.evaluateJavascript("window.mediaOn && window.mediaOn(" + seq + ")", null); }
+            @Override public void end(int seq, String why) {
+                if (leaving) return;
+                if (!why.isEmpty()) log(why);
+                web.evaluateJavascript("window.mediaEnded && window.mediaEnded(" + seq + "," + Json.write(why) + ")", null);
+            }
+            @Override public void log(String t) { Wire.tell(hub, Wire.LOG, p -> p.writeString(cut(t))); }
         });
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         cams = new CamSlots(root, out.equals("hud") ? 480 : 1920, new CamSlots.Door() {
@@ -153,6 +157,8 @@ public abstract class OutService extends Service {
                 if (!leaving && video != null) video.show(json);
             });
         }
+        /** 视频放得跟不跟得上，空的是没在放 */
+        @JavascriptInterface public String film() { VideoSlot v = video; return v == null ? "" : v.stat(); }
         @JavascriptInterface public void cam(String json) {
             if (json == null || json.length() <= 2048) ui.post(() -> { if (!leaving && cams != null) cams.show(json); });
         }
@@ -165,7 +171,8 @@ public abstract class OutService extends Service {
 
     private byte[] shot() {
         final Presentation p = pres;
-        byte[] b = p == null || leaving ? null : Shots.of(p.getWindow(), 0);
+        final VideoSlot v = video;
+        byte[] b = p == null || leaving ? null : Shots.of(p.getWindow(), 0, v == null ? null : v.under());
         return b == null ? new byte[0] : b;
     }
 

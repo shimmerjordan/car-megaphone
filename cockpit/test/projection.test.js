@@ -245,7 +245,7 @@ test('视频交给车机的播放器，位置、层次、透明度和边缘跟�
   const s = [slot({a: 35, f: 25, fs: 'lr', z: 3}), slot({x: 4, y: 6})];
   deck.sync(s, [CLIP, PIC], {});
   const {seq, ...first} = calls[0];
-  assert.deepEqual(first, {name: 'x.mp4', loop: false, contain: false, x: 50, y: 40, w: 120, h: 75, opacity: 35, feather: 25, sides: 'lr', z: 3});
+  assert.deepEqual(first, {name: 'x.mp4', loop: false, contain: false, x: 50, y: 40, w: 120, h: 75, opacity: 35, feather: 25, sides: 'lr', z: 3, solid: false, flat: false});
   assert.equal(calls.length, 1);
   assert.equal(s[1].host.children[0].src, '/media/y.jpg');
   // 底下是不透明的网页时，整块不透明，由网页自己淡出
@@ -278,6 +278,65 @@ for (const which of ['hud', 'cluster']) test(which + '：挪位置不从头放�
   deck.stop();
   assert.equal(s.host.children.length, 0);
   assert.equal(late.filter(Boolean).length, 0);
+});
+
+test('车机说有画面了，网页才让位；一段接一段时不收，换成图片才收', () => {
+  const {deck, calls, slot, c, late} = player('cluster'), s = [slot()], last = () => calls[calls.length - 1], TWO = {n: 'z.mp4', k: 'v'};
+  deck.sync(s, [CLIP, TWO, PIC], {});
+  assert.equal(deck.live(), -1);
+  assert.equal(deck.wait(), true);
+  c.mediaOn(last().seq + 9);
+  assert.equal(deck.live(), -1, '别的编号不算');
+  c.mediaOn(last().seq);
+  assert.equal(deck.live(), 0);
+  assert.equal(deck.wait(), false);
+  // 下一段还是视频：上一段的最后一帧还在，洞不关
+  c.mediaEnded(last().seq, '');
+  assert.equal(last().name, 'z.mp4');
+  assert.equal(calls.length, 2);
+  assert.equal(deck.live(), 0);
+  // 再下一个是图片：叫播放器收掉
+  c.mediaEnded(last().seq, '');
+  assert.equal(last(), null);
+  assert.equal(deck.live(), -1);
+  assert.equal(s[0].host.children[0].src, '/media/y.jpg');
+  // 放不了的，马上不让位
+  deck.sync([slot()], [CLIP], {});
+  c.mediaOn(last().seq);
+  c.mediaEnded(last().seq, '坏了');
+  assert.equal(deck.live(), -1);
+  assert.equal(deck.wait(), false);
+  // 原来放得好好的：过一会儿自己再试一次
+  const n = calls.length; late.filter(Boolean).pop()();
+  assert.equal(calls.length, n + 1);
+  assert.equal(last().name, 'x.mp4');
+});
+
+test('不透明、不淡边，铺满或者周围有网页盖着的视频才单独一层；底下有摄像头、设置里关了就不行', () => {
+  const ALL = {x: 0, y: 0, w: 1920, h: 720}, flat = (o, set = {}) => { const {deck, calls, slot} = player('cluster'); deck.sync([slot(o)], [CLIP], set); return calls[0].flat; };
+  assert.equal(flat(ALL), true);
+  assert.equal(flat({}), false, '小块，四周是透明的');
+  assert.equal(flat({solid: true}), true);
+  // 周围有网页时，淡边、透明都由网页来做，视频自己还是整块的
+  assert.equal(flat({solid: true, a: 40, f: 20}), true);
+  assert.equal(flat(Object.assign({a: 90}, ALL)), false);
+  assert.equal(flat(Object.assign({f: 10}, ALL)), false);
+  assert.equal(flat(Object.assign({over: true}, ALL)), false);
+  assert.equal(flat(ALL, {old: true}), false);
+  // 放着的时候改了设置：还是那一段，告诉播放器换个放法
+  const {deck, calls, slot} = player('cluster'), s = [slot(ALL)];
+  deck.sync(s, [CLIP], {});
+  deck.sync(s, [CLIP], {old: true});
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].seq, calls[0].seq);
+  assert.equal(calls[1].flat, false);
+});
+
+test('自带的背景从安装包里取，不去轮播目录里找', () => {
+  const {deck, calls, slot} = player('cluster');
+  deck.sync([slot({solid: true})], [{n: '@titan', k: 'v'}], {});
+  assert.equal(calls[0].name, '@titan');
+  assert.equal(calls[0].loop, true);
 });
 
 test('一块屏同时只放一个视频：第二块改放图片，没有图片就写一句', () => {
