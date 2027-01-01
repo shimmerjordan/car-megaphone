@@ -28,7 +28,8 @@ final class CamSlots {
     }
 
     private static final int MOST = 4;
-    private static final long STILL_MS = 1500;
+    /** 画布这么久没动就藏起来；换过一次画布，隔这么久才再换 */
+    private static final long STILL_MS = 1200, ANEW_MS = 5000;
 
     private final FrameLayout root;
     /** 网页有几个点宽 */
@@ -72,7 +73,9 @@ final class CamSlots {
     /** 主进程说的：这一块为什么没有画面，空的就是有 */
     void said(String slot, String why) {
         Place p = places.get(slot);
-        if (p != null) { p.why = why; p.tell(); }
+        if (p == null || why.equals(CamPane.ANEW) && p.anew()) return;
+        p.why = why;
+        p.tell();
     }
 
     void close() {
@@ -100,7 +103,10 @@ final class CamSlots {
         private String said;
         /** 画布最近动过 */
         private boolean on;
-        private long last;
+        private long last, newAt;
+        /** 上次摆在哪，见 move */
+        private Map<String, Object> at;
+        private float scale;
 
         Place(String slot, Map<String, Object> m, float k) {
             this.slot = slot;
@@ -126,8 +132,24 @@ final class CamSlots {
             why = "";
         }
 
+        /** 主进程画不上去了，多半是坏掉的那一套还占着这块画布：原地换一块新的。刚换过就先不换 */
+        boolean anew() {
+            long now = SystemClock.uptimeMillis();
+            if (layer == null || now - newAt < ANEW_MS) return false;
+            newAt = now;
+            close();
+            on = false;
+            last = 0;
+            open();
+            move(at, scale);
+            tell();
+            return true;
+        }
+
         void move(Map<String, Object> m, float k) {
             if (layer == null) return;
+            at = m;
+            scale = k;
             layer.look((float) Json.num(m, "opacity", 100), (float) Json.num(m, "feather", 0), Json.str(m, "sides", ""));
             ZoneLayer.put(root, layer, (int) Json.num(m, "z", 0), Math.round((float) Json.num(m, "x", 0) * k), Math.round((float) Json.num(m, "y", 0) * k), w, h);
         }

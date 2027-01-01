@@ -7,12 +7,14 @@ import android.media.MediaFormat;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
+import android.view.Surface;
 
 import com.cockpitlab.core.cam.Eyes;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** 给手机看的一路：压成 H.264 送出去。车机的编码器开不起来、半路坏了，就退成一张张的 JPEG，慢一些但能看。 */
@@ -23,7 +25,9 @@ final class Coder extends Optics.Out implements Eyes.Watch {
     private final Eyes.Sink to;
     private final Handler work;
     private final Optics optics;
-    private MediaCodec mc;
+    private volatile MediaCodec mc;
+    /** 读图用的 */
+    private ByteBuffer pix;
     /** 上一次出东西以后又送进去几张 */
     private final AtomicInteger owed = new AtomicInteger();
     private long asked;
@@ -87,18 +91,28 @@ final class Coder extends Optics.Out implements Eyes.Watch {
     /** 编码器半路坏了：换成一张张的 JPEG，手机那头不用重连 */
     private void fall() { if (!over) optics.swap(this, () -> { if (mc != null) { free(); gap = 125; } }); }
 
+    /** 停编码器要等它，它和显卡合用硬件，卡住了会一直等下去。另找一个线程去等，别连累画面 */
     private void free() {
-        if (mc != null) { try { mc.stop(); } catch (RuntimeException e) { /* 还没起来 */ } mc.release(); }
-        if (surface != null) surface.release();
+        final MediaCodec c = mc;
+        final Surface s = surface;
         mc = null;
         surface = null;
+        if (c == null) return;
+        Thread t = new Thread(() -> {
+            try { c.stop(); } catch (RuntimeException e) { /* 还没起来 */ }
+            c.release();
+            if (s != null) s.release();
+        }, "cam-enc-end");
+        t.setDaemon(true);
+        t.start();
     }
 
     @Override boolean drawn(final long ns) {
         if (over) return false;
         if (mc != null) { if (owed.incrementAndGet() == STUCK) fall(); return true; }
         if (waiting.get() > 1) return true;
-        final Bitmap b = Optics.read(w, h);
+        if (pix == null) pix = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
+        final Bitmap b = Optics.read(w, h, pix);
         waiting.incrementAndGet();
         work.post(() -> {
             ByteArrayOutputStream o = new ByteArrayOutputStream(w * h / 8);
@@ -110,7 +124,10 @@ final class Coder extends Optics.Out implements Eyes.Watch {
         return true;
     }
 
-    @Override boolean failed(String why) { over = true; to.end(why); return false; }
+    @Override boolean failed(String why) { broke(why); return false; }
+
+    /** 手机、设置页那一头会自己再连 */
+    @Override void broke(String why) { over = true; to.end(why); }
 
     @Override void gone() { over = true; free(); }
 
@@ -124,5 +141,5 @@ final class Coder extends Optics.Out implements Eyes.Watch {
         try { c.setParameters(b); } catch (IllegalStateException e) { /* 正在收 */ }
     }
 
-    @Override public void close() { if (over && dead) return; over = true; optics.remove(this, null); }
+    @Override public void close() { if (over && dead) return; over = true; optics.remove(this); }
 }

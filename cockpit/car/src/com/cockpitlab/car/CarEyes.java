@@ -28,6 +28,7 @@ import com.cockpitlab.core.cam.Eyes;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -36,6 +37,8 @@ final class CarEyes implements Eyes {
     /** 权限弹窗的编号 */
     static final int ASK = 7;
     private static final long LOOK_AGAIN = 15000;
+    /** 隔多久看一次画面那边好不好；丢下一套以后隔多久才开新的，让显卡缓一缓 */
+    private static final long TICK = 500, CALM = 3000;
 
     private final App app;
     private final AndroidPlatform pf;
@@ -47,6 +50,10 @@ final class CarEyes implements Eyes {
     private Back back;
     private Optics optics;
     private Handler work;
+    /** 不能用了丢下的几套。卡着的醒了会自己收好，收好的划掉 */
+    private final List<Optics> dropped = new ArrayList<Optics>();
+    private long droppedAt;
+    private boolean guarding;
     private volatile List<Cam> cams;
     private volatile long lookedAt;
     private final Map<String, Size> sizes = new java.util.concurrent.ConcurrentHashMap<String, Size>();
@@ -59,26 +66,64 @@ final class CarEyes implements Eyes {
 
     @Override public void back(Back b) { back = b; }
 
-    /** 第一次真要用时才起线程 */
+    /** 第一次真要用时才起线程。刚卡过的先不给：再开也是卡住，只会越积越多 */
     private synchronized Optics optics() {
         if (optics == null) {
+            for (Iterator<Optics> i = dropped.iterator(); i.hasNext(); ) if (!i.next().alive()) i.remove();
+            if (dropped.size() > 1 || droppedAt != 0 && SystemClock.uptimeMillis() - droppedAt < CALM) throw new IllegalStateException(JAM);
             HandlerThread t = new HandlerThread("cam-out");
             t.start();
             work = new Handler(t.getLooper());
             optics = new Optics(cm, back);
         }
+        if (!guarding) { guarding = true; ui.postDelayed(guard, TICK); }
         return optics;
+    }
+
+    private static final String JAM = "显卡卡住了，缓一缓自己再试";
+
+    /** 有画面在放的时候看着它。只看不等：它卡住了，界面线程不能跟着卡 */
+    private final Runnable guard = new Runnable() {
+        @Override public void run() {
+            boolean any = false;
+            for (CamPane p : panes.values()) if (p.p.what.equals(CAM)) { any = true; p.check(SystemClock.uptimeMillis()); }
+            Optics o;
+            synchronized (CarEyes.this) {
+                o = optics;
+                if (o == null || !any && !o.busy()) { guarding = false; return; }
+            }
+            ui.postDelayed(this, TICK);
+            String why = o.trouble();
+            if (why != null) drop(o, why);
+        }
+    };
+
+    /** 这一套不能用了：整个丢下，不等它。在看的小窗都收掉，由 Cams 隔一阵重新开；手机那边会自己再连 */
+    private void drop(Optics o, String why) {
+        app.cockpit().box.warn("摄像头", why + "，丢下重新来");
+        synchronized (this) {
+            dropped.add(o);
+            droppedAt = SystemClock.uptimeMillis();
+        }
+        // 先说再收：收的时候去处就都划掉了
+        o.lost(JAM);
+        end();
+        for (CamPane p : new ArrayList<CamPane>(panes.values())) if (p.p.what.equals(CAM)) back.failed(p.p.where, JAM);
+    }
+
+    private void end() {
+        Optics o;
+        final Handler w;
+        synchronized (this) { o = optics; w = work; optics = null; }
+        if (o == null) return;
+        o.quit();
+        w.postDelayed(() -> w.getLooper().quitSafely(), 500);
     }
 
     void quit() {
         leave("");
         for (String k : new ArrayList<String>(panes.keySet())) shut(k);
-        Optics o;
-        synchronized (this) { o = optics; optics = null; }
-        if (o == null) return;
-        final Handler w = work;
-        o.quit();
-        w.postDelayed(() -> w.getLooper().quitSafely(), 500);
+        end();
     }
 
     // ------------------------------------------------------------ 有哪几路
@@ -164,13 +209,16 @@ final class CarEyes implements Eyes {
 
     @Override public Watch watch(String cam, Look look, int w, boolean plain, Sink to) throws IOException {
         int[] z = shape(find(cam), look, w);
-        final Optics o = optics();
+        final Optics o;
+        try { o = optics(); } catch (IllegalStateException e) { throw new IOException(e.getMessage()); }
         Coder c = new Coder(look, z[0], z[1], to, work, o, plain);
         o.add(cam, size(cam), c);
         return c;
     }
 
-    @Override public void soon(String cam) { optics().soon(cam, size(cam)); }
+    @Override public void soon(String cam) {
+        try { optics().soon(cam, size(cam)); } catch (IllegalStateException e) { /* 刚卡过。真开小窗时会说 */ }
+    }
 
     // ------------------------------------------------------------ 小窗
 
@@ -239,8 +287,11 @@ final class CarEyes implements Eyes {
         if (p == null) return;
         p.over = true;
         app.cockpit().cams.unspot(where);
+        if (p.s == null) return;
+        Optics o;
+        synchronized (this) { o = optics; }
         // 画布等那边用完了再放
-        if (p.s != null) optics().h.post(p.s::release);
+        if (o == null || !o.h.post(p.s::release)) p.s.release();
     }
 
     /** 一块屏关掉了，名字这样开头的都不要了 */

@@ -3,9 +3,10 @@ package com.cockpitlab.car;
 import android.annotation.SuppressLint;
 import android.app.Presentation;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Outline;
 import android.graphics.PixelFormat;
-import android.graphics.SurfaceTexture;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.display.DisplayManager;
 import android.os.Handler;
@@ -17,7 +18,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
-import android.view.TextureView;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.view.Window;
@@ -30,13 +31,15 @@ import android.widget.TextView;
 import com.cockpitlab.core.Cockpit;
 import com.cockpitlab.core.cam.Eyes;
 
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-
 /** 屏上的一个小窗。都是单独的窗口，本应用不在前面时照样在。 */
 abstract class CamPane {
+    /** 说给画面进程听的：这块画布画不上去了，换一块新的来，见 CamSlots。别处就当一句话显示出来 */
+    static final String ANEW = "画面接不上了，正在重新来";
+    /** 这么久没有新画面，画的那个线程又没说话，界面线程自己先把它遮起来 */
+    private static final long STALE = 1500;
+    static final Handler UI = new Handler(Looper.getMainLooper());
+
     Eyes.Pane p;
-    final Handler ui = new Handler(Looper.getMainLooper());
 
     CamPane(Eyes.Pane p) { this.p = p; }
 
@@ -44,14 +47,22 @@ abstract class CamPane {
     abstract void close();
     /** 环视的这一路为什么没有画面，好了是空的 */
     void told(String text) { }
+    /** 开着的时候半秒来一次：画面停没停 */
+    void check(long now) { }
 
     /** 摄像头画面往一个窗口里送 */
     static class Shown extends Optics.Out {
         private final Eyes.Back back;
-        private String where;
+        private final String where;
+        private boolean told;
+        /** 最近一次画上去的时间 */
+        private volatile long at;
         Shown(Eyes.Pane p, Surface s, float round, float line, Eyes.Back back) { super(p.look, p.w, p.h); surface = s; this.round = round; this.line = line; where = p.where; this.back = back; }
-        @Override boolean drawn(long ns) { if (where != null) back.shown(where); where = null; return true; }
+        @Override boolean drawn(long ns) { at = SystemClock.uptimeMillis(); if (!told) { told = true; back.shown(where); } return true; }
         @Override boolean failed(String why) { return true; }
+        /** 由 Cams 收掉，隔一阵重新开 */
+        @Override void broke(final String why) { UI.post(() -> { if (!left) back.failed(where, why); }); }
+        boolean stale(long now) { return at != 0 && now - at > STALE; }
     }
 
     // ------------------------------------------------------------ 网页画面里的一块
@@ -75,6 +86,8 @@ abstract class CamPane {
         void on(boolean v) { on = v; was |= v; say(); }
         /** 从头开一次 */
         void open() { was = false; on(false); }
+        /** 请那边换一块画布 */
+        void anew() { if (!over) to.say(said = ANEW); }
 
         private void say() {
             String t = on ? "" : !why.isEmpty() ? why : s == null ? "" : was ? "画面停了" : "正在打开";
@@ -87,26 +100,30 @@ abstract class CamPane {
     /** 没有画面、画面停了，就变回全透明：停住的画面会骗人 */
     static final class Slot extends CamPane {
         private final Optics optics;
-        private final Optics.Out out;
+        private final Shown out;
+        private final Place at;
+        /** 说过没有画面了，下一张画好了再说有 */
+        private volatile boolean hid = true;
 
         Slot(Eyes.Pane p, final Place at, final Optics optics, Size size, float wider, Eyes.Back back) {
             super(p);
             this.optics = optics;
+            this.at = at;
             at.open();
             out = new Shown(p, at.s, 0, 0, back) {
-                private boolean lit;
-                private void lit(boolean v) { if (v != lit) { lit = v; ui.post(() -> at.on(v)); } }
-                @Override boolean drawn(long ns) { lit(true); return super.drawn(ns); }
-                @Override void quiet(boolean on) { if (!on) { optics.blank(this); lit(false); } }
-                @Override boolean failed(String why) { optics.blank(this); lit(false); return true; }
-                @Override void gone() { lit(false); }
+                private void on(final boolean v) { if (hid == v) { hid = !v; UI.post(() -> { if (!left) at.on(v); }); } }
+                @Override boolean drawn(long ns) { on(true); return super.drawn(ns); }
+                @Override void quiet() { optics.blank(this); on(false); }
+                @Override boolean failed(String why) { quiet(); return true; }
+                @Override void broke(String why) { UI.post(at::anew); super.broke(why); }
             };
             out.wider = wider;
             optics.add(p.cam, size, out);
         }
 
         @Override void move(Eyes.Pane to) { p = to; }
-        @Override void close() { optics.wipe(out, 2, () -> { }); }
+        @Override void check(long now) { if (!hid && out.stale(now)) { hid = true; at.on(false); } }
+        @Override void close() { optics.wipe(out, 2, null); at.on(false); }
     }
 
     // ------------------------------------------------------------ 仪表上的
@@ -122,8 +139,11 @@ abstract class CamPane {
         private final Size size;
         private final Eyes.Back back;
         private final Presentation pres;
-        private Optics.Out out;
+        private Shown out;
         private boolean closed;
+        /** 整个窗口先藏着，见 check */
+        private volatile boolean hid;
+        private Runnable late = () -> { };
 
         Dash(App app, Eyes.Pane p, Optics optics, Size size, final Eyes.Back back) {
             super(p);
@@ -152,14 +172,21 @@ abstract class CamPane {
             l.y = p.y;
             l.width = p.w;
             l.height = p.h;
+            l.alpha = hid ? 0 : 1;
             pres.getWindow().setAttributes(l);
         }
 
-        @Override void move(Eyes.Pane to) { p = to; if (!closed) place(); }
+        private void again() { if (!closed) place(); }
+
+        @Override void move(Eyes.Pane to) { p = to; again(); }
+
+        /** 平常画面停了，画的那个线程会擦掉。它自己卡住了就擦不了，这里让整个窗口看不见 */
+        @Override void check(long now) { if (!hid && out != null && out.stale(now)) { hid = true; again(); } }
 
         @Override void close() {
             if (closed) return;
             closed = true;
+            UI.removeCallbacks(late);
             final Runnable end = new Runnable() {
                 private boolean done;
                 @Override public void run() {
@@ -169,29 +196,38 @@ abstract class CamPane {
                 }
             };
             if (out == null) { end.run(); return; }
-            optics.wipe(out, 4, () -> ui.post(end));
-            ui.postDelayed(end, 3000);
+            optics.wipe(out, 4, () -> UI.post(end));
+            UI.postDelayed(end, 3000);
         }
 
         @Override public void surfaceCreated(SurfaceHolder s) { }
 
-        @Override public void surfaceChanged(SurfaceHolder s, int format, int w, int h) {
-            if (closed || w != p.w || h != p.h) return;
-            if (out != null) optics.remove(out, null);
+        /** 刚显示的时候系统会先铺满一下，随后才是要的大小。一直不对就先收掉，过一阵重新开 */
+        @Override public void surfaceChanged(SurfaceHolder s, int format, final int w, final int h) {
+            if (closed) return;
+            UI.removeCallbacks(late);
+            if (w != p.w || h != p.h) {
+                UI.postDelayed(late = () -> back.failed(p.where, "仪表上的小窗大小不对，给的是 " + w + "×" + h), 1500);
+                return;
+            }
+            stop();
             out = new Shown(p, s.getSurface(), 14, 2, back) {
-                @Override void quiet(boolean on) { if (!on) optics.blank(this); }
-                @Override boolean failed(String why) { optics.blank(this); return true; }
+                @Override boolean drawn(long ns) { if (hid) { hid = false; UI.post(Dash.this::again); } return super.drawn(ns); }
+                @Override void quiet() { optics.blank(this); }
+                @Override boolean failed(String why) { quiet(); return true; }
             };
             optics.add(p.cam, size, out);
         }
 
-        /** 返回以后系统就把画布收走，所以要等那边停手 */
-        @Override public void surfaceDestroyed(SurfaceHolder s) {
-            if (out == null) return;
-            final CountDownLatch l = new CountDownLatch(1);
-            optics.remove(out, l::countDown);
+        private void stop() {
+            if (out != null) optics.remove(out);
             out = null;
-            try { l.await(400, TimeUnit.MILLISECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+
+        /** 系统随后就把画布收走。那边可能正画着，画不成就算了，不等它：它要是卡住了，界面线程也得跟着卡 */
+        @Override public void surfaceDestroyed(SurfaceHolder s) {
+            UI.removeCallbacks(late);
+            stop();
         }
 
         @Override public void surfaceRedrawNeeded(SurfaceHolder s) { }
@@ -199,7 +235,25 @@ abstract class CamPane {
 
     // ------------------------------------------------------------ 中控上的
 
-    /** 打转向弹出来的、一直开着的悬浮窗、和“谁正在看”的那一条 */
+    /** 系统按应用的设置决定一个窗口用不用显卡画，所以给它看一份改过的设置 */
+    private static Context plain(Context c) {
+        final ApplicationInfo a = new ApplicationInfo(c.getApplicationInfo());
+        a.flags &= ~ApplicationInfo.FLAG_HARDWARE_ACCELERATED;
+        return new ContextWrapper(c) { @Override public ApplicationInfo getApplicationInfo() { return a; } };
+    }
+
+    private static GradientDrawable box(int color, float round) {
+        GradientDrawable b = new GradientDrawable();
+        b.setColor(color);
+        b.setCornerRadius(round);
+        return b;
+    }
+
+    /**
+     * 打转向弹出来的、一直开着的悬浮窗、和“谁正在看”的那一条。
+     * 摄像头和那一条不用系统的硬件加速画：那样每一张都要界面线程等显卡，显卡一卡，整个应用跟着卡死。摄像头直接画到自己的一层上，
+     * 圆角也是那边画的；窗口本身是透明的，只有字，字变了才重画。小仪表是网页，离不开硬件加速。
+     */
     @SuppressLint({"ViewConstructor", "ClickableViewAccessibility"})
     static final class Float extends CamPane {
         private final WindowManager wm;
@@ -209,7 +263,9 @@ abstract class CamPane {
         private final Optics optics;
         private final Size size;
         private final int[] room;
-        private Optics.Out out;
+        private Shown out;
+        /** 现在盖着字，下一张画好了才揭开 */
+        private volatile boolean hid = true;
         private TextView note, cross;
         private WebView web;
         private boolean closed;
@@ -223,23 +279,25 @@ abstract class CamPane {
             this.back = back;
             room = app.platform().eyes().room();
             wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
+            final boolean words = p.what.equals(Eyes.TEXT), page = p.what.equals(Eyes.GAUGE);
+            final float round = words ? p.h / 2f : p.h * .05f;
             l = new WindowManager.LayoutParams(p.w, p.h, p.x, p.y, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                    | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED | (p.what.equals(Eyes.TEXT) ? WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE : 0), PixelFormat.TRANSLUCENT);
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | (page ? WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED : 0) | (words ? WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE : 0), PixelFormat.TRANSLUCENT);
             l.gravity = Gravity.TOP | Gravity.START;
             l.setTitle("座舱工坊 小窗");
-            root = new FrameLayout(app);
-            final float round = p.what.equals(Eyes.TEXT) ? p.h / 2f : p.h * .05f;
-            GradientDrawable b = new GradientDrawable();
-            b.setColor(p.what.equals(Eyes.TEXT) ? 0xE6B3261E : 0xF20C0F12);
-            b.setCornerRadius(round);
-            root.setBackground(b);
-            root.setClipToOutline(true);
-            root.setOutlineProvider(new ViewOutlineProvider() {
-                @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), round); }
-            });
-            if (p.what.equals(Eyes.TEXT)) root.addView(text(p.title, p.h * .46f, 0xFFFFFFFF), new FrameLayout.LayoutParams(-1, -1));
-            else {
-                if (p.what.equals(Eyes.CAM)) camera(); else gauge(app, c);
+            root = new FrameLayout(page ? app : plain(app));
+            if (words) {
+                root.setBackground(box(0xE6B3261E, round));
+                root.addView(text(p.title, p.h * .46f, 0xFFFFFFFF), new FrameLayout.LayoutParams(-1, -1));
+            } else {
+                if (page) {
+                    root.setBackground(box(0xF20C0F12, round));
+                    root.setClipToOutline(true);
+                    root.setOutlineProvider(new ViewOutlineProvider() {
+                        @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), round); }
+                    });
+                    gauge(app, c);
+                } else camera(round);
                 buttons();
             }
             wm.addView(root, l);
@@ -257,50 +315,59 @@ abstract class CamPane {
             return t;
         }
 
-        private void camera() {
-            final TextureView v = new TextureView(root.getContext());
-            v.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
-                @Override public void onSurfaceTextureAvailable(final SurfaceTexture x, int w, int h) {
-                    x.setDefaultBufferSize(p.w, p.h);
-                    out = new Shown(p, new Surface(x), 0, 0, back) {
-                        private boolean first = true;
-                        @Override boolean drawn(long ns) { if (first) { first = false; tell(""); } return super.drawn(ns); }
-                        @Override void quiet(boolean on) { tell(on ? "" : "画面停了"); }
-                        @Override boolean failed(String why) { first = true; tell(why); return true; }
-                        @Override void gone() { surface.release(); x.release(); }
+        private void camera(final float round) {
+            SurfaceView v = new SurfaceView(root.getContext());
+            v.getHolder().setFormat(PixelFormat.TRANSLUCENT);
+            v.getHolder().addCallback(new SurfaceHolder.Callback() {
+                @Override public void surfaceCreated(SurfaceHolder s) { }
+                @Override public void surfaceChanged(SurfaceHolder s, int format, int w, int h) {
+                    stop();
+                    if (closed) return;
+                    // 画布换过，上面又是空的了
+                    if (!hid) cover("正在打开…");
+                    out = new Shown(p, s.getSurface(), round, 0, back) {
+                        @Override boolean drawn(long ns) { if (hid) { hid = false; tell(""); } return super.drawn(ns); }
+                        @Override void quiet() { cover("画面停了"); }
+                        @Override boolean failed(String why) { cover(why); return true; }
                     };
                     optics.add(p.cam, size, out);
                 }
-                @Override public void onSurfaceTextureSizeChanged(SurfaceTexture x, int w, int h) { }
-                // 画布由那个线程用完了再放
-                @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture x) { if (out != null) optics.remove(out, null); return out == null; }
-                @Override public void onSurfaceTextureUpdated(SurfaceTexture x) { }
+                @Override public void surfaceDestroyed(SurfaceHolder s) { stop(); }
             });
             root.addView(v, new FrameLayout.LayoutParams(-1, -1));
             note = text("正在打开…", p.h * .06f, 0xFFE9EEF2);
             note.setSingleLine(false);
-            note.setBackgroundColor(0xFF0C0F12);
+            note.setBackground(box(0xFF0C0F12, round));
             root.addView(note, new FrameLayout.LayoutParams(-1, -1));
             TextView name = text(p.title, p.h * .062f, 0xFFFFFFFF);
-            GradientDrawable b = new GradientDrawable();
-            b.setColor(0x99000000);
-            b.setCornerRadius(p.h * .02f);
-            name.setBackground(b);
+            name.setBackground(box(0x99000000, p.h * .02f));
             FrameLayout.LayoutParams q = new FrameLayout.LayoutParams(-2, Math.round(p.h * .1f), Gravity.TOP | Gravity.START);
             q.leftMargin = q.topMargin = Math.round(p.h * .03f);
             root.addView(name, q);
         }
 
-        /** 停住的画面会骗人，盖成黑的再写原因。任何线程 */
+        private void stop() {
+            if (out != null) optics.remove(out);
+            out = null;
+        }
+
+        /** 停住的画面会骗人，盖成黑的再写原因。先排上字再记下盖着了：反过来的话，正好画好一张就会揭早了，字一直盖着。任何线程 */
+        private void cover(String s) {
+            tell(s);
+            hid = true;
+        }
+
         private void tell(final String s) {
-            ui.post(() -> {
+            UI.post(() -> {
                 if (note == null) return;
                 note.setText(s);
                 note.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
             });
         }
 
-        @Override void told(String text) { if (!text.isEmpty()) tell(text); }
+        @Override void told(String text) { if (!text.isEmpty()) cover(text); }
+
+        @Override void check(long now) { if (!hid && out != null && out.stale(now)) cover("画面停了"); }
 
         // -------------------------------------------------------- 小仪表
 
@@ -344,10 +411,7 @@ abstract class CamPane {
                 cross = text("×", s * .62f, 0xFFFFFFFF);
                 cross.setPadding(0, 0, 0, Math.round(s * .06f));
                 cross.setContentDescription("关掉悬浮窗");
-                GradientDrawable b = new GradientDrawable();
-                b.setColor(0xCC000000);
-                b.setCornerRadius(s / 2f);
-                cross.setBackground(b);
+                cross.setBackground(box(0xCC000000, s / 2f));
                 cross.setVisibility(View.GONE);
                 FrameLayout.LayoutParams q = new FrameLayout.LayoutParams(s, s, Gravity.TOP | Gravity.END);
                 q.topMargin = q.rightMargin = Math.round(s * .15f);
@@ -377,8 +441,8 @@ abstract class CamPane {
                             else if (!stays) back.closed(p.where);
                             else {
                                 cross.setVisibility(cross.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
-                                ui.removeCallbacks(hide);
-                                ui.postDelayed(hide, 4000);
+                                UI.removeCallbacks(hide);
+                                UI.postDelayed(hide, 4000);
                             }
                             return true;
                         default: return true;
@@ -400,7 +464,8 @@ abstract class CamPane {
         @Override void close() {
             if (closed) return;
             closed = true;
-            ui.removeCallbacks(hide);
+            UI.removeCallbacks(hide);
+            stop();
             try { wm.removeView(root); } catch (IllegalArgumentException e) { /* 系统已经收掉 */ }
             if (web != null) { root.removeAllViews(); web.destroy(); web = null; }
         }
