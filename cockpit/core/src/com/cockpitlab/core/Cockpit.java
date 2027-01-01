@@ -26,6 +26,7 @@ import com.cockpitlab.core.net.Pairing;
 import com.cockpitlab.core.net.Reports;
 import com.cockpitlab.core.sig.Amap;
 import com.cockpitlab.core.sig.BusFeed;
+import com.cockpitlab.core.sig.CabinBus;
 import com.cockpitlab.core.sig.Energy;
 import com.cockpitlab.core.sig.Hub;
 import com.cockpitlab.core.sig.KeyFeed;
@@ -175,7 +176,7 @@ public final class Cockpit {
         desk = new FileDesk(this);
         cap = new Capture(this);
         qnxFeed = new QnxFeed(this);
-        bus = new BusFeed(this);
+        bus = new BusFeed(new CabinBus(this));
         keys = new KeyFeed(this);
         steerHeat = new SteerHeat(this);
         amap = new Amap(guide);
@@ -1451,7 +1452,8 @@ public final class Cockpit {
     public Map<String, Object> report() {
         Map<String, Object> m = state(), env = new LinkedHashMap<String, Object>();
         for (String k : new String[]{"pick.cluster", "pick.hud", "trust.cluster", "trust.hud", "lock.cluster", "lock.hud", "safe.cluster",
-                "safe.hud", "carlink", "qnxlink", "bus", "keys", "busGood", "busLock", "busExit", "lock.carlink", "overlay", "auto", "fgOnly", "clear.cluster", "clear.hud", "starts"}) if (prefs.raw(k) != null) env.put(k, prefs.raw(k));
+                "safe.hud", "carlink", "qnxlink", "bus", "keys", "lock.carlink", "overlay", "auto", "fgOnly", "clear.cluster", "clear.hud", "starts"}) if (prefs.raw(k) != null) env.put(k, prefs.raw(k));
+        env.putAll(bus.notes.all());
         Reports.hide(m);
         m.put("settings", env);
         m.put("bus", bus.facts());

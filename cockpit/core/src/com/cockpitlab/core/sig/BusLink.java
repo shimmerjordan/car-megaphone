@@ -1,6 +1,5 @@
 package com.cockpitlab.core.sig;
 
-import com.cockpitlab.core.Cockpit;
 import com.cockpitlab.core.cap.Fdb;
 import com.cockpitlab.core.car.Rule;
 import com.cockpitlab.core.car.What;
@@ -53,7 +52,7 @@ final class BusLink implements Fdb.Sink, BusBody.Each {
     final boolean raw;
     final long from;
     private final String place;
-    private final Cockpit c;
+    private final BusHost h;
     private final Ear ear;
     private final Fdb f;
     private final Map<Integer, Id> ids = new TreeMap<Integer, Id>();
@@ -69,8 +68,8 @@ final class BusLink implements Fdb.Sink, BusBody.Each {
     /** 对面说不行的原因 */
     String why;
 
-    BusLink(Cockpit c, String host, int port, boolean raw, List<Rule> rules, Ear ear) throws IOException {
-        this.c = c;
+    BusLink(BusHost h, String host, int port, boolean raw, List<Rule> rules, Ear ear) throws IOException {
+        this.h = h;
         this.raw = raw;
         this.ear = ear;
         place = host + ":" + port;
@@ -80,7 +79,7 @@ final class BusLink implements Fdb.Sink, BusBody.Each {
             if (!raw && r.what == What.accel && !r.guess) beat = i;
         }
         f = Fdb.open(host, port, 1500);
-        from = c.pf.up();
+        from = h.up();
         try { if (raw) f.ask(FRAME); else f.hello(NAME); }
         catch (IOException e) { f.close(); throw e; }
     }
@@ -99,7 +98,7 @@ final class BusLink implements Fdb.Sink, BusBody.Each {
             Id i = ids.get(r.sid());
             if (i.asked) continue;
             i.asked = true;
-            askedAt = c.pf.up();
+            askedAt = h.up();
             int sn = f.ask(r.sid());
             synchronized (this) { sent.put(sn, i); }
             if (sent.size() % BATCH == 0) BusFeed.nap(10);
@@ -121,7 +120,7 @@ final class BusLink implements Fdb.Sink, BusBody.Each {
     }
 
     @Override public void event(int code, byte[] b, int off, int len) {
-        now = c.pf.up();
+        now = h.up();
         if (n++ > 0) gap = Math.max(gap, now - last);
         last = now;
         if (raw ? code == FRAME && BusBody.frames(b, off, off + len, this) : signal(code, b, off, len)) return;
@@ -202,7 +201,7 @@ final class BusLink implements Fdb.Sink, BusBody.Each {
 
     /** 给报告：ids 里是条数/最长隔多久/几个字节 */
     synchronized Map<String, Object> facts() {
-        long sec = Math.max(1, (last > 0 ? last : c.pf.up()) - from) / 1000;
+        long sec = Math.max(1, (last > 0 ? last : h.up()) - from) / 1000;
         Map<String, Object> m = Json.map("at", place, "way", raw ? "原始报文" : "信号服务", "sec", sec, "count", n, "gap", gap, "why", why), d = new LinkedHashMap<String, Object>();
         List<String> mute = new ArrayList<String>(), no = new ArrayList<String>();
         for (Map.Entry<Integer, Id> e : ids.entrySet()) {

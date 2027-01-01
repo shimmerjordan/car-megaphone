@@ -1,11 +1,15 @@
 package com.cockpitlab.sim;
 
 import com.cockpitlab.core.Cockpit;
+import com.cockpitlab.core.Platform;
 import com.cockpitlab.core.car.Rule;
+import com.cockpitlab.core.car.Track;
 import com.cockpitlab.core.car.What;
 import com.cockpitlab.core.json.Json;
 import com.cockpitlab.core.net.PageApi;
 import com.cockpitlab.core.sig.BusFeed;
+import com.cockpitlab.core.sig.BusHost;
+import com.cockpitlab.core.sig.BusNotes;
 import com.cockpitlab.core.sig.Hub;
 import com.cockpitlab.core.sig.KeyFeed;
 import com.cockpitlab.core.sig.Needs;
@@ -192,6 +196,60 @@ final class BusTests {
         }
     }
 
+    /** 鸣野主进程里的那一份：没有座舱，只要转速；和座舱是同一个目录、同一条总线 */
+    private static final class Other implements BusHost, Hub.Out, AutoCloseable {
+        private final Platform pf;
+        private final Rig r;
+        private final BusNotes notes;
+        private final Hub hub = new Hub(new Track(Logs.car(CAR)), this);
+        final BusFeed feed;
+        volatile boolean parked = true;
+        volatile double rpm = Double.NaN;
+        volatile String state = "";
+        volatile Runnable again;
+
+        Other(Rig r) {
+            this.r = r;
+            pf = r.c().pf;
+            notes = new BusNotes(pf.dir(), "Howl");
+            feed = new BusFeed(this);
+            feed.start();
+        }
+        void reads() throws Exception { T.await("另一边读到转速，现在是“" + state + "”", 9000, () -> Math.abs(rpm - r.car.get("rpm")) < 2); }
+
+        @Override public long up() { return pf.up(); }
+        @Override public String boot() { return pf.bootId(); }
+        @Override public String build() { return pf.build(); }
+        @Override public List<String> at() { return pf.bus(); }
+        @Override public Hub hub() { return hub; }
+        @Override public BusNotes notes() { return notes; }
+        @Override public boolean needed(int what) { return (what & Needs.BUS) != 0; }
+        @Override public long often() { return 20; }
+        @Override public boolean safe() { return false; }
+        @Override public boolean busy() { return false; }
+        @Override public long link() { return up(); }
+        @Override public boolean parked() { return parked; }
+        @Override public boolean moving(boolean own) { return !parked; }
+        @Override public String gear() { return parked ? "P" : "D"; }
+        @Override public double ignition() { return 4; }
+        @Override public double[] engine() { return null; }
+        @Override public void beat(long now) { }
+        @Override public void why(Map<String, Object> m) { }
+        @Override public void state(String text, String action, Runnable go) { state = text; again = go; }
+        @Override public void info(String s) { }
+        @Override public void warn(String s) { }
+        @Override public void step(String s) { }
+        @Override public void crash(Throwable e) { e.printStackTrace(); }
+
+        @Override public void num(Sig s, double v, String src, long at) { if (s == Sig.RPM) rpm = v; }
+        @Override public void text(Sig s, String v, String src, long at) { }
+        @Override public void live(String k, Object v, long at, boolean own) { }
+        @Override public void drop(String k) { if (k.equals(Sig.RPM.key)) rpm = Double.NaN; }
+        @Override public void none(String k, long at) { drop(k); }
+
+        @Override public void close() { feed.stop(); }
+    }
+
     /** 只测判断，不连总线，时刻自己走 */
     private static final class Judge {
         private static final List<Rule> RULES = Logs.car(CAR).bus;
@@ -296,7 +354,7 @@ final class BusTests {
                     yes(Double.isNaN(r.rpm()), "转速还在");
                     r.log = true;
                     r.reads();
-                    r.until("走过一次没事", () -> r.c().prefs.num("busGoodAsk", 0) == 1);
+                    r.until("走过一次没事", () -> r.c().bus.notes.num("busGoodAsk", 0) == 1);
                     r.cast("rpm slow");
                     r.drop();
                     r.pass(900);
@@ -355,7 +413,7 @@ final class BusTests {
                     r.reads();
                     for (String bad : new String[]{"shut", "refuse", "junk", "other", "none"}) {
                         r.b.signals = bad;
-                        r.c().prefs.set("busMiss", null);
+                        r.c().bus.notes.set("busMiss", null);
                         r.anew();
                         r.until(bad, () -> r.goes(RAW) && r.four());
                         yes(Json.write(r.c().bus.facts().get("past")).contains(ASK), "没说信号服务怎么了 " + r.c().bus.facts());
@@ -367,7 +425,7 @@ final class BusTests {
                     r.until("直接听原始报文", () -> r.goes(RAW) && r.four());
                     eq(n, r.subs(2).size());
                     // 车机重启过，再试一遍。头几次连着的时候重启会锁住，这里早就过了头几次
-                    r.c().prefs.set("busGood", 3, "busMark", null);
+                    r.c().bus.notes.set("busGood", 3, "busMark", null);
                     r.crash(true);
                     r.await("又试信号服务", 9000, () -> r.goes(ASK) && r.four());
                 }
@@ -466,9 +524,9 @@ final class BusTests {
                     r.gear = "P";
                     r.reads();
                     r.pass(9000);
-                    eq(0, (int) r.c().prefs.num("busGoodAsk", 0));
-                    eq(ASK, Json.obj(r.c().prefs.raw("busMark")).get("way"));
-                    r.until("记下这次没事", () -> r.c().prefs.num("busGoodAsk", 0) == 1 && r.c().prefs.raw("busMark") == null);
+                    eq(0, (int) r.c().bus.notes.num("busGoodAsk", 0));
+                    eq(ASK, Json.obj(r.c().bus.notes.raw("busMark")).get("way"));
+                    r.until("记下这次没事", () -> r.c().bus.notes.num("busGoodAsk", 0) == 1 && r.c().bus.notes.raw("busMark") == null);
                     // 信号服务没事了，原始报文还没走过：开着车，慢就慢着
                     r.b.every = 1000;
                     r.gear = "D";
@@ -496,7 +554,7 @@ final class BusTests {
                     eq(List.of(), r.b.asked);
                     r.pass(15000, 3000);
                     r.until("读到转速", () -> Math.abs(r.rpm() - 812.5) < 2);
-                    eq(ASK, Json.obj(r.c().prefs.raw("busMark")).get("way"));
+                    eq(ASK, Json.obj(r.c().bus.notes.raw("busMark")).get("way"));
                     r.await("停着", 3000, () -> r.speed() == 0 && "P".equals(r.gear()) && r.c().truth.num(Sig.SOC, r.c().pf.up()) == 71);
                     // 页面没有日志的心跳可看，电量这样不常变的也要算数
                     yes(r.c().live.link() == 0 && r.c().live.holds("soc", r.c().pf.up(), 6000), "页面上没有电量");
@@ -508,7 +566,7 @@ final class BusTests {
                     r.go(36);
                     r.car.put("lever", 3.0);
                     r.await("开起来", 3000, () -> Math.abs(r.speed() - 36) < 0.1 && "D".equals(r.gear()));
-                    r.until("记下没事", () -> r.c().prefs.num(raw ? "busGood" : "busGoodAsk", 0) == 1 && r.c().prefs.raw("busMark") == null);
+                    r.until("记下没事", () -> r.c().bus.notes.num(raw ? "busGood" : "busGoodAsk", 0) == 1 && r.c().bus.notes.raw("busMark") == null);
                     r.go(50);
                     r.await("跟着变", 3000, () -> Math.abs(r.speed() - 50) < 0.1);
                     eq(n, r.b.came.get());
@@ -539,7 +597,7 @@ final class BusTests {
                 try (Rig r = new Rig(x -> { x.keys(); x.go(50); x.car.putAll(Map.of("soc", 71.0, "lever", 3.0)); })) {
                     r.sure();
                     r.reads();
-                    r.until("走过一次没事", () -> r.c().prefs.num("busGoodAsk", 0) == 1);
+                    r.until("走过一次没事", () -> r.c().bus.notes.num("busGoodAsk", 0) == 1);
                     // 适配服务也要走过一次没事，开起来才接着问
                     r.until("适配服务", () -> r.c().prefs.num("keysGood", 0) == 1 && r.keysSay().startsWith("正常"));
                     r.gear = "D";
@@ -556,7 +614,7 @@ final class BusTests {
                 try (Rig r = new Rig(x -> { x.b.signals = "shut"; x.b.lost = true; x.go(0); x.car.put("lever", 0.0); })) {
                     r.sure();
                     r.reads();
-                    r.until("走过一次没事", () -> r.c().prefs.num("busGood", 0) == 1);
+                    r.until("走过一次没事", () -> r.c().bus.notes.num("busGood", 0) == 1);
                     r.go(2);
                     r.log = false;
                     r.until("日志断了", () -> "P".equals(r.gear()) && r.live("w0") > 1);
@@ -605,7 +663,7 @@ final class BusTests {
                     r.reads();
                 }
             });
-            g.test("应用自己没了不锁，接着读；一再这样就等一会儿；以前锁住的也放开", () -> {
+            g.test("应用自己没了不锁，接着读；一再这样就等一会儿", () -> {
                 try (Rig r = new Rig(x -> { })) {
                     r.reads();
                     r.crash(false);
@@ -624,12 +682,43 @@ final class BusTests {
                     eq(n, r.b.asked.size());
                     r.pass(31000);
                     r.reads();
-                    r.until("没事了就不再记着", () -> r.c().prefs.raw("busExit") == null);
-                    r.c().prefs.set("busLock", "上次读的时候，应用突然退出了。自己熄火或者刚更新的话，点“再试”就行");
-                    r.s.quit();
-                    r.s.start();
+                    r.until("没事了就不再记着", () -> r.c().bus.notes.raw("busExit") == null);
+                }
+            });
+            g.test("座舱和鸣野各读各的：同一时刻只连一条，走过没事的、锁住的两边都认，另一边连着不算自己没退干净", () -> {
+                try (Rig r = new Rig(x -> { })) {
                     r.reads();
-                    eq(null, r.c().prefs.raw("busLock"));
+                    r.until("走过一次没事", () -> r.c().bus.notes.num("busGoodAsk", 0) == 1);
+                    r.b.most = 0;
+                    try (Other o = new Other(r)) {
+                        T.await("等着", 3000, () -> o.state.equals("等另一边断开"));
+                        r.stays("座舱接着读", 600, () -> !Double.isNaN(r.rpm()) && Double.isNaN(o.rpm));
+                        // 座舱不读了，这边马上接上。开着车也行：座舱走过一次没事了
+                        o.parked = false;
+                        r.c().onUi(() -> { r.c().bus(false); return null; });
+                        o.reads();
+                        eq(ASK, Json.obj(o.notes.raw("busMarkHowl")).get("way"));
+                        // 座舱这时起来：那一笔是这边正连着，不算它自己上次突然退出
+                        r.s.quit();
+                        r.s.start();
+                        eq(null, r.c().bus.notes.raw("busExit"));
+                        eq("", r.c().bus.notes.str("busLock", ""));
+                        yes(o.notes.raw("busMarkHowl") != null, "把另一边正连着的那一笔划掉了");
+                        r.c().onUi(() -> { r.c().bus(true); return null; });
+                        r.says("等另一边断开");
+                        o.reads();
+                        // 正连着的时候车机重启了：两边都锁住，在哪边点“再试”都行
+                        o.feed.kill();
+                        r.crash(true);
+                    }
+                    r.says("车机重启了");
+                    try (Other o = new Other(r)) {
+                        T.await("也锁住", 3000, () -> o.state.contains("车机重启了"));
+                        o.again.run();
+                        r.await("两边里有一边接上", 9000, () -> !Double.isNaN(r.rpm()) || !Double.isNaN(o.rpm));
+                        eq("", r.c().bus.notes.str("busLock", ""));
+                    }
+                    r.reads();
                 }
             });
         });

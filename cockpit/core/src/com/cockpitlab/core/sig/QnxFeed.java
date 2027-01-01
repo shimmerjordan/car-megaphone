@@ -21,7 +21,6 @@ import java.util.List;
  */
 public final class QnxFeed {
     public static final String LABEL = "实车数据";
-    static final String REST = "没有画面要用，先歇着";
 
     private final Cockpit c;
     /** 开始的时候按那时的车型配置定下，换了配置会重新开始 */
@@ -126,7 +125,7 @@ public final class QnxFeed {
     }
 
     /** 没在读的时候写什么 */
-    private String idle() { return paused ? "正在采集，采完再连" : resting ? REST : "正在连接"; }
+    private String idle() { return paused ? "正在采集，采完再连" : resting ? Why.REST : "正在连接"; }
 
     /** 看一眼还有没有人要用：没有就断开歇着，有就马上接着读。任何线程 */
     public synchronized void look() {
@@ -268,7 +267,7 @@ public final class QnxFeed {
                 if (keep.on()) follow(q, keep);
             } catch (IOException e) {
                 if (!keep.on()) continue;
-                String own = own(e);
+                String own = Why.own(e);
                 say(own != null ? "断了，正在重连：" + own : q == null ? "连不上仪表系统。车机刚开机时要等一会儿，会自动再试" : "和仪表系统断开了，正在重连");
                 c.box.warn(LABEL, (q == null ? "连不上：" : "断了：") + (own == null ? e.toString() : own));
                 sleep(e instanceof Qnx.Refused ? 30000 : wait, keep);
@@ -278,13 +277,6 @@ public final class QnxFeed {
                 if (q != null) q.close();
             }
         }
-    }
-
-    /** 自己写的原因是中文，能直接给人看；系统的是英文，返回 null */
-    static String own(Exception e) {
-        String s = e.getMessage();
-        for (int i = 0; s != null && i < s.length(); i++) if (s.charAt(i) >= 0x4e00 && s.charAt(i) <= 0x9fff) return s;
-        return null;
     }
 
     /** 登录成了。这一会儿里又不用读了、换了车型配置，就返回 false */

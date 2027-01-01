@@ -1,6 +1,5 @@
 package com.cockpitlab.core.sig;
 
-import com.cockpitlab.core.Cockpit;
 import com.cockpitlab.core.cap.Fdb;
 import com.cockpitlab.core.car.Rule;
 import com.cockpitlab.core.car.What;
@@ -31,7 +30,7 @@ final class BusRun implements BusLink.Ear {
     private static final long CALM = 20000, DULL = 8000, MUTE = 2500, SOON = 8000;
     /** 转速没变也要隔这么久说一次：画面两秒没听到就当断了 */
     private static final long AGAIN = 800;
-    /** 别的数没变就一秒说一次，变得再快也隔这么久才说 */
+    /** 别的数没变就一秒说一次 */
     private static final long SAME = 1000, OFTEN = 100;
     /** 标志说无效、写着“没有”，站住多久才当真；认不得的数、只差一格的温度要站住多久 */
     private static final long STAND = 300, STOOD = 2000;
@@ -54,7 +53,7 @@ final class BusRun implements BusLink.Ear {
     }
 
     private final BusFeed feed;
-    private final Cockpit c;
+    private final BusHost h;
     private final Hub hub;
     private final List<Rule> rules;
     private final Valid valid;
@@ -74,9 +73,9 @@ final class BusRun implements BusLink.Ear {
     /** 上次看的时候在给谁录 */
     private BusTape taped;
 
-    BusRun(BusFeed feed, Cockpit c, Hub hub) {
+    BusRun(BusFeed feed, BusHost h, Hub hub) {
         this.feed = feed;
-        this.c = c;
+        this.h = h;
         this.hub = hub;
         rules = hub.car().bus;
         valid = new Valid(rules);
@@ -100,7 +99,7 @@ final class BusRun implements BusLink.Ear {
 
     /** 问名字服务两个服务各在哪个端口，头一个答应的算。别的地址留着，连不上时再试 */
     private void find() throws IOException {
-        for (String at : c.busAt()) {
+        for (String at : h.at()) {
             int k = at.lastIndexOf(':'), base = Integer.parseInt(at.substring(k + 1));
             String host = at.substring(0, k);
             if (!hosts.contains(host)) hosts.add(host);
@@ -110,10 +109,10 @@ final class BusRun implements BusLink.Ear {
                 for (int i = 0; i < 2; i++) port[i] = m.containsKey(SERVICE[i]) ? m.get(SERVICE[i]) : base + STEP[i];
                 hosts.remove(host);
                 hosts.add(0, host);
-                c.box.info(BusFeed.LABEL, host + " 上：" + CALL[0] + "端口 " + port[0] + "，" + CALL[1] + "端口 " + port[1] + (m.size() < 2 ? "，没全登记，用的是平时的" : ""));
+                h.info(host + " 上：" + CALL[0] + "端口 " + port[0] + "，" + CALL[1] + "端口 " + port[1] + (m.size() < 2 ? "，没全登记，用的是平时的" : ""));
             } catch (IOException e) {
                 why = "连不上";
-                c.box.info(BusFeed.LABEL, at + " 连不上：" + e.getMessage());
+                h.info(at + " 连不上：" + e.getMessage());
             }
         }
         if (port[0] == 0) throw new IOException(why);
@@ -125,7 +124,7 @@ final class BusRun implements BusLink.Ear {
         if (t != taped) { taped = t; if (t != null) bad[1] = false; }
         boolean ask = !bad[0] && feed.may(false), raw = !bad[1] && feed.may(true);
         if (!ask || !raw) return ask ? Boolean.FALSE : raw ? Boolean.TRUE : null;
-        return heard && (t != null || feed.slow() && c.needed(Needs.BUS));
+        return heard && (t != null || feed.slow() && h.needed(Needs.BUS));
     }
 
     /** 走一条路，到该换路、该断开为止。走不通就记下，这次换另一条 */
@@ -133,7 +132,7 @@ final class BusRun implements BusLink.Ear {
         int w = raw ? 1 : 0;
         String end = null;
         link = null;
-        looked = c.pf.up() - LOOK;
+        looked = h.up() - LOOK;
         feed.mark(CALL[w], raw);
         try {
             BusLink l = link = open(raw);
@@ -143,14 +142,14 @@ final class BusRun implements BusLink.Ear {
                 long had = l.n;
                 boolean came = l.read();
                 feed.heard(l.n - had);
-                show(l, c.pf.up());
+                show(l, h.up());
                 if (came) BusFeed.nap(PACE);
             }
         } catch (IOException e) {
-            end = QnxFeed.own(e);
-            if (end == null) { end = "断开了"; c.box.info(BusFeed.LABEL, "断开：" + e); }
+            end = Why.own(e);
+            if (end == null) { end = "断开了"; h.info("断开：" + e); }
             // 好好走了一阵才断，不是这条路的毛病，从头再来
-            if (link != null && link.good() && c.pf.up() - link.from > SOON) throw new IOException(end);
+            if (link != null && link.good() && h.up() - link.from > SOON) throw new IOException(end);
             bad[w] = true;
             why = end;
             if (!raw) feed.missed();
@@ -158,8 +157,8 @@ final class BusRun implements BusLink.Ear {
             BusLink l = link;
             if (l != null) {
                 l.close();
-                synchronized (past) { if (past.size() < 8) past.add(CALL[w] + " " + (c.pf.up() - l.from) / 1000 + " 秒 " + l.n + " 条" + (end == null ? "" : "，" + end)); }
-                c.box.step(BusFeed.LABEL, CALL[w] + "断开" + (end == null ? "" : "，" + end) + "。" + Json.write(facts()));
+                synchronized (past) { if (past.size() < 8) past.add(CALL[w] + " " + (h.up() - l.from) / 1000 + " 秒 " + l.n + " 条" + (end == null ? "" : "，" + end)); }
+                h.step(CALL[w] + "断开" + (end == null ? "" : "，" + end) + "。" + Json.write(facts()));
             }
         }
     }
@@ -167,8 +166,8 @@ final class BusRun implements BusLink.Ear {
     private BusLink open(boolean raw) throws IOException {
         int p = port[raw ? 1 : 0];
         for (String host : hosts) {
-            try { return new BusLink(c, host, p, raw, rules, this); }
-            catch (IOException e) { c.box.info(BusFeed.LABEL, host + ":" + p + " 连不上：" + e.getMessage()); }
+            try { return new BusLink(h, host, p, raw, rules, this); }
+            catch (IOException e) { h.info(host + ":" + p + " 连不上：" + e.getMessage()); }
         }
         throw new IOException("端口 " + p + " 连不上");
     }
@@ -194,7 +193,7 @@ final class BusRun implements BusLink.Ear {
 
     /** 还接着走这条路吗。不好用就抛异常 */
     private boolean tend(BusLink l) throws IOException {
-        long now = c.pf.up();
+        long now = h.up();
         if (now - looked < LOOK) return true;
         looked = now;
         if (l.why != null) throw new IOException(l.why);
@@ -217,7 +216,7 @@ final class BusRun implements BusLink.Ear {
         if (raw != null && raw != l.raw) return false;
         if (now - second >= 1000) {
             second = now;
-            if (l.alive(now) && hub.alive(Rule.Kind.BUS, now)) c.live.beat(now);
+            if (l.alive(now) && hub.alive(Rule.Kind.BUS, now)) h.beat(now);
         }
         feed.say(state(l), false);
         return true;
@@ -226,7 +225,7 @@ final class BusRun implements BusLink.Ear {
     /** 信号服务：把要的都订上，看它回不回答、隔多久才说一次 */
     private void ask(BusLink l, long now) throws IOException {
         List<Rule> want = new ArrayList<Rule>();
-        boolean tries = c.needed(Needs.TRY);
+        boolean tries = h.needed(Needs.TRY);
         for (Rule r : rules) if (wants(r, tries)) want.add(r);
         l.ask(want);
         if (!l.good() && now - l.from > MUTE) throw new IOException(NOTHING);
@@ -239,9 +238,9 @@ final class BusRun implements BusLink.Ear {
     /** 信号服务上订不订它。发动机状态和一直在变的加速度总要订：一个用来把关，一个用来看总线还在不在 */
     private boolean wants(Rule r, boolean tries) {
         // 没核对过的编号，那边认不认得还不知道，停稳了才问
-        if (r.guess) return tries && c.heatingParked();
+        if (r.guess) return tries && h.parked();
         if (r.what == What.eng || r.what == What.accel) return true;
-        if (Valid.KEYS.contains(r.what)) return c.needed(r.what == What.rpm ? Needs.BUS : need(r.what));
+        if (Valid.KEYS.contains(r.what)) return h.needed(r.what == What.rpm ? Needs.BUS : need(r.what));
         return !r.spare || alone || tries;
     }
 
@@ -258,7 +257,7 @@ final class BusRun implements BusLink.Ear {
         StringBuilder s = new StringBuilder("正常");
         for (int i = 0; i < names.size() && i < 4; i++) s.append(i == 0 ? "：" : "、").append(names.get(i));
         if (names.size() > 4) s.append("等 ").append(names.size()).append(" 项");
-        Object no = c.needed(Needs.RPM) ? valid.why().get(What.rpm.name()) : null;
+        Object no = h.needed(Needs.RPM) ? valid.why().get(What.rpm.name()) : null;
         return no == null ? s.toString() : s + "。转速：" + no;
     }
 
@@ -267,10 +266,9 @@ final class BusRun implements BusLink.Ear {
     // ------------------------------------------------------------ 交给画面
 
     private void show(BusLink l, long now) {
-        boolean alive = l.alive(now), tries = c.needed(Needs.TRY);
-        Rule e = hub.holds(What.eng);
-        Object x = e != null && e.kind == Rule.Kind.LOG ? c.live.get(What.eng.name()) : null;
-        valid.look(now, alive, !l.raw, x instanceof Number ? ((Number) x).doubleValue() : Double.NaN, c.live.at(What.eng.name()));
+        boolean alive = l.alive(now), tries = h.needed(Needs.TRY);
+        double[] e = h.engine();
+        valid.look(now, alive, !l.raw, e == null ? Double.NaN : e[0], e == null ? 0 : (long) e[1]);
         // 先写原因再收回：反过来的话，有一小会儿既没有数，也不知道为什么
         if (valid.turned()) {
             feed.why(valid.why());
@@ -284,7 +282,7 @@ final class BusRun implements BusLink.Ear {
 
     /** 要把关的四项里的一条 */
     private void key(Valid.One o, long now) {
-        if (o.out != o.out || !c.needed(o.need)) {
+        if (o.out != o.out || !h.needed(o.need)) {
             if (o.told >= 0) if (Valid.BAD.equals(o.why)) hub.none(o.r, now); else hub.lost(o.r);
             o.told = -1;
             return;
@@ -317,7 +315,7 @@ final class BusRun implements BusLink.Ear {
             return;
         }
         long wait = v == Rule.NONE ? STAND : o.told >= 0 && Math.abs(o.raw - o.told) == 1 && STEADY.contains(r.what.unit) ? STOOD : 0;
-        if (o.raw == o.told ? !o.fresh || now - o.toldAt < SAME : stood < wait || now - o.toldAt < OFTEN) return;
+        if (o.raw == o.told ? !o.fresh || now - o.toldAt < SAME : stood < wait || now - o.toldAt < (r.what.fast ? h.often() : OFTEN)) return;
         hub.bus(r, o.raw, now);
         o.told = o.raw;
         o.toldAt = now;
@@ -325,11 +323,11 @@ final class BusRun implements BusLink.Ear {
     }
 
     /**
-     * 车速：日志好好的就不交，除非有人在看“数据”页。信号服务的在车上核对过；原始报文里的位置是照编号算的，没有录到过，
+     * 车速：写着后备的，日志好好的就不交，除非有人在看“数据”页。信号服务的在车上核对过；原始报文里的位置是照编号算的，没有录到过，
      * 和轮子说的差不多才算，一秒还对不上就收回。打滑时轮子有快有慢，车速在它们中间。
      */
     private boolean rolls(News o, long now, boolean tries) {
-        if (!alone && !tries) { drop(o); return false; }
+        if (o.r.spare && !alone && !tries) { drop(o); return false; }
         if (!link.raw) return true;
         double lo = 1e9, hi = -1, v = o.r.num(o.raw);
         boolean any = false;

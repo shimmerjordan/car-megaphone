@@ -22,7 +22,7 @@ import java.util.Set;
  * 还记着每个程序最后听到的一行。断开再接上，旧日志里又见到这一行，断开时写的就都在它后面，一行没漏；见不到，就是已经被冲掉了。
  */
 public final class QnxParser {
-    public static final String SRC = "QNX";
+    public static final String SRC = Hub.LOG;
     public static final int PRIO = 12;
     private static final String CAST = "broadcast ";
 

@@ -88,7 +88,8 @@ public final class SimMain {
             first[0] = false;
             c.foregroundOnly(false);
             // 头一次读总线、问适配服务要停稳，仿真器里不用等
-            c.prefs.set("busGood", 3, "busGoodAsk", 3, "keysGood", 1);
+            c.bus.notes.set("busGood", 3, "busGoodAsk", 3);
+            c.prefs.set("keysGood", 1);
             c.qnxLink(true);
             for (String out : new String[]{"cluster", "hud"}) {
                 Platform.Screen x = c.target(out);

@@ -1102,7 +1102,7 @@ final class LiveTests {
             s.bus(new FakeBus());
             WebSim w = new WebSim(s, q, new File("web"), caps);
             int port = w.start(0);
-            s.onStart = c -> { c.foregroundOnly(false); c.prefs.set("busGood", 3); c.qnxLink(true); };
+            s.onStart = c -> { c.foregroundOnly(false); c.bus.notes.set("busGood", 3); c.qnxLink(true); };
             s.start();
             String at = "http://127.0.0.1:" + port;
             g.test("只给本机的仿真页面用，读不到别的文件", () -> {

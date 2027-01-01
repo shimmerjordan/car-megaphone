@@ -43,7 +43,8 @@ public final class Hub {
     }
 
     /** 三处来源的名字，顺序和 {@link Rule.Kind} 一样 */
-    private static final String[] SRC = {QnxParser.SRC, BusFeed.SRC, KeyFeed.SRC};
+    static final String LOG = "QNX", BUS = "总线", KEY = "适配服务";
+    private static final String[] SRC = {LOG, BUS, KEY};
     /* 下面几个数照坦克 400 的 16 份录像定，2026 年 11、12 月录的 */
     /**
      * 一直在变的，主要的停了多久就换；换成后备的要多等一会儿。走着的时候 PRO 的车速一般隔 0.05 秒写一次，95% 不到 0.2 秒，最长 0.85 秒；

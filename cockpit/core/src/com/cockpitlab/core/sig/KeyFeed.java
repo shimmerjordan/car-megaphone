@@ -21,7 +21,7 @@ import java.util.Set;
  * 4. 头一次要停好车；一行日志都读不到的车，不知道挡位，看卫星说的车速。每次启动，没问过的键问之前先记一笔，没出事再划掉（{@link KeyGuard}）。车机因此重启过就锁住，等人点“再试”。
  */
 public final class KeyFeed {
-    public static final String SRC = "适配服务", LABEL = "车机适配服务";
+    public static final String SRC = Hub.KEY, LABEL = "车机适配服务";
     /** 接不上的两种原因，平台那边照着说。后一句跟着它自己报的名字 */
     public static final String NONE = "这台车机没有这个服务", ODD = "这台车机的适配服务不认识，不读：";
     /** 头一句总是问它：电源开没开，问了不会有事 */
@@ -117,7 +117,7 @@ public final class KeyFeed {
         String lock = guard.lock();
         if (!lock.isEmpty()) return lock;
         if (c.guard.safeMode()) return "安全模式下不读";
-        if (!c.needed(Needs.ALL)) { want = c.pf.up(); return QnxFeed.REST; }
+        if (!c.needed(Needs.ALL)) { want = c.pf.up(); return Why.REST; }
         if (c.pf.up() < guard.rest()) return "上次读着的时候应用退出了，过一会儿再读";
         if (c.prefs.num("keysGood", 0) > 0 || c.heatingParked()) return null;
         if (c.live.link() == 0) return c.pf.up() - want < ALONE ? "等实车数据" : c.truth.num(Sig.SPEED, c.pf.up()) >= 3 ? "头一次要停好车" : null;
@@ -163,7 +163,7 @@ public final class KeyFeed {
     }
 
     private String tell(Exception e) {
-        String s = e instanceof SecurityException ? "车机不让读" : QnxFeed.own(e);
+        String s = e instanceof SecurityException ? "车机不让读" : Why.own(e);
         if (s == null) { c.box.info(LABEL, e.toString()); s = "出错了"; }
         errors++;
         why = s;
