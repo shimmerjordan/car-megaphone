@@ -26,7 +26,7 @@ import java.util.Map;
 
 /** 不依赖车辆接口的数据：卫星定位、姿态传感器、高德导航、正在播放的歌。 */
 final class Sources implements LocationListener, SensorEventListener {
-    static final int ASK_LOCATION = 1, ASK_STORAGE = 2, ASK_CAR = 3;
+    static final int ASK_LOCATION = 1, ASK_STORAGE = 2;
     private static final String GPS = Pose.GPS, AMAP = Amap.SRC, FILES = "存储", REST = "没有画面要用，先歇着";
 
     private final App app;
@@ -96,12 +96,10 @@ final class Sources implements LocationListener, SensorEventListener {
     /** 权限弹窗有了结果 */
     void permission(int code, boolean answered) {
         if (answered) app.platform().answered(code == ASK_LOCATION ? Manifest.permission.ACCESS_FINE_LOCATION
-                : code == ASK_STORAGE ? Manifest.permission.WRITE_EXTERNAL_STORAGE : code == CarEyes.ASK ? Manifest.permission.CAMERA : "android.car.permission.CAR_SPEED");
+                : code == ASK_STORAGE ? Manifest.permission.WRITE_EXTERNAL_STORAGE : Manifest.permission.CAMERA);
         if (code == CarEyes.ASK) c.cams.refresh();
         if (code == ASK_LOCATION) { if (answered) c.prefs.set("gpsAsked", true); gps(); }
         if (code == ASK_STORAGE) { c.refreshShared(); files(); }
-        // 开放哪些属性是连接时查的，权限变了要重新连一次
-        if (code == ASK_CAR && c.carOn()) app.platform().carLink(true);
     }
 
     private void files() {

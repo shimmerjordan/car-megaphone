@@ -130,6 +130,9 @@ public interface Platform extends Guard.Clock {
     /** 连接或断开车辆接口。真车上是只读的标准 Car API，仿真器里是虚拟车 */
     void carLink(boolean on);
 
+    /** 安卓标准的车辆服务有没有用。坦克 400 上它只有样板数据，那里就不提、不连，也不要那几项权限 */
+    default boolean carService() { return true; }
+
     // ---- 方向盘加热：用安卓的无障碍替人按空调上的按钮，要车主自己在系统设置里打开
 
     /** 无障碍打开了，能用了 */

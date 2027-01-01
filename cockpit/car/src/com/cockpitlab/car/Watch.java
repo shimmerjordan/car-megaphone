@@ -17,6 +17,7 @@ import com.cockpitlab.core.cap.Tape;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.lang.reflect.Array;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeSet;
@@ -33,7 +34,6 @@ final class Watch implements Closeable {
     private final HandlerThread thread = new HandlerThread("cap-watch");
     private final DisplayManager dm;
     private final Map<String, Map<String, String>> known = new HashMap<>();
-    private final Closeable props;
     private ContentObserver obs;
 
     Watch(Context app, Tape tape) {
@@ -52,7 +52,6 @@ final class Watch implements Closeable {
         IntentFilter f = new IntentFilter();
         for (String a : ACTIONS) f.addAction(a);
         app.registerReceiver(cast, f, null, h);
-        props = PropScan.watch(app, tape);
     }
 
     /** 有的系统只说“这张表变了”，那就整张比一遍 */
@@ -95,17 +94,24 @@ final class Watch implements Closeable {
 
     /** 路名、地名能看出人在哪里，只记有几个字 */
     private static String show(String k, Object v) {
-        String s = PropScan.show(v);
+        String s = flat(v);
         boolean plain = true;
         for (int i = 0; i < s.length() && plain; i++) plain = s.charAt(i) < 128;
         return plain ? Mask.value(k, s) : "<" + s.length() + " 个字>";
+    }
+
+    private static String flat(Object v) {
+        if (v == null || !v.getClass().isArray()) return String.valueOf(v);
+        StringBuilder b = new StringBuilder("[");
+        int n = Array.getLength(v);
+        for (int i = 0; i < n && i < 256; i++) b.append(i > 0 ? ", " : "").append(flat(Array.get(v, i)));
+        return b.append(n > 256 ? ", …共 " + n + " 个]" : "]").toString();
     }
 
     @Override public void close() throws IOException {
         app.getContentResolver().unregisterContentObserver(obs);
         dm.unregisterDisplayListener(display);
         app.unregisterReceiver(cast);
-        props.close();
         thread.quitSafely();
     }
 }

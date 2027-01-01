@@ -101,7 +101,6 @@ final class Collect {
         for (String d : new String[]{"/vendor/etc", "/system/etc", "/product/etc", "/odm/etc", "/oem", "/system/fonts", "/system/app", "/system/priv-app", "/system/framework", "/vendor/app", "/system/media"})
             s.put("android/ls" + d + ".txt", "目录 " + d, 25, o -> walk(o, new File(d), 0, new int[]{12000}));
         configs(s);
-        new PropScan(app).collect(s);
     }
 
     // ------------------------------------------------------------ 屏幕
@@ -495,13 +494,8 @@ final class Collect {
 
     // ------------------------------------------------------------ 补采
 
-    /** “file 路径”读一个文件，“dir 路径”列目录，“prop 0x编号”读车辆属性，“props”重新扫一遍属性 */
+    /** “file 路径”读一个文件，“dir 路径”列目录 */
     boolean extra(String l, Capture.Sheet o) throws Exception {
-        if (l.equals("props")) { if (o != null) new PropScan(app).sweep(o); return true; }
-        if (l.matches("prop 0x[0-9a-fA-F]{8}( \\d{1,9})?")) {
-            if (o != null) { String[] p = l.split(" "); new PropScan(app).one(o, (int) Long.parseLong(p[1].substring(2), 16), p.length > 2 ? Integer.parseInt(p[2]) : 0); }
-            return true;
-        }
         if (!l.matches("(file|dir) /[^\\s]{1,200}") || (l + "/").contains("/../")) return false;
         File f = new File(l.substring(l.indexOf('/')));
         // 只看系统分区。用户的文件、别的应用的数据、内核接口都不在这里读

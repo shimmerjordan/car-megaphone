@@ -207,7 +207,7 @@ public final class Cockpit {
         spedAt = pf.up();
         needs.ask(front ? Needs.ALL : Needs.LOG, pf.up(), Needs.KEEP);
         if (prefs.bool("debug", false)) debug(true);
-        if (prefs.bool("carlink", false)) carLink(true); else linkSource();
+        if (prefs.bool("carlink", false) && pf.carService()) carLink(true); else linkSource();
         // 没让它断开过就一直连着，上车就有实车数据
         if (prefs.bool("qnxlink", pf.eager())) qnxLink(true); else qnxSource();
         Boolean read = busOn();
@@ -807,6 +807,7 @@ public final class Cockpit {
     }
 
     private void linkSource() {
+        if (!pf.carService()) return;
         Guard.Out o = guard.out(Guard.LINK);
         if (o.state.equals(Guard.LOCKED)) source("车辆接口", o.lockReason, "解除锁定", new Runnable() {
             @Override public void run() { unlock(Guard.LINK); }

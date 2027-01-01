@@ -21,7 +21,7 @@ find "$ROOT/src" "$TOP/shared/src" "$B/gen" -name '*.java' | sed 's/\\/\//g' > "
 "$JB/jar" cf "$B/classes.jar" -C "$B/obj" .
 "$JB/java" -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$JAR34" --output "$B/dex" "$B/classes.jar"
 "$JB/keytool" -list -rfc -keystore "$KEYS/tank400-sign.jks" -storepass:file "$KEYS/password.txt" > "$B/cert.pem" 2> /dev/null
-python -I "$ROOT/../tools/pack.py" "$B/base.apk" "$B/dex/classes.dex" "$ROOT/AndroidManifest.xml" "$B/unsigned.apk" "$KEYS/tank400-sign.jks" "$B/cert.pem"
+python -I "$ROOT/../tools/pack.py" "$B/base.apk" "$B/dex" "$ROOT/AndroidManifest.xml" "$B/unsigned.apk" "$KEYS/tank400-sign.jks" "$B/cert.pem"
 "$BT/zipalign.exe" -f -p 4 "$B/unsigned.apk" "$B/aligned.apk"
 "$JB/java" -jar "$BT/lib/apksigner.jar" sign --ks "$KEYS/tank400-sign.jks" --ks-pass "file:$KEYS/password.txt" \
     --min-sdk-version 26 --out "$OUT" "$B/aligned.apk"

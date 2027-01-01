@@ -64,8 +64,6 @@ final class AndroidPlatform implements Platform {
     private final String installed;
     private volatile List<Screen> screens;
     private Cockpit cockpit;
-    private CarLink link;
-    private boolean asked;
     /** 正在显示的“采集和调试”，用来弹输入框 */
     volatile ToolsActivity activity;
 
@@ -127,8 +125,6 @@ final class AndroidPlatform implements Platform {
     void release() {
         eyes.quit();
         dm.unregisterDisplayListener(listener);
-        if (link != null) link.stop();
-        link = null;
     }
 
     boolean granted(String p) { return app.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
@@ -313,9 +309,7 @@ final class AndroidPlatform implements Platform {
         pm.put(Manifest.permission.ACCESS_FINE_LOCATION, granted(Manifest.permission.ACCESS_FINE_LOCATION));
         pm.put(Manifest.permission.WRITE_EXTERNAL_STORAGE, granted(Manifest.permission.WRITE_EXTERNAL_STORAGE));
         pm.put(Manifest.permission.CAMERA, granted(Manifest.permission.CAMERA));
-        for (String p : CAR) pm.put(p, granted(p));
         m.put("permissions", pm);
-        if (link != null) m.put("carProperties", link.report());
         List<Object> ws = new ArrayList<Object>();
         for (Shown w : windows.values()) ws.add(w.stats());
         m.put("windows", ws);
@@ -359,28 +353,14 @@ final class AndroidPlatform implements Platform {
                 .setNegativeButton("取消", null).show();
     }
 
-    private static final String[] CAR = {"android.car.permission.CAR_SPEED", "android.car.permission.CAR_ENERGY", "android.car.permission.CAR_POWERTRAIN",
-            "android.car.permission.CAR_INFO", "android.car.permission.CAR_EXTERIOR_LIGHTS", "android.car.permission.CAR_ENGINE_DETAILED",
-            "android.car.permission.CAR_MILEAGE", "android.car.permission.CAR_EXTERIOR_ENVIRONMENT"};
-
     @Override public void sense(boolean gps, boolean tilt) {
         Sources s = app.sources();
         if (s != null) s.sense(gps, tilt);
     }
 
-    @Override public void carLink(boolean on) {
-        if (link != null) link.stop();
-        link = null;
-        if (!on) { asked = false; return; }
-        link = new CarLink(app, cockpit, silent(CAR[0]));
-        link.start();
-        // 车速和电量要用户在弹窗里点允许。系统不肯给的不会弹窗，直接当拒绝
-        List<String> need = new ArrayList<String>();
-        for (String p : CAR) if (!granted(p)) need.add(p);
-        if (asked || activity == null || need.isEmpty()) return;
-        asked = true;
-        activity.requestPermissions(need.toArray(new String[0]), Sources.ASK_CAR);
-    }
+    /** 车机自带的那个车辆服务里是样板数据（Toy Vehicle），不连 */
+    @Override public void carLink(boolean on) { }
+    @Override public boolean carService() { return false; }
 
     // ------------------------------------------------------------ 方向盘加热
 

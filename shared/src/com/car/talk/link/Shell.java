@@ -39,23 +39,36 @@ public final class Shell extends AppComponentFactory {
         if (code != null) return code;
         code = mine;
         String name = Application.getProcessName();
-        side = name.indexOf(':') >= 0;                  // 换版本时接力的那个进程，见 Again
-        if (side) return mine;
+        int at = name.indexOf(':');
+        side = at >= 0;
+        if (name.endsWith(":again")) return mine;       // 换版本时接力的那个进程，见 Again
         /* 这时还没有 Context，目录只能自己拼。就是 getNoBackupFilesDir() 里的 run */
-        dir = new File("/data/user/" + Process.myUid() / 100000 + "/" + name + "/no_backup/run");
+        dir = new File("/data/user/" + Process.myUid() / 100000 + "/" + (side ? name.substring(0, at) : name) + "/no_backup/run");
         Runs r = new Runs(dir);
+        if (side) {
+            /* 座舱的几个进程：主进程跑哪一版就跟着跑哪一版。只看，不记账，闪退了也不算在新版头上 */
+            int v = r.on();
+            if (v > AppVersion.CODE) try { code = load(r.apk(v), mine); } catch (Throwable e) { code = mine; }
+            return code;
+        }
         String home = r.now() == 0 ? "" : Own.path(mine);
         for (int v; (v = r.pick(AppVersion.CODE, home)) > 0; ) {
             try {
-                ClassLoader c = new DelegateLastClassLoader(r.apk(v).getPath(), mine);
-                if (c.loadClass(Own.class.getName()).getClassLoader() != c) throw new ClassNotFoundException("里面没有代码");
+                ClassLoader c = load(r.apk(v), mine);
                 watch(v);
                 running = v;
                 code = c;
                 break;
             } catch (Throwable e) { r.fail(v, "代码读不出来：" + e); }
         }
+        r.on(running);
         return code;
+    }
+
+    private static ClassLoader load(File apk, ClassLoader mine) throws ClassNotFoundException {
+        ClassLoader c = new DelegateLastClassLoader(apk.getPath(), mine);
+        if (c.loadClass(Own.class.getName()).getClassLoader() != c) throw new ClassNotFoundException("里面没有代码");
+        return c;
     }
 
     /** 刚换上的闪退了，就退回去 */
@@ -116,7 +129,8 @@ public final class Shell extends AppComponentFactory {
 
     @Override public Application instantiateApplication(ClassLoader cl, String name) throws InstantiationException, IllegalAccessException, ClassNotFoundException {
         ClassLoader c = pick(cl);
-        return app = side ? new Application() : super.instantiateApplication(c, name);
+        /* 接力的那个进程用不着鸣野的东西，越轻越快 */
+        return app = Application.getProcessName().endsWith(":again") ? new Application() : super.instantiateApplication(c, name);
     }
 
     @Override public Activity instantiateActivity(ClassLoader cl, String name, Intent i) throws InstantiationException, IllegalAccessException, ClassNotFoundException {

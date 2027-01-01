@@ -89,6 +89,23 @@ public final class Runs {
         set("now", num("old")).set("len", num("oldLen")).set("old", 0).set("oldLen", 0).set("fresh", 0).set("tries", 0).set("crash", 0).keep();
     }
 
+    /**
+     * 主进程这次跑的是哪一版，0 = 装着的。座舱在另外几个进程里，跟着主进程跑同一版，只看这一句，见 {@link Shell}。
+     * 单独一个文件：state 里的 now 会先改成下载好的新版，主进程却还没重启。
+     */
+    void on(int v) {
+        if (!dir.isDirectory() || on() == v) return;
+        File t = new File(dir, "on.new");
+        try (FileOutputStream o = new FileOutputStream(t)) { o.write(String.valueOf(v).getBytes("US-ASCII")); o.getFD().sync(); }
+        catch (IOException e) { return; }
+        try { Files.move(t.toPath(), new File(dir, "on").toPath(), StandardCopyOption.REPLACE_EXISTING); } catch (IOException ignore) { }
+    }
+    int on() {
+        byte[] b = new byte[16];
+        try (FileInputStream in = new FileInputStream(new File(dir, "on"))) { int n = in.read(b); return n <= 0 ? 0 : Integer.parseInt(new String(b, 0, n, "US-ASCII").trim()); }
+        catch (IOException | NumberFormatException e) { return 0; }
+    }
+
     // ---------------------------------------------------------------- 跑起来以后。v 都是现在跑着的那一版
 
     /** 界面正要打开 */

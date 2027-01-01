@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">鸣野</string>
+    <string name="media_label">鸣野（读取歌名）</string>
+    <string name="heat_label">鸣野（方向盘加热）</string>
+    <string name="heat_desc">打开后，在鸣野或手机上点一下就能开关方向盘加热。它替你按空调里的“方向盘加热”，只在你点的时候才看屏幕，不看别的应用，也不上传。</string>
 </resources>

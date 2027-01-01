@@ -1,0 +1,34 @@
+package com.car.talk;
+
+import android.content.Context;
+import android.content.Intent;
+
+import com.car.talk.link.AppVersion;
+import com.car.talk.link.Own;
+import com.cockpitlab.car.Host;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+
+/** 座舱的几个进程要向鸣野要的东西。这个类在座舱的进程里用，不在主进程里，别碰 TalkHost、Log 这些 */
+final class CockpitHost implements Host {
+    private final Context c;
+
+    CockpitHost(Context c) { this.c = c; }
+
+    /** 座舱自己结束以前留的一句话，主进程看见它没了就来读，见 CockpitLink */
+    static File last(Context c) { return new File(c.getNoBackupFilesDir(), "cockpit-last"); }
+
+    @Override public InputStream open(String path) throws IOException { return Own.open("cockpit/" + path); }
+    @Override public int icon(Context x) { return Own.icon(x); }
+    @Override public String version() { return AppVersion.TEXT; }
+    @Override public int code() { return AppVersion.CODE; }
+    @Override public Intent home(Context x) { return BoardActivity.cockpit(x); }
+
+    @Override public void stuck(String why) {
+        try (FileOutputStream o = new FileOutputStream(last(c))) { o.write(why.getBytes("UTF-8")); o.getFD().sync(); }
+        catch (IOException ignore) { }
+    }
+}

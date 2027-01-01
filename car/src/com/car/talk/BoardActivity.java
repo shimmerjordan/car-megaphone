@@ -3,6 +3,7 @@ package com.car.talk;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -48,6 +49,9 @@ public class BoardActivity extends Activity {
     private static volatile boolean foreground;
     /** 界面是否在最前面 */
     static boolean isForeground() { return foreground; }
+
+    /** 打开就到座舱那一边 */
+    static Intent cockpit(Context c) { return new Intent(c, BoardActivity.class).putExtra("side", "cockpit").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); }
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);

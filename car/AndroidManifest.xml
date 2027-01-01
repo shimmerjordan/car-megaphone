@@ -86,6 +86,49 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- 座舱 开始 -->
+        <!-- 设置里开了「仪表盘」才会起来，都在自己的进程里，卡了、崩了碍不着喊话。
+             这一段不算进外壳的编号（见 tools/pack.py）：不开的人照旧自己换新版，开的时候才请他重新安装一次 -->
+        <service android:name="com.cockpitlab.car.CockpitService" android:exported="false" android:process=":cockpit" />
+        <!-- 每块副屏的画面单独一个进程，哪个卡住都不影响别的 -->
+        <service android:name="com.cockpitlab.car.OutService$Cluster" android:exported="false" android:process=":cluster" />
+        <service android:name="com.cockpitlab.car.OutService$Hud" android:exported="false" android:process=":hud" />
+        <!-- 采集和调试 -->
+        <activity
+            android:name="com.cockpitlab.car.ToolsActivity"
+            android:exported="false"
+            android:process=":cockpit"
+            android:resizeableActivity="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|keyboard|keyboardHidden|navigation|locale|layoutDirection"
+            android:screenOrientation="landscape"
+            android:windowSoftInputMode="adjustNothing" />
+        <!-- 可选，平时关着，用到时才打开：系统规定有了它才能知道正在放什么歌。不读通知 -->
+        <service
+            android:name="com.cockpitlab.car.MediaListener"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/media_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:process=":cockpit">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <!-- 可选，平时关着：替车主按空调里的「方向盘加热」 -->
+        <service
+            android:name="com.cockpitlab.car.SteerHeatService"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/heat_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:process=":cockpit">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/steer_heat" />
+        </service>
+        <!-- 座舱 结束 -->
+
         <!-- 方向盘语音键长按：车机系统发的广播 -->
         <receiver android:name=".VrKeyReceiver" android:exported="true">
             <intent-filter>
