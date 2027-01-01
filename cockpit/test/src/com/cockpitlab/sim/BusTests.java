@@ -180,6 +180,8 @@ final class BusTests {
         /** 点“再试” */
         void again() throws Exception { c().onUi(() -> { c().sources().get(BusFeed.LABEL).go.run(); return null; }); }
         /** 关掉再打开 */
+        /** 座舱先不读，把总线让出来。开关还开着 */
+        void rest() throws Exception { c().onUi(() -> { c().bus.stop(); return null; }); }
         void anew() throws Exception { c().onUi(() -> { c().bus(false); c().bus(true); return null; }); }
         /** 断开，等那边知道了：数收回了，或者已经又连上来了 */
         void drop() throws Exception { int n = b.came.get(); b.dropAll(); await("收回", 2000, () -> Double.isNaN(rpm()) || b.came.get() > n); }
@@ -660,6 +662,12 @@ final class BusTests {
                     eq("车内总线关着", r.why("pedal"));
                     r.c().onUi(() -> { r.c().bus(true); return null; });
                     r.reads();
+                    // 声浪那边拨的也算，两边说的是同一个开关
+                    BusNotes o = new BusNotes(r.c().pf.dir(), "Howl");
+                    o.on(false);
+                    r.await("跟着断开", 1500, () -> r.b.links() == 0 && "车内总线关着".equals(r.state()) && !r.c().busOn());
+                    o.on(true);
+                    r.reads();
                 }
             });
             g.test("头几次连着的时候车机重启：锁住，点“再试”才连", () -> {
@@ -711,7 +719,7 @@ final class BusTests {
                         r.stays("座舱接着读", 600, () -> !Double.isNaN(r.rpm()) && Double.isNaN(o.num(What.rpm)));
                         // 座舱不读了，这边马上接上。开着车也行：座舱走过一次没事了
                         o.parked = false;
-                        r.c().onUi(() -> { r.c().bus(false); return null; });
+                        r.rest();
                         o.reads();
                         eq(ASK, Json.obj(o.notes.raw("busMarkHowl")).get("way"));
                         // 座舱这时起来：那一笔是这边正连着，不算它自己上次突然退出
@@ -720,7 +728,6 @@ final class BusTests {
                         eq(null, r.c().bus.notes.raw("busExit"));
                         eq("", r.c().bus.notes.str("busLock", ""));
                         yes(o.notes.raw("busMarkHowl") != null, "把另一边正连着的那一笔划掉了");
-                        r.c().onUi(() -> { r.c().bus(true); return null; });
                         r.says("等另一边断开");
                         o.reads();
                         // 正连着的时候车机重启了：两边都锁住，在哪边点“再试”都行
@@ -744,7 +751,7 @@ final class BusTests {
                 try (Rig r = new Rig(x -> { })) {
                     r.reads();
                     r.until("走过一次没事", () -> r.c().bus.notes.num("busGoodAsk", 0) == 1);
-                    r.c().onUi(() -> { r.c().bus(false); return null; });
+                    r.rest();
                     T.await("断开", 2000, () -> r.b.links() == 0);
                     r.b.asked.clear();
                     r.go(47.25);
@@ -772,7 +779,7 @@ final class BusTests {
                 try (Rig r = new Rig(x -> x.b.every = 1000)) {
                     r.await("指针要用，改听原始报文", 9000, () -> r.goes(RAW));
                     r.until("走过一次没事", () -> r.c().bus.notes.num("busGood", 0) == 1);
-                    r.c().onUi(() -> { r.c().bus(false); return null; });
+                    r.rest();
                     r.go(50);
                     r.car.put("lever", 3.0);
                     try (Other o = new Other(r)) {

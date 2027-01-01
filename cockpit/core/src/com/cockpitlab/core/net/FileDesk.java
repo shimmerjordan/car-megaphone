@@ -21,7 +21,7 @@ import java.util.Map;
 public final class FileDesk {
     /** 快的活等一下就有结果，不用让人看进度 */
     public volatile long waitMs = 1200;
-    private static final long SHOW_MS = 8000, COUNT_MS = 2500;
+    private static final long SHOW_MS = 8000, COUNT_MS = 2500, QUIT_MS = 2000;
 
     private static final class Stopped extends IOException { }
 
@@ -49,6 +49,18 @@ public final class FileDesk {
         Job j = job;
         if (j == null || j.over && c.pf.up() - j.endAt > SHOW_MS) return null;
         return Json.map("id", j.id, "what", j.what, "name", j.name, "done", j.done, "total", j.total, "over", j.over, "bad", j.bad, "msg", said(j));
+    }
+
+    /** 正在做什么，没有就是空的 */
+    public String doing() { Job j = job; return j == null || j.over ? "" : j.what; }
+
+    /** 要退出了：停下来，等它把复制到一半的那个删掉。盘太慢就不等了 */
+    public void quit() {
+        Job j = job;
+        if (j == null || j.over) return;
+        j.stop = true;
+        long end = System.nanoTime() + QUIT_MS * 1000000;
+        try { while (!j.over && System.nanoTime() < end) Thread.sleep(10); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
     private static String said(Job j) {

@@ -5,7 +5,6 @@ import com.cockpitlab.core.car.CarFile;
 import com.cockpitlab.core.car.CarShelf;
 import com.cockpitlab.core.car.Track;
 import com.cockpitlab.core.car.What;
-import com.cockpitlab.core.guard.Prefs;
 import com.cockpitlab.core.sig.BusFeed;
 import com.cockpitlab.core.sig.BusHost;
 import com.cockpitlab.core.sig.BusNotes;
@@ -162,14 +161,15 @@ final class Drive implements BusHost, Runnable {
     /** 自己连总线 */
     private void open() {
         CarFile f = rules(car);
+        if (f != null) {
+            notes = new BusNotes(car.home(), "Howl");
+            off = !notes.on();
+        }
         own = f != null;
-        if (f == null) return;
-        off = !sets().bool("bus", true);
-        if (off) return;
+        if (f == null || off) return;
         List<String> at = car.at();
         servers = at != null ? at : f.servers;
         hub = new Hub(new Track(f), m);
-        notes = new BusNotes(car.home(), "Howl");
         synchronized (this) {
             if (!mine()) return;
             feed = new BusFeed(this);
@@ -177,12 +177,10 @@ final class Drive implements BusHost, Runnable {
         }
     }
 
-    private Prefs sets() { return new Prefs(new File(car.home(), "settings.json")); }
-
     /** 读不读总线。和座舱里「读转速、油门和水温」是同一个开关，座舱开着时在那边拨 */
     void allow(boolean on) {
         if (theirs || !own) return;
-        sets().set("bus", on);
+        notes.on(on);
         off = !on;
         flip = true;
     }

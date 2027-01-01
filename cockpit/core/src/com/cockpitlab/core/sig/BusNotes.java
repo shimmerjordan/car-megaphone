@@ -40,6 +40,9 @@ public final class BusNotes {
     public synchronized Object raw(String k) { look(); return data.get(k); }
     public synchronized double num(String k, double def) { look(); return Json.num(data, k, def); }
     public synchronized String str(String k, String def) { look(); return Json.str(data, k, def); }
+    /** 车主让不让读。两个进程都能拨，所以和保险记在一起；记在座舱的设置里，后写的会把先写的盖掉 */
+    public boolean on() { return !Boolean.TRUE.equals(raw("busOff")); }
+    public void on(boolean yes) { set("busOff", yes ? null : (Object) true); }
     /** 写进报告 */
     public synchronized Map<String, Object> all() { look(); return new LinkedHashMap<String, Object>(data); }
 

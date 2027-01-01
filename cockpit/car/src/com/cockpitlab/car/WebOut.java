@@ -30,7 +30,7 @@ import java.util.Map;
  * 开不出来、自己崩掉的，几分钟里反复出事就报给核心，由核心收回并上锁。
  */
 final class WebOut extends Binder implements Shown, ServiceConnection {
-    private static final long START_MS = 20000, QUIET_MS = 3000, LEAVE_MS = 1200, AGAIN_IN = 5 * 60000;
+    private static final long START_MS = 20000, QUIET_MS = 3000, LEAVE_MS = 1200, COMING_MS = 4000, AGAIN_IN = 5 * 60000;
     private static final int AGAIN = 2;
     /** 重开以前等多久，看五分钟里是第几次。车机正忙时马上重开，只会更忙 */
     private static final long[] WAIT_MS = {800, 5000, 15000, 30000, 60000};
@@ -154,7 +154,10 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
         if (closed) return;
         closed = true;
         cut();
-        if (remote == null) { unbind(); end(); } else leave();
+        if (remote != null) leave();
+        // 那个进程还在起：等它起来了请它走。现在就松手，会剩下一个什么都不做的进程
+        else if (bound) ui.postDelayed(() -> { unbind(); end(); }, COMING_MS);
+        else end();
     }
 
     @Override public void closeImmediate() {

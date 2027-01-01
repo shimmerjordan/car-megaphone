@@ -205,6 +205,21 @@ final class NetTests {
                 yes(big.delete(), "测试文件删不掉");
                 r.stop();
             });
+            g.test("复制到一半：换新版等它做完；要退出就停下，不留半截", () -> {
+                Ride r = new Ride();
+                Desk d = new Desk(r.c);
+                File sd = r.c.pf.disks().get(0).dir, big = new File(sd, "电影.mkv");
+                try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(big, "rw")) { f.setLength(400L << 20); }
+                eq("", r.c.holdUpdate());
+                r.c.desk.waitMs = 0;
+                d.go("copy", "disk", "paths", List.of("电影.mkv"), "toRoot", "disk", "toPath", "Music");
+                await("开始复制", 5000, () -> Json.num(r.c.desk.state(), "done", 0) > 0);
+                eq("复制文件完成后", r.c.holdUpdate());
+                r.c.onUi(() -> { r.c.stop(); return null; });
+                eq(0, new File(sd, "Music").list().length);
+                yes(big.delete(), "测试文件删不掉");
+                r.stop();
+            });
             g.test("主题和轮播的文件夹有规矩，删掉正在用的主题会换回来", () -> {
                 Ride r = new Ride();
                 Desk d = new Desk(r.c);

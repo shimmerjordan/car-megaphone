@@ -120,6 +120,7 @@ final class T {
         PhoneTests.add();
         AroundTests.add();
         AroundLive.add();
+        PanelTests.add();
         List<Group> gs = new ArrayList<>();
         for (String s : SUITES.keySet()) if (a.length == 0 || s.matches(a[0])) gs.add(new Group(s));
         // 久的先跑

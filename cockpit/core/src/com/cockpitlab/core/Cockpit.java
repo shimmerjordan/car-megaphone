@@ -225,6 +225,7 @@ public final class Cockpit {
         keys.stop();
         if (qnxFeed.enabled()) qnxFeed.stop();
         if (carOn()) { pf.carLink(false); guard.end(Guard.LINK); }
+        desk.quit();
         guard.quit();
         remember(true);
         past.bye(leaving ? "换了新版" : "正常退出");
@@ -240,7 +241,7 @@ public final class Cockpit {
 
     /** 现在不能换新版的原因，能换就是 null */
     public String holdUpdate() {
-        return Boolean.FALSE.equals(truth.parked(pf.up())) ? "停好车、挂 P 挡后" : waking() ? "过几秒" : cap.busy() ? "采集结束后" : "";
+        return Boolean.FALSE.equals(truth.parked(pf.up())) ? "停好车、挂 P 挡后" : waking() ? "过几秒" : cap.busy() ? "采集结束后" : desk.doing().isEmpty() ? "" : desk.doing() + "文件完成后";
     }
 
     /** 马上要重新启动。记下正在投哪几块，收回来，正常退出 */
@@ -576,7 +577,7 @@ public final class Cockpit {
     }
 
     /** 读不读车内总线。这里没有总线就是 null */
-    public Boolean busOn() { return busAt().isEmpty() ? null : (Boolean) prefs.bool("bus", true); }
+    public Boolean busOn() { return busAt().isEmpty() ? null : (Boolean) bus.notes.on(); }
 
     /** 问不问适配服务。这里没有就是 null */
     public Boolean keysOn() { return pf.keys() == null || car().keys.isEmpty() ? null : (Boolean) prefs.bool("keys", true); }
@@ -595,7 +596,7 @@ public final class Cockpit {
     }
 
     public void bus(boolean on) {
-        prefs.set("bus", on);
+        bus.notes.on(on);
         if (on) { bus.start(); return; }
         bus.off();
         source(BusFeed.LABEL, "已关掉");
@@ -1334,7 +1335,7 @@ public final class Cockpit {
     public Map<String, Object> report() {
         Map<String, Object> m = state(), env = new LinkedHashMap<String, Object>();
         for (String k : new String[]{"pick.cluster", "pick.hud", "trust.cluster", "trust.hud", "lock.cluster", "lock.hud", "safe.cluster",
-                "safe.hud", "carlink", "qnxlink", "bus", "keys", "lock.carlink", "overlay", "auto", "fgOnly", "clear.cluster", "clear.hud", "starts"}) if (prefs.raw(k) != null) env.put(k, prefs.raw(k));
+                "safe.hud", "carlink", "qnxlink", "keys", "lock.carlink", "overlay", "auto", "fgOnly", "clear.cluster", "clear.hud", "starts"}) if (prefs.raw(k) != null) env.put(k, prefs.raw(k));
         env.putAll(bus.notes.all());
         Reports.hide(m);
         m.put("settings", env);

@@ -295,7 +295,12 @@ abstract class CamPane {
                 } else camera(round);
                 buttons();
             }
-            wm.addView(root, l);
+            try { wm.addView(root, l); } catch (RuntimeException e) {
+                // 悬浮窗的权限刚被收走之类：窗口没开成，网页不能留着
+                closed = true;
+                if (web != null) web.destroy();
+                throw e;
+            }
         }
 
         private TextView text(String s, float px, int color) {

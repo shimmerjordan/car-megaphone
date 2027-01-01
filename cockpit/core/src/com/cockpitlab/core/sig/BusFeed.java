@@ -35,6 +35,7 @@ public final class BusFeed {
     private static final long[] REST = {0, 30000, 120000, 600000};
     private static final long AGO = 1800000;
 
+    private static final String OFF = "车内总线关着";
     /** 锁住了；正连着的那一笔；退出过几次 */
     private static final String LOCK = "busLock", MARK = "busMark", EXIT = "busExit";
 
@@ -123,7 +124,7 @@ public final class BusFeed {
 
     /** 车主关掉了 */
     public synchronized void off() {
-        tell(all("车内总线关着"));
+        tell(all(OFF));
         stop();
     }
 
@@ -152,7 +153,8 @@ public final class BusFeed {
 
     // ------------------------------------------------------------ 说给人听
 
-    void say(String s, boolean stuck) { if (mine()) h.state(s, stuck ? "再试" : null, stuck ? again : null); }
+    /** 和关掉排着队：不然“已关掉”说完了，旧的线程又补一句“正在连接” */
+    synchronized void say(String s, boolean stuck) { if (mine()) h.state(s, stuck ? "再试" : null, stuck ? again : null); }
 
     /** 还没连上，或者不该连：四项都没有数，是同一个原因。只要第一句 */
     private static Map<String, Object> all(String why) {
@@ -173,6 +175,8 @@ public final class BusFeed {
 
     /** 现在为什么不该连，能连返回 null */
     String hold() {
+        // 在另一个进程里关掉的，这边也停
+        if (!notes.on()) return OFF;
         String lock = lock();
         if (!lock.isEmpty()) return lock;
         if (h.safe()) return "安全模式下不读";
