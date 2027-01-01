@@ -1,6 +1,5 @@
 /* 面板上的模块，和车有关的这一半；歌、导航、摄像头、喊话那些在 more.js。
-   Mods[种类](m) 把自己画进 m.e，返回 {f, s, off}：f 每次来数都叫，s 半秒一次，off 收摊。m 里有 w h（rem）、c r（几格）、p（用户改过的选项）、set（车图用哪一套）。
-   一种模块有大小几种画法，看地方多大自己挑；四套风格的差别写在 panel.css，这里只在画法真的不同时才分。 */
+   Mods[种类](m) 把自己画进 m.e，返回 {f, s, off}：f 每次来数都叫，s 半秒一次，off 收摊。m 里有 w h（rem）、c r（几格）、p（用户改过的选项）、set（车图用哪一套）。一种模块按地方大小有几种画法；风格的差别写在 panel.css */
 'use strict';
 const Mods = (function () {
   const {min, max, round, floor, abs} = Math, me = {}, {n, one, vl, RE} = K, size = me.size = (m, v) => { m.e.style.fontSize = round(v * 100) / 100 + 'rem'; }, cls = me.cls = (m, ...l) => l.forEach(c => c && m.e.classList.add(c)), lim = me.lim = (v, a, b) => max(a, min(b, v));
@@ -17,7 +16,7 @@ const Mods = (function () {
     }};
   };
 
-  /* ---- 动力：小的只有一个数一根条，大的画出电往哪走 */
+  /* ---- 动力 */
   me.power = m => {
     const big = m.w > 6 && m.h > 2.5, more = big && m.h > 4; cls(m, big ? 'big' : 'small', more ? 'more' : ''); m.q.css('--n', m.w > 8 ? 4 : 3); size(m, big ? min(1.25, m.h * .3, m.w * .13) : min(m.h * .42, m.w * .3));
     const bip = '<div class=bip><u><i data-r=ne></i></u><u><i data-r=po></i></u></div>';
@@ -29,7 +28,7 @@ const Mods = (function () {
     }, s(D) { if (!more) return; r.pe.set(n(D.pedal)); r.to.set(n(D.torque)); r.vo.set(n(D.volt)); if (r.am) r.am.set(n(D.amp)); }};
   };
 
-  /* ---- 电量油量：高的画成两桶，整桶就是刻度 */
+  /* ---- 电量油量 */
   me.energy = m => {
     const tall = m.h > 3.6 && m.h > m.w * .8, mini = !tall && m.c < 4; cls(m, tall ? 'tall' : mini ? 'mini' : 'flat', tall && m.w < 3.6 ? 'slim' : ''); size(m, tall ? min(m.w * .27, m.h * .2, 1.6) : min(m.h * .3, m.w * .22, 1.3));
     const t = (c, a, b, ic, name) => `<div class="tank ${c}" data-r=${c}><div class=lv><i data-r=${a}L></i></div><div class=tx>${K.icon(ic)}${vl(a, '%')}<div class=sub><span class=lb>${name}</span><span><b data-r=${b}>--</b> 公里</span></div></div></div>`;
@@ -40,7 +39,7 @@ const Mods = (function () {
     }};
   };
 
-  /* ---- 本次行程：地方有多大就写几项，排在前面的先写 */
+  /* ---- 本次行程 */
   me.trip = m => {
     const col = lim(round(m.c / 1.8), 1, 4), row = lim(floor((m.h - .2) / 1.4), 1, 4), l = [['本次', 'km', '公里'], ['用时', 't', ''], ['平均', 'v', 'km/h'], ['百公里油耗', 'f', 'L'], ['百公里电耗', 'e', 'kWh'], ['长期油耗', 'fa', 'L'], ['总里程', 'odo', ''], ['长期平均', 'va', 'km/h']].slice(0, col * row), r = K.fill(m.e, `<div class=cells>${l.map(q => one(q[0], q[1], q[2])).join('')}</div>`);
     m.q.css('--n', Math.ceil(l.length / min(row, Math.ceil(l.length / col)))); size(m, min(1.15, (m.h - .3) / row * .46, (m.w - .3) / col * .25));
@@ -116,11 +115,13 @@ const Mods = (function () {
   /* ---- 方向、海拔 */
   me.head = m => {
     const big = m.w > 5.6; cls(m, big ? 'big' : 'small'); size(m, big ? min(m.h * .42, m.w * .13, 1.3) : min(m.h * .34, m.w * .26)); const U = .05, tape = () => { let s = ''; for (let d = -180; d <= 540; d += 15) { const h = (d + 360) % 360, w = h % 45 === 0; s += `<i class="${w ? 'w' : ''}" style="left:${((d + 180) * U).toFixed(2)}rem">${w ? K.WIND(h) : ''}</i>`; } return `<div class=tape><div class=mv data-r=tp style="width:${720 * U}rem">${s}</div><u></u></div>`; };
-    const r = K.fill(m.e, big ? `<div class=hd>${vl('h')}<div class=lb data-r=w>方向</div></div>${tape()}<div class=al>${vl('a', '米')}<div class=lb>海拔</div></div>` : one('方向', 'w', '') + one('海拔', 'a', '米'));
-    return {f(D) { const h = D.heading; r.w.set(K.WIND(h)); r.a.set(n(D.alt)); if (!big) return; r.h.set(h == null ? '--' : round(h) % 360 + '°'); r.tp.mv(`translateX(${(-(180 + (h || 0)) * U).toFixed(2)}rem)`).on('no', h == null); }};
+    const r = K.fill(m.e, big ? `<div class=hd>${vl('h')}<div class=lb data-r=w>方向</div></div>${tape()}<div class=al>${vl('a', '米')}<div class=lb>海拔</div></div>` : one('方向', 'w', '') + one('海拔', 'a', '米')), ws = [].map.call(m.e.querySelectorAll('.tape .w'), e => new K.Ref(e)); let X = 0;
+    return {f(D) { const h = D.heading; r.w.set(K.WIND(h)); r.a.set(n(D.alt)); if (!big) return; r.h.set(h == null ? '--' : round(h) % 360 + '°'); r.tp.mv(`translateX(${(-(180 + (h || 0)) * U).toFixed(2)}rem)`).on('no', h == null);
+      /* 伸到两头外面的不写：“西南”切掉一半就成了“南” */
+      X = X || r.tp.e.parentNode.offsetWidth / Panel.rem() / 2; ws.forEach((q, i) => q.on('off', X && Math.abs(i * 45 - 180 - (h || 0)) * U > X - .6)); }};
   };
 
-  /* ---- 驾驶模式、四驱、差速锁 */
+  /* ---- 驾驶模式 */
   me.mode = m => {
     const slim = m.h < 1.3, k = lim(floor(m.w / (slim ? 3.3 : 2.1)), 1, 4); cls(m, slim ? 'slim' : ''); size(m, slim ? .46 : min(.72, m.h * .36, m.w / k * .22)); const r = K.fill(m.e, `<div class=cells>${[['模式', 'mo'], ['四驱', 'fo'], ['差速锁', 'lk'], ['车身稳定', 'es']].slice(0, k).map(q => one(q[0], q[1], '')).join('')}</div>`); m.q.css('--n', k);
     return {s(D) { r.mo.set(D.mode || '--'); if (r.fo) r.fo.set(D.four || '--'); if (r.lk) { const l = D.locks.filter(q => q[1]).map(q => q[0][0]); r.lk.set(!D.locks.length ? '--' : l.length > 1 ? '都锁着' : l.length ? l[0] + '桥锁着' : '没锁').on('act', l.length); } if (r.es) r.es.set(D.espOff == null ? '--' : D.espOff ? '关了' : '开着').on('warn', D.espOff); }};

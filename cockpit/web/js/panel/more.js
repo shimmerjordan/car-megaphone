@@ -65,7 +65,7 @@
   /* ---- 照片：只放图片，不放视频。下一张读好了才换，旧的马上放掉 */
   let album = null; const photos = () => album && Date.now() - album.at < 60000 ? Promise.resolve(album.l) : K.call({act: 'photos'}).then(r => { const l = (r.list || []).filter(q => q.kind !== 'vid').map(q => q.url || `/media/${encodeURIComponent(q.name)}?v=${r.ver || 0}`); album = {at: Date.now(), l}; return l; });
   Mods.photo = m => {
-    const hw = Math.round(min(m.w * .84, (m.h - .9) * 2 / .88) * 100) / 100, r = K.fill(m.e, `<div class=ph data-r=ph></div><div class=nop data-r=no>${Skins.plinth(m.style, m.w / m.h)}<div class=car style="background-image:url(art/panel/${m.set}-hero.webp);width:${hw}rem;height:${hw / 2}rem"></div><span>${m.w > 7.3 ? '点一下去「设置」，在「图片和视频」里加照片' : m.w > 3.6 ? '去「设置」加照片' : ''}</span></div>`), gap = (m.p.every || 20) * 1000; let l = null, i = -1, at = 0, now = null, busy = false, dead = false;
+    const hw = Math.round(min(m.w * .84, (m.h - .96) * 2 / .93) * 100) / 100, r = K.fill(m.e, `<div class=ph data-r=ph></div><div class=nop data-r=no>${Skins.plinth(m.style, m.w / m.h)}<div class=car style="background-image:url(art/panel/${m.set}-hero.webp);width:${hw}rem;height:${hw / 2}rem"></div><span>${m.w > 8 ? '点一下去「设置」，在「图片和视频」里加照片' : m.w > 3.6 ? '去「设置」加照片' : ''}</span></div>`), gap = (m.p.every || 20) * 1000; let l = null, i = -1, at = 0, now = null, busy = false, dead = false;
     photos().then(x => { l = x; r.no.show(!x.length); });
     return {s() {
       if (!l || !l.length || busy || now && (l.length < 2 || performance.now() - at < gap)) return; busy = true; i = (i + 1) % l.length; const e = new Image();

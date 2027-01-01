@@ -68,7 +68,7 @@ const Edit = (function () {
     if (o.k === 'apps') { const ids = (p.ids || []).slice(); Mods.apps.list().then(l => { const draw = () => Panel.sheet('放哪几个应用', `<p class=tip>按点的先后排。一个都不选，就放常用的</p><div class="tray apps">${l.map(a => `<button data-do="app:${K.esc(a.id)}"${ids.indexOf(a.id) >= 0 ? ' class=on' : ''}>${a.icon ? `<img src="${K.esc(a.icon)}" alt="">` : K.icon('apps')}<span>${K.esc(a.name)}</span></button>`).join('')}</div><div class=foot><button data-do=ok class=hi>好了</button></div>`, {app(id) { const n = ids.indexOf(id); if (n >= 0) ids.splice(n, 1); else if (ids.length < 24) ids.push(id); const y = $('#sheet .body').scrollTop; draw(); $('#sheet .body').scrollTop = y; }, ok() { p.ids = ids; done(); }}, 'wide'); draw(); }); }
   }
 
-  /* ---- 这一页：名字、背景、什么时候自己换过来、复制、删除 */
+  /* ---- 这一页 */
   const WHEN = [['', '不自动'], ['charge', '充电时'], ['trail', '越野时'], ['park', '停好车']], fresh_id = () => { let i = 1; const c = Panel.get(); while (c.scenes.some(s => s.id === 'my' + i)) i++; return 'my' + i; };
   me.scene = function () {
     const c = Panel.get(), s = page().s, i = c.scenes.indexOf(s), own = Grid.built().filter(b => b.id === s.id)[0], name = () => { const e = $('#sheet input'), v = e ? e.value.trim().slice(0, 8) : ''; if (v && v !== s.name) { s.name = v; Panel.save(); title(); } };
