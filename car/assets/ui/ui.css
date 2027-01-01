@@ -487,9 +487,12 @@ body.show{background:none}
 .list{flex:none;width:7.4rem;height:100%;overflow-y:auto;border-right:1px solid var(--line)}
 .list::-webkit-scrollbar{width:0}
 .list .item{height:1.4rem;padding:0 .4rem}
-/* 十一页，矮一点的屏幕也要一眼看全 */
+/* 十一行，矮一点的屏幕也要一眼看全 */
 .list.tight{display:flex;flex-direction:column}
 .list.tight .item{flex:1;height:auto;max-height:1.22rem}
+.list .pair{flex:1;max-height:1.22rem;display:flex}
+.list .pair .item{min-width:0}
+.list .pair .item+.item{padding-left:.3rem}
 .list .ic{flex:none;width:.72rem;height:.72rem;margin-right:.34rem;display:flex;align-items:center;justify-content:center;font:600 .8rem/1 N;color:var(--t2)}
 .list .ic svg{width:.56rem;height:.56rem}
 .list .item.cur{background:var(--s1)}

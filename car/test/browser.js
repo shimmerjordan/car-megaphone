@@ -1703,8 +1703,8 @@ const STEPS = {
     await js(`__mock.d.tell=true;pullSetup()`);
     await sleep(200);
     check(await js(`document.querySelectorAll('.list [data-do="page:bug"]').length`) === 1 && !/上报/.test(await text('.detail')), '「上报问题」在左边单独一项，不在「通用」里');
-    const tall = await js(`(function(){var l=document.querySelector('.list'),b=l.lastElementChild.getBoundingClientRect();return [l.children.length,l.scrollHeight-l.clientHeight,b.bottom-innerHeight,b.height]})()`);
-    check(tall[0] === 12 && tall[1] <= 1 && tall[2] <= 1, '左边多了一项，一屏还放得下 ' + tall.map(x => Math.round(x * 100) / 100).join(' '));
+    const tall = await js(`(function(){var l=document.querySelector('.list'),b=l.lastElementChild.getBoundingClientRect();return [l.querySelectorAll('.item').length,l.scrollHeight-l.clientHeight,b.bottom-innerHeight,b.height]})()`);
+    check(tall[0] === 12 && tall[1] <= 1 && tall[2] <= 1 && tall[3] >= 88, '左边多了一项，一屏还放得下 ' + tall.map(x => Math.round(x * 100) / 100).join(' '));
     await tap(doing('page:bug'));
     await shot('setup-bug');
     await tap(doing('bugCar')); await tap(doing('bugChoose:0:3')); await tap(doing('bugChoose:1:1')); await tap(doing('close'));

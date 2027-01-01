@@ -735,8 +735,11 @@ V.setup = {
     if (!U || !$('.detail')) return;
     /* 方向盘按键归入悬浮球与按键，权限归入通用 */
     var home = {key: 'ball', perm: 'gen'}[page] || page;
-    put($('.list'), PAGES.filter(function (p) { return p[0] !== 'key' && p[0] !== 'perm' && (p[0] !== 'bug' || U.tell); }).map(function (p) {
-      return '<button class="item ' + (p[0] === home ? 'cur' : '') + '" data-do="page:' + p[0] + '"><div class="ic">' + svg(p[2]) + '</div><div class="t">' + p[1] + '</div>' + (p[0] === 'gen' && S.news ? NEW : '') + '</button>';
+    var bug = PAGES.filter(function (p) { return p[0] === 'bug'; })[0];
+    function item(p) { return '<button class="item ' + (p[0] === home ? 'cur' : '') + '" data-do="page:' + p[0] + '"><div class="ic">' + svg(p[2]) + '</div><div class="t">' + p[1] + '</div>' + (p[0] === 'gen' && S.news ? NEW : '') + '</button>'; }
+    /* 一页一行的话每行就太矮，不好点：常见问题和上报问题并排 */
+    put($('.list'), PAGES.filter(function (p) { return !/^(key|perm|bug)$/.test(p[0]); }).map(function (p) {
+      return p[0] === 'faq' && U.tell ? '<div class="pair">' + item(p) + item(bug) + '</div>' : item(p);
     }).join(''));
     var mind = page === 'mind' && MD, on = mind && MD.on, run = on && MD.busy === 'ask';
     put($('.detail .top'), '<div><h1>' + PAGES.filter(function (p) { return p[0] === page; })[0][1] + '</h1>' + (on ? '<p class="cut">' + esc(mindName()) + '</p>' : '') + '</div>'
