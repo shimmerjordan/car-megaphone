@@ -163,9 +163,9 @@
   }
   on('tyre', D => D.tyre.some(t => t.p != null), function (g, w, h, D, L, p) { quad(g, w, h, L, sty(this, p) === 'car', D.tyre.map(t => [t.p == null ? '' : t.p.toFixed(1), p.temp && t.t != null ? t.t + '°' : '', t.bad, t.hot])); });
   on('wheels', D => D.wheel.some(v => v != null), function (g, w, h, D, L, p) { quad(g, w, h, L, sty(this, p) === 'car', D.wheel.map(v => [v == null ? '' : num(v)])); });
-  /* 水温、变速箱油温：没报的那样不写 */
+  /* 水温、变速箱油温、小电瓶：没报的那样不写，竖着放不下就少写最后一样 */
   const heat = (D, L) => D.temps.filter(q => q.v != null).map((q, i) => one(q.name, q.t.replace(/[^\d.].*/, ''), q.t.replace(/^[\d.]+ ?/, ''), P2.heat(q, L.tx), q.hot ? '88' : '12.8', i, {t: q.s}));
-  on('temp', D => D.temps.some(q => q.v != null), (g, w, h, D, L) => { const l = heat(D, L); if (w < 200 && h >= 22 * l.length) column(g, w, h, L, l); else across(g, w, h, L, l); });
+  on('temp', D => D.temps.some(q => q.v != null), (g, w, h, D, L) => { const l = heat(D, L), n = Math.min(l.length, Math.floor(h / 22)); if (w < 200 && n > 1) column(g, w, h, L, l.slice(0, n)); else across(g, w, h, L, l); });
   /* 桥锁：车报过哪把就写哪把，锁上的是实心。LW 是一把占多宽 */
   const LW = 64, locks = (g, L, D, x, y, r) => D.locks.forEach((q, i, l) => { const X = x + (i - (l.length - 1) / 2) * LW; P2.rr(g, X - LW / 2 + 3, y - r, LW - 6, r * 2, r * .5); if (q[1]) { g.fillStyle = L.ac; g.fill(); } g.lineWidth = 1.5; g.strokeStyle = q[1] ? L.ac : L.dm; g.stroke(); Z(g, L, q[0], X, y + 1, 16, q[1] ? '#141008' : L.tx, {line: null}); });
   on('offroad', D => D.pitch != null || D.lockF || D.lockR, function (g, w, h, D, L, p, S) {
@@ -190,7 +190,7 @@
   on('clock', yes, function (g, w, h, D, L, p, S) { const s = sty(this, p), d = s === 'date' && h >= 46; if (s === 'hand') return this.draw(g, w, h, D, L, p, S); const k = d ? cl(h * .26, 16, 24) : 0, H = h - k * 1.2; T(g, L, D.clock, w / 2, H * .53, fit(g, L, '88:88', w * .96, H * .98), L.tx, glow(L, L.ac, 8)); if (d) Z(g, L, D.date, w / 2, h - k * .6, k, L.tx, {max: w}); });
   on('status', (D, p, S) => !p.hush || WHEN.alert(D, S), (g, w, h, D, L, p, S) => {
     const n = S.nav(), z = Math.max(18, Math.min(h * .72, w * .07)), join = (l, m) => trim(l, l => wide(g, L, l.join('   '), z) <= m).join('   '); if (D.warn.length) { const t = join(D.warn.slice(0, 3), w - h), x = (w - Math.min(w - h, wide(g, L, t, z)) - h * .9) / 2; P2.icon(g, 'warn', x + h * .36, h / 2 - 1, h * .76, L.bad); Z(g, L, t, x + h * .9, h / 2 + 1, z, L.bad, {a: 'l', max: w - h}); return; }
-    const e = n && n.eye && n.eye.d < 1000 ? n.eye : null, hi = D.temps.filter(q => q.lv === 'warn')[0], wt = D.water != null && '水温 ' + D.temps[0].t; Z(g, L, join(e ? ['前面 ' + P2.dist(e.d) + ' ' + (EYE[e.k] || '拍照') + (e.v ? ' 限 ' + e.v : '')] : hi ? [hi.name + '偏高 ' + hi.t] : n && n.eta ? [n.eta + ' 到', n.lamps && '还有 ' + n.lamps + ' 个红绿灯', wt] : [D.range != null && '续航 ' + num(D.range) + ' km', wt, D.out != null && '车外 ' + Math.round(D.out) + '°'], w), w / 2, h / 2 + 1, z, e ? L.a2 : hi ? P2.heat(hi) : L.tx, {max: w});
+    const e = n && n.eye && n.eye.d < 1000 ? n.eye : null, hi = D.temps.filter(q => q.hot && q.lv === 'warn')[0], wt = D.water != null && '水温 ' + D.temps[0].t; Z(g, L, join(e ? ['前面 ' + P2.dist(e.d) + ' ' + (EYE[e.k] || '拍照') + (e.v ? ' 限 ' + e.v : '')] : hi ? [hi.name + '偏高 ' + hi.t] : n && n.eta ? [n.eta + ' 到', n.lamps && '还有 ' + n.lamps + ' 个红绿灯', wt] : [D.range != null && '续航 ' + num(D.range) + ' km', wt, D.out != null && '车外 ' + Math.round(D.out) + '°'], w), w / 2, h / 2 + 1, z, e ? L.a2 : hi ? P2.heat(hi) : L.tx, {max: w});
   });
   /* 够宽就名字在左、数在右，一行一个；窄的名字在上、数在下。先挑有数的，放不下的不写 */
   on('data', (D, p) => fields(p).some(k => known(FIELD[k][2](D))), function (g, w, h, D, L, p) {

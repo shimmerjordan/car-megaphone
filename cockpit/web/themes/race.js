@@ -24,8 +24,8 @@
     slow(g, D, S) {
       const q = D.gear, m = S.mapped; P2.t(g, q ? q === 'D' && D.gearN ? D.gearN : q : '-', 813, 366, 220, q === 'R' ? RD : TX, {f: F.tech, max: 200}); P2.t(g, q === 'D' && D.gearN ? 'D 挡' : q === 'P' ? '驻车' : q === 'R' ? '倒车' : q === 'N' ? '空挡' : '', 813, 486, 22, YE);
       if (D.limit) P2.limit(g, D.limit, 1206, 222, 24); P2.t(g, (D.mode || '--') + ' · ' + (D.four || '--') + ' · ' + (D.hyb || '--'), 956, 204, 20, TX, {a: 'l', max: 210});
-      /* 温度都在这一块：标题右边是水温、变速箱，下面是四个胎 */
-      P2.temps(g, D.temps, 1700, 187, 24, {a: 'r', col: TX, dm: LT, num: T, small: 18, max: 264});
+      /* 温度都在这一块：标题右边是水温、变速箱，下面是四个胎。小电瓶在下一块的标题右边 */
+      P2.temps(g, D.temps.slice(0, 2), 1700, 187, 24, {a: 'r', col: TX, dm: LT, num: T, small: 18, max: 264}); P2.temps(g, D.temps.slice(2), 1700, 391, 21, {a: 'r', col: TX, dm: LT, num: T, small: 16});
       [[1326, 208], [1518, 208], [1326, 280], [1518, 280]].forEach((p, i) => { const t = D.tyre[i], c = t.bad ? RD : heat(t.t); P2.rr(g, p[0], p[1], 182, 64, 7); g.fillStyle = 'rgba(255,255,255,.045)'; g.fill(); P2.rr(g, p[0] + 8, p[1] + 9, 20, 46, 6); g.fillStyle = c; g.fill(); P2.t(g, t.p == null ? '--' : t.p.toFixed(2), p[0] + 42, p[1] + 34, 40, t.bad ? RD : TX, {f: F.tech, a: 'l'}); P2.t(g, t.t == null ? '--' : t.t + '°', p[0] + 172, p[1] + 34, 25, c, {f: F.tech, a: 'r'}); });
       const n = S.nav(); if (n) { P2.arrow(g, n.icon, 1572, 424, 46, YE); P2.t(g, P2.far(n), 1604, 424, 27, TX, {f: F.tech, a: 'l', max: 106}); P2.t(g, n.road, 1626, 468, 22, TX, {max: 160}); } else { P2.t(g, '坡度', 1552, 420, 17, DM, {a: 'l'}); P2.t(g, '侧倾', 1552, 458, 17, DM, {a: 'l'}); P2.t(g, D.pitch == null ? '--' : Math.round(D.pitchF) + '°', 1690, 420, 27, TX, {f: F.tech, a: 'r'}); P2.t(g, D.roll == null ? '--' : Math.round(D.rollF) + '°', 1690, 458, 27, TX, {f: F.tech, a: 'r'}); }
       if (!m && D.gear && D.engOn != null) P2.t(g, D.engOn ? '发动机运转' : '电驱动', 212, 188, 17, D.engOn ? YE : GR, {a: 'l', line: ['rgba(0,0,0,.5)', 3]});

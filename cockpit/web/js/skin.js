@@ -59,7 +59,7 @@ SKINS.armor = {
   slow(g, D, S, c) {
     const v = K2.tech({a: 'r'}); P2.t(g, (D.mode || '--') + ' · ' + (D.four || '--'), 536, 226, 23, c.ac, {a: 'r', max: 180}); P2.t(g, (D.hyb || '--') + ' · ' + K2.eng(D), 1668, 226, 22, D.engOn ? c.a2 : c.ok, {a: 'r', max: 210});
     [[0, 420], [2, 594], [1, 1484], [3, 1658]].forEach(q => { const t = D.tyre[q[0]]; P2.t(g, t.p == null ? '--' : t.p.toFixed(1), q[1] - 42, 498, 26, t.bad ? c.rd : c.tx, v); P2.t(g, 'bar', q[1] - 6, 500, 16, c.ok, K2.tech({a: 'r'})); });
-    D.temps.forEach((q, i) => P2.temps(g, [q], i ? 1186 : 740, 220, 25, {col: c.tx, dm: c.tx, num: K2.tech(), small: 19, max: 112}));
+    if (D.temps[2]) this.box(g, c, 1120, 247, 132, 42, 10); D.temps.forEach((q, i) => P2.temps(g, [q], i ? 1186 : 740, i > 1 ? 269 : 220, 25, {col: c.tx, dm: c.tx, num: K2.tech(), small: 19, max: 112}));
     K2.head(g, D, S, c, F.orb, 740, 1186); K2.foot(g, D, c, F.orb); K2.trail(g, D, S, c, 960, 556); K2.warn(g, D, S, c, 960, D.off ? 506 : 552);
   },
   fast(c) {
@@ -79,10 +79,11 @@ SKINS.armor = {
 SKINS.ring = {
   name: '红圈表', need: ['rpm', 'tilt'], window: {x: 612, y: 132, w: 696, h: 440}, pal: {tx: '#ffffff', dm: 'rgba(255,255,255,.72)', ac: '#ff3b5c', a2: '#ff8a9c', ok: '#35e0a0', fu: '#58c4ff', rd: '#ff3a3a', bg: 'rgba(14,8,16,.80)'},
   C: [[383, 392], [1531, 392]], A0: -135, A1: 135, Z: K => K.split ? [[P2.elA(0), 135, '53,224,160']] : K.pw.id === 'rpm' ? [] : [[-135, P2.pwA(0), '53,224,160']],
+  tag(g, c, x, y) { P2.poly(g, [[x + 13, y], [x + 138, y], [x + 125, y + 31], [x, y + 31]]); g.fillStyle = 'rgba(14,8,16,.82)'; g.fill(); g.fillStyle = c.ac; g.fillRect(x + 13, y - 1, 44, 2); },
   base(g, D, S, c) {
     const A = this; g.fillStyle = P2.lg(g, 0, 0, 0, 200, ['rgba(8,2,8,.74)', 'rgba(8,2,8,.30)', 'rgba(8,2,8,0)']); g.fillRect(0, 0, 1920, 200); g.fillStyle = P2.lg(g, 0, 555, 0, 720, ['rgba(8,2,8,0)', 'rgba(8,2,8,.78)', 'rgba(8,2,8,.94)']); g.fillRect(0, 555, 1920, 165);
     /* 两块斜的小牌子，时间和车外温度下面再各一条，写水温、变速箱 */
-    for (const x of [672, 1118]) { P2.poly(g, [[x + 13, 194], [x + 138, 194], [x + 125, 225], [x, 225]]); g.fillStyle = 'rgba(14,8,16,.82)'; g.fill(); g.fillStyle = c.ac; g.fillRect(x + 13, 193, 44, 2); }
+    for (const x of [672, 1118]) A.tag(g, c, x, 194);
     for (const x of [262, 1344]) { P2.poly(g, [[x + 22, 150], [x + 318, 150], [x + 296, 216], [x, 216]]); g.fillStyle = P2.lg(g, x, 0, x + 318, 0, ['rgba(12,6,14,.88)', 'rgba(38,10,24,.72)']); g.fill(); K2.slash(g, x + 2, 153, 9, 26, c.ac); g.fillStyle = c.ac; g.fillRect(x + 50, 183, 252, 2); }
     A.C.forEach((q, s) => { const [x, y] = q; g.beginPath(); g.arc(x, y, 168, 0, TAU); g.fillStyle = P2.rg(g, x, y - 20, 20, 170, ['rgba(26,12,22,.90)', 'rgba(12,6,14,.88)']); g.fill(); g.lineWidth = 3.5; g.strokeStyle = 'rgba(255,255,255,.92)'; g.stroke();
       for (const [a, e, n, k] of !s ? [[A.A0, A.A1, 48, 6]] : D.split ? [[A.A0, P2.rpA(1), 30, 5], [A.A1, P2.elA(1), 30, 5]] : [[A.A0, A.A1, 35, 5]]) { P2.arc(g, x, y, 156, a, e, 12, 'rgba(255,59,92,.24)'); P2.ticks(g, x, y, 138, 148, a, e, n, 1.6, 'rgba(255,255,255,.7)', k); P2.ticks(g, x, y, 132, 148, a, e, n / k, 3, '#fff'); }
@@ -94,7 +95,7 @@ SKINS.ring = {
   slow(g, D, S, c) {
     const L = {a: 'l'}, v = {a: 'r', f: F.tech}; P2.t(g, '驾驶模式', 324, 167, 20, c.dm, L); P2.t(g, (D.mode || '--') + ' · ' + (D.four || '--'), 552, 167, 22, c.tx, {a: 'r', max: 140});
     P2.t(g, '本次行程', 1406, 167, 20, c.dm, L); P2.t(g, P2.n(D.trip, 1) + ' km', 1634, 167, 23, c.tx, v); P2.t(g, '混动', 1388, 201, 20, c.dm, L); P2.t(g, (D.hyb || '--') + ' · ' + K2.eng(D), 1630, 201, 20, D.engOn ? c.a2 : c.ok, {a: 'r', max: 180});
-    D.temps.forEach((q, i) => P2.temps(g, [q], i ? 1187 : 741, 211, 23, {col: c.tx, dm: c.dm, num: K2.tech(), small: 18, max: 108}));
+    if (D.temps[2]) this.tag(g, c, 656, 229); D.temps.forEach((q, i) => P2.temps(g, [q], [741, 1187, 725][i], i > 1 ? 246 : 211, 23, {col: c.tx, dm: c.dm, num: K2.tech(), small: 18, max: 108}));
     K2.head(g, D, S, c, F.orb, 740, 1186); K2.foot(g, D, c, F.orb); const off = D.off || D.four === '4L', y = off ? 496 : 544; if (!S.mapped) { P2.poly(g, [[790, y], [1140, y], [1128, y + 36], [778, y + 36]]); g.fillStyle = 'rgba(14,8,16,.80)'; g.fill(); ['左前', '右前', '左后', '右后'].forEach((n, i) => { const t = D.tyre[i], x = 800 + i * 84; P2.t(g, n, x, y + 19, 17, c.dm, {a: 'l'}); P2.t(g, t.p == null ? '--' : t.p.toFixed(1), x + 40, y + 19, 21, t.bad ? c.rd : c.tx, {a: 'l', f: F.tech}); }); } K2.trail(g, D, S, c, 960, 556); K2.warn(g, D, S, c, 960, off ? 462 : 512);
   },
   fast(c) {

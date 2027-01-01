@@ -44,7 +44,7 @@
       else P2.t(g, '总续航 ' + P2.n(D.range) + ' km', x, Y, 23, GR, {a: 'l', max: 300, glow: [GR, 6]});
       P2.t(g, D.clock, 1222, Y, 40, GR, CR({a: 'r', glow: [GR, 8], max: 92})); if (other(D, n)) { P2.t(g, D.title, 1120, 601, 19, GR, {a: 'r', max: 200}); P2.t(g, D.artist, 1120, 623, 17, DIM, {a: 'r', max: 200}); } else { P2.t(g, (D.mode || '--') + ' ' + (D.hyb || '--'), 1120, 601, 21, GR, {a: 'r', max: 200}); P2.t(g, '本次 ' + P2.n(D.trip, 1) + '  ' + D.air, 1120, 623, 17, DIM, {a: 'r', max: 210}); }
       g.fillStyle = 'rgba(0,14,6,.30)'; for (let y = 588; y < 634; y += 3) g.fillRect(687, y, 546, 1);
-      thermo(g, D.temps[0], 1177); thermo(g, D.temps[1], 1239);
+      thermo(g, D.temps[0], 1177); thermo(g, D.temps[1], 1239); if (D.temps[2]) tab(g, D.temps[2]);
       if (!S.mapped) w.slice(0, 3).forEach((q, k) => paper(g, q, 684 + k * 74, 122, [-.018, .014, -.006][k]));
     },
     fast: [
@@ -75,6 +75,11 @@
       c.strokeStyle = 'rgba(36,21,9,.75)'; c.lineWidth = 1.4; c.beginPath(); for (let i = 0; i <= 8; i++) { const y = 36 + i * 11; c.moveTo(-9, y); c.lineTo(i % 4 ? -14 : -19, y); c.moveTo(9, y); c.lineTo(i % 4 ? 14 : 19, y); } c.stroke(); c.fillStyle = '#2a160a'; P2.rr(c, -6, 31, 12, 100, 6); c.fill(); c.beginPath(); c.arc(0, 133, 10, 0, TAU); c.fill();
     }), x - 38, 238);
     const c = P2.heat(q, '#c8441c'), h = q.v == null ? 0 : 6 + 88 * q.k; g.save(); g.translate(x, 246); if (q.v != null) { g.shadowColor = c; g.shadowBlur = q.lv ? 10 : 4; g.fillStyle = c; g.beginPath(); g.arc(0, 133, 7, 0, TAU); g.fill(); P2.rr(g, -3, 130 - h, 6, h, 3); g.fill(); g.shadowBlur = 0; g.fillStyle = 'rgba(255,255,255,.45)'; g.fillRect(-2, 132 - h, 1.5, Math.max(0, h - 4)); } P2.t(g, q.t, 2, 160, 24, P2.heat(q, INK, 1), IV); g.restore();
+  }
+  /* 温度计上头的小牌：小电瓶，车报了才有 */
+  function tab(g, q) {
+    g.drawImage(P2.spr('grV', 1, 136, 42, c => { c.translate(6, 5); c.shadowColor = 'rgba(0,0,0,.65)'; c.shadowBlur = 7; c.shadowOffsetY = 2; P2.rr(c, 0, 0, 124, 28, 6); c.fillStyle = P2.lg(c, 0, 0, 124, 0, ['#e9d5a4', '#d8bd84', '#b98f50']); c.fill(); c.shadowColor = 'transparent'; c.lineWidth = 2.4; c.strokeStyle = P2.lg(c, 0, 0, 0, 28, ['#f2c46a', '#8a5a1e', '#d99a3c']); c.stroke(); }), 1140, 203);
+    P2.temps(g, [q], 1208, 223, 20, {col: INK, dm: INK, num: IV, small: 16, paper: 1, max: 112});
   }
   /* 横着的羊皮纸条，毛边 */
   function sheet(q) {

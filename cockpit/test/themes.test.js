@@ -23,7 +23,7 @@ function fresh() {
 const c = fresh();
 const {THEMES, Stage, Live, P2, K2, SKINS, Templates} = vm.runInContext('({THEMES, Stage, Live, P2, K2, SKINS: typeof SKINS === "undefined" ? {} : SKINS, Templates})', c);
 /* 每个主题一份；照片那个主题有几种表，各算一份 */
-const ALL = Object.keys(THEMES).filter(k => k !== 'photo').map(k => [k, {theme: k}]).concat(['dial', 'titan', 'rouge', 'rider'].map(s => ['photo ' + s, {theme: 'photo', photoSkin: s}]));
+const ALL = Object.keys(THEMES).filter(k => k !== 'photo').map(k => [k, {theme: k}]).concat(Object.keys(SKINS).map(s => ['photo ' + s, {theme: 'photo', photoSkin: s}]));
 const setting = o => Object.assign({cluster: '', clusterNav: 'turn', car: 'none', wallDim: 0, mediaList: []}, o);
 
 /* 演示的路上，再改掉几项，走 n 个十分之一秒 */
@@ -55,6 +55,16 @@ test('分档有回差，坏数闪一下不算；停着时不叫人靠边停车',
   run({coolant: 130}, 8); assert.equal(lv(), '', '才半秒多就红了'); run({coolant: 95}, 3); run({coolant: 105}, 30); assert.equal(lv(), 'warn'); run({coolant: 104}, 30); assert.equal(lv(), 'warn'); run({coolant: 102}, 2); assert.equal(lv(), '');
   run({coolant: 112}, 30); assert.equal(lv(), 'bad'); run({coolant: 111}, 30); assert.equal(lv(), 'bad'); run({coolant: 109}, 30); assert.equal(lv(), 'warn');
   run({coolant: 113, gear: 'P', speed: 0}, 30, 'park', 10); assert.deepEqual(Array.from(Live.D.warn).filter(t => /水温/.test(t)), ['水温过高']);
+});
+
+test('小电瓶：车报了每个主题都写，没报就整个没有；低了五秒才变颜色，不写提醒', () => {
+  const on = k => P2.HEAT.map(q => q[k]), bare = l => text(l).replace(/ /g, '');
+  for (const [who, o] of ALL) {
+    run({volt12: 12.34}); let l = words(o), t = bare(l); assert.ok(t.includes('小电瓶') && t.includes('12.3V'), who + ' 没写：' + t);
+    run({volt12: null}); assert.ok(!bare(words(o)).includes('电瓶'), who + ' 没报也占着位置'); assert.equal(Live.D.temps.length, 2);
+    for (const [v, k] of [[11.7, 'warn'], [11.2, 'bad']]) { run({volt12: v}, 70); l = words(o); const c = cols(l, v + ' V').concat(cols(l, '' + v), cols(l, '小电瓶' + v + 'V')); assert.ok(c.some(c => on(k).includes(c)), who + ' 的 ' + v + ' V 颜色不对：' + c); assert.equal(Live.D.warn.join(), ''); }
+  }
+  const lv = () => Live.D.temps[2].lv; run({volt12: 12.4}, 10); assert.equal(lv(), ''); run({volt12: 11}, 40); assert.equal(lv(), '', '打火掉一下就红了'); run({volt12: 12.4}, 10); run({volt12: 11.8}, 90); assert.equal(lv(), ''); run({volt12: 11.7}, 90); assert.equal(lv(), 'warn'); run({volt12: 11.8}, 90); assert.equal(lv(), 'warn'); run({volt12: 11.9}, 3); assert.equal(lv(), '');
 });
 
 test('不管投着什么，都要水温：过热了哪个画面都得提醒', () => {

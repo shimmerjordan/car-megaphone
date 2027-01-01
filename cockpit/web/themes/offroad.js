@@ -21,7 +21,7 @@
     slow(g, D, S) {
       const dim = D.live ? 1 : .55, m = S.mapped;
       P2.t(g, D.gear ? D.gear + (D.gearN || '') : '--', 383, 317, 58, TX, {max: 150}); P2.t(g, [D.mode, D.four, D.hyb].filter(Boolean).join(' · ') || '--', 383, 504, 18, D.off ? OR : LT, {max: 124}); if (D.engOn) P2.icon(g, 'eng', 383, 270, 23, OR); else if (D.engOn === false) P2.icon(g, 'bolt', 383, 270, 21, GR);
-      P2.t(g, 'km/h', 1531, 385, 18, DM); P2.t(g, P2.n(D.odo) + ' km', 1531, 411, 18, TX, {max: 150}); P2.t(g, '本次 ' + P2.n(D.trip, 1), 1531, 432, 15, DM, {max: 130}); P2.temps(g, D.temps, 1531, 499, 22, {col: TX, dm: LT, small: 17, max: 190}); if (D.limit) P2.limit(g, D.limit, 1531, 276, 21);
+      P2.t(g, 'km/h', 1531, 385, 18, DM); P2.t(g, P2.n(D.odo) + ' km', 1531, 411, 18, TX, {max: 150}); P2.t(g, '本次 ' + P2.n(D.trip, 1), 1531, 432, 15, DM, {max: 130}); P2.temps(g, D.temps.slice(0, 2), 1531, 499, 22, {col: TX, dm: LT, small: 17, max: 190}); P2.temps(g, D.temps.slice(2), 1531, 522, 19, {col: TX, dm: LT, small: 16}); if (D.limit) P2.limit(g, D.limit, 1531, 276, 21);
       /* 窗口上沿：导航 */
       const n = S.nav(); g.save(); P2.poly(g, WIN); g.clip(); if (n && !m) { g.fillStyle = P2.lg(g, 0, 122, 0, 208, ['rgba(8,11,14,.82)', 'rgba(8,11,14,.6)', 'rgba(8,11,14,0)']); g.fillRect(602, 122, 712, 86); P2.arrow(g, n.icon, 806, 157, 42, OR); P2.t(g, P2.far(n), 840, 157, 32, TX, {a: 'l'}); P2.t(g, n.road, 952, 158, 25, TX, {a: 'l', max: 230}); }
       /* 窗口下沿：桥锁和模式，或者胎压 */
