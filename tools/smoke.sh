@@ -5,6 +5,7 @@
 #   这一版 → 下一版：用户下次会走的路。更新的代码坏了的话，发出去就再也叫不回来
 # 用法: tools/smoke.sh <车机.apk> <手机.apk> <截图目录> [放上一个发布版的目录] [make-ladder.sh 出的目录]
 # 会把模拟器里装着的这两个软件删掉重装。只试其中一个就设 WHO=car 或 WHO=phone。电脑上连着好几台设备时，先设好 ANDROID_SERIAL
+# 车机端最后还会打开仪表盘走一遍，见 smoke-cockpit.js。电脑上没有 node 就跳过，LADDER 那几样不想跑就不给目录
 set -uo pipefail
 export MSYS_NO_PATHCONV=1 PYTHONUTF8=1      # 在 Git Bash 里跑时，别把手机上的路径改成电脑上的
 command -v python3 > /dev/null && python3 -c '' 2> /dev/null || python3() { python "$@"; }
@@ -187,6 +188,11 @@ if [ -n "$LADDER" ]; then
     put $w "$LADDER/old-$w.apk"
     renew "$w-moved" $w "$LADDER/moved-$w.apk" "${CODE[$w]}" "${NAME[$w]}" sys
   done
+fi
+# 仪表盘只有车机端有，安卓 9 以上才打得开
+if [[ " $WHO " == *" car "* ]] && [ "$api" -ge 28 ]; then
+  if command -v node > /dev/null; then node --experimental-websocket --no-warnings "$(dirname "$0")/smoke-cockpit.js" "$CAR" "$OUT" "$LADDER" || bad=1
+  else echo "  跳过  仪表盘：没有 node"; fi
 fi
 adb shell wm size reset; adb shell wm density reset
 exit $bad

@@ -153,6 +153,8 @@ jobs:
           - {name: 手机端, who: phone, android: 14, api: 34}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7      # 打开仪表盘的那一段用，见 tools/smoke-cockpit.js
+        with: {node-version: 20}
       - uses: actions/download-artifact@v8
         with: {name: 安装包, path: dist}
       - uses: actions/download-artifact@v8
