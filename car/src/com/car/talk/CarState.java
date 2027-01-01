@@ -92,6 +92,9 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
     /** 上一次记下的闪灯 */
     private long flash;
     private long darkAt;
+    /** 车外日志最近一次有新的一行，开机以来的毫秒数，0 = 还没有过 */
+    private volatile long heardAt;
+    long heardAt() { return heardAt; }
     private volatile boolean altStarted;
     private volatile String seen = "";
     /** 车外日志里数字变过的都记在这里，见 CarTrace */
@@ -468,6 +471,7 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
 
     /** 车外系统的一行日志 */
     @Override public void line(String s, long age) {
+        if (age == 0) heardAt = SystemClock.elapsedRealtime();
         List<String> hits;
         synchronized (this) {
             Boolean was = locked(), gun = car.charge;
@@ -585,8 +589,12 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         altStarted = true;
         AdapterSignals.setListener(this);
         AdapterSignals.get(app).start();
-        FdbusClient.setListener(this);
-        FdbusClient.get(app).start();
+        /* FdbusClient 找的那个车速，座舱认得的这款车总线上没有：声浪和座舱会自己去读别的，这里就不多占一条 */
+        new Thread(new Runnable() { @Override public void run() {
+            if (DriveCar.known(app, CarState.this)) return;
+            FdbusClient.setListener(CarState.this);
+            FdbusClient.get(app).start();
+        } }, "fdbus-ask").start();
     }
 
     private void look() {
@@ -765,7 +773,7 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         return Math.round(v >= 0 ? v : car.kmh);
     }
 
-    /** 实时车速，声浪跟着它走；-1 = 这款车没有。不动的时候不会报，没听到过就是停着 */
+    /** 实时车速；-1 = 这款车没有。不动的时候不会报，没听到过就是停着 */
     float pace() {
         if (VehicleMonitor.freshSpeed() && !CarLog.recent(car.paceAt, System.currentTimeMillis(), 1200)) return VehicleMonitor.speedKmh();
         if (car.paced()) return roadLive() ? car.pace : 0;
@@ -774,11 +782,21 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         return AdapterSignals.speedKmh();
     }
 
+    /** 声浪跟着走的。和 {@link #pace} 一样，只是开着开着没有新的了就是 -1：不能照着旧的一直响 */
+    float road() { return car.paced() && !VehicleMonitor.freshSpeed() && car.cut(System.currentTimeMillis()) ? -1 : pace(); }
+    /** 日志里的车速是多久以前说的 */
+    long roadAge() { return Math.max(0, System.currentTimeMillis() - car.speedAt); }
+
     /** 日志里的车速只在变化时出现，匀速时仍有约每 30 秒一次的状态行。 */
     private boolean logFresh() { return CarLog.recent(car.liveAt, System.currentTimeMillis(), 45000); }
     boolean roadLive() { return VehicleMonitor.freshSpeed() || car.paced() && speedWithin(45000) || FdbusClient.speedWithin(4000) || AdapterSignals.speedWithin(5000); }
     boolean speedWithin(long ms) { return CarLog.recent(car.speedAt, System.currentTimeMillis(), ms) || FdbusClient.speedWithin(ms) || AdapterSignals.speedWithin(ms); }
     int foot() { return logFresh() ? car.foot : -1; }
+    /** 挡杆：0 不知道，1 P，2 R，3 N，4 D */
+    int prnd() {
+        int i = "PRND".indexOf(gear().isEmpty() ? "?" : gear()) + 1;
+        return i > 0 ? i : cog() == CarLog.BACK ? 2 : 0;
+    }
     int cog() {
         int g = VehicleMonitor.cog();
         if (g > 0) return g;

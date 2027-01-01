@@ -17,7 +17,7 @@ import java.util.Map;
  * 写到一半断了电，内容读不懂，也当成没划掉。
  */
 public final class KeyGuard {
-    public static final String BOOT = "上次读的时候，车机重启了。自己熄火或者刚更新的话，点“再试”就行";
+    public static final String BOOT = "上次读的时候，车机重启了。熄过火或刚更新过，点“再试”";
     public static final String GONE = "读着的时候应用连着退出了三次，先不读了。点“再试”接着读";
     /** 应用没了，第几次要歇多久再问。隔了半小时以上的不算“又” */
     private static final long[] REST = {30000, 120000};

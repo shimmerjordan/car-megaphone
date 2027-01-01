@@ -1951,7 +1951,7 @@ const STEPS = {
 
     await js('__mock.W.real={kmh:43,brake:1,lever:4,gear:3,gas:0}');
     await tap('.rr ' + doing('revFollow:1'));
-    check(await till('__mock.W.mode===3') && !await W1('out') && await till(`$('.pads').className==='pads see'`) && /车速、刹车、挡位从车上读取/.test(await text('.pace')) && !await js(`!!$('.paddle .btn')`), '跟随行车：自动换回车内，踏板只给看，写明哪些是车上读的');
+    check(await till('__mock.W.mode===3') && !await W1('out') && await till(`$('.pads').className==='pads see'`) && /车速、挡位、刹车从车上读取，油门是估算的。/.test(await text('.pace')) && !await js(`!!$('.paddle .btn')`), '跟随行车：自动换回车内，踏板只给看，写明哪些是车上读的');
     check(await till(`RV.v.brake>0.95&&RV.v.gear===3&&RV.v.spd===43`) && (await bar('brake'))[0] > 95 && await text('.pad.brake s') === '踩下', '车上的刹车、挡位、车速照着显示');
     await shot('rev-follow');
     for (let n = 1; n <= 9; n++) {
@@ -1961,6 +1961,26 @@ const STEPS = {
     check(await till("$('.pad.gas b').textContent==='油门' && $('.pad.gas s').textContent==='62%' && $('.pad.brake s').textContent==='17%'"), '实测油门、刹车显示百分比');
     check(await js("$('.road-sign').getBoundingClientRect().right<=$('.rm').getBoundingClientRect().left && +$('.road-rpm .n').textContent>0"), '挡位不盖住仪表，跟车时显示模拟转速');
     await shot('rev-m9');
+    /* 车内总线：读到了能选转速照谁的，左边写出真发动机的转速；没读到说为什么 */
+    const fits = `(function(){var l=$('.rl').getBoundingClientRect(),p=$('.pads').getBoundingClientRect(),e=$('.pace').lastElementChild.getBoundingClientRect();return p.height>=200&&e.bottom<=l.bottom&&$('.rr').scrollHeight<=$('.rr').clientHeight+1})()`;
+    await js('__mock.W.bus={bus:true,why:"",again:false};__mock.W.real.eng=0;V.rev.timer()');
+    check(await till(`!!$('.rr ` + doing('revCopy:1') + `')`) && await till(`$('.real').textContent==='发动机停着'`) && /^车速、挡位、刹车、油门来自车内总线。/.test(await text('.pace')) && !await js(`!!$('.rr .road-rpm')`) && await js(fits), '总线读到了：写明来自总线，能选转速照谁的，纯电跑时写发动机停着');
+    await tap('.rr ' + doing('revCopy:1'));
+    check(await till(`__mock.W.copy===true&&/发动机停着，先照车算/.test($('.pace').textContent)`) && await js(fits), '选了照发动机的，它停着时说清楚先照车算');
+    await js('__mock.W.real.eng=1734');
+    check(await till(`$('.real').textContent.replace(/ /g,'')==='发动机1730r/min'&&!/先照车算/.test($('.pace').textContent)`) && await js(fits), '发动机转起来，显示它的转速');
+    await shot('rev-engine');
+    await js('__mock.W.bus={bus:false,why:"没读到：拒绝登录",again:true};__mock.W.real.eng=null;V.rev.timer()');
+    check(await till(`/车内总线没读到：拒绝登录/.test($('.pace').textContent)&&!$('.real').textContent`) && await js(fits), '总线没读到：说为什么');
+    await js('__mock.W.bus.why="上次读的时候，车机重启了。熄过火或刚更新过，点“再试”";__mock.W.real.measured=false;V.rev.timer()');
+    check(await till(`/车内总线：上次读的时候/.test($('.pace').textContent)`) && await js(fits), '最长的那句也放得下', await js(`[$('.pads').offsetHeight,$('.pace').offsetHeight,$('.rl').scrollHeight-$('.rl').clientHeight].join()`));
+    await shot('rev-nobus');
+    await tap('.pace ' + doing('revBus'));
+    check(await till(`__mock.W.bus.bus&&!$('.pace .btn')`), '点再试就再连一次');
+    await tap('.rr ' + doing('revCopy:0')); await till('!__mock.W.copy');
+    await js('__mock.W.bus={bus:false,why:"",again:false};V.rev.timer()');
+    check(await till(`!!$('.rr .road-rpm')`), '没有总线的车还是老样子');
+    await js('__mock.W.real.measured=true;V.rev.timer()'); await till("$('.pad.gas b').textContent==='油门'");
     await js('__mock.W.real.measured=false');
     check(await till("$('.pad.gas b').textContent==='油门估算'"), '实测消失后标明估算');
     gas = await spot('gas', 0.9);

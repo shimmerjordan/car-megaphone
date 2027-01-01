@@ -75,13 +75,17 @@ public final class Motion implements Hub.Out {
     /** 该向座舱要第几号以后的。0 是全都要 */
     public synchronized long after() { return seq; }
 
-    /** 座舱的回话。空的是没有新的，也说明它还在 */
-    public synchronized void take(String json, long now) {
+    /** 座舱的回话。空的是没有新的，也说明它还在。先拆开再上锁：放声音的线程也在看，不能让它等 */
+    public void take(String json, long now) {
+        Map<String, Object> m = null;
+        try { if (!json.isEmpty()) m = Json.parseObj(json); } catch (Json.ParseError e) { /* 这一次当没有新的 */ }
+        take(m, now);
+    }
+
+    private synchronized void take(Map<String, Object> m, long now) {
         theirs = true;
         got = now;
-        if (json.isEmpty()) return;
-        Map<String, Object> m;
-        try { m = Json.parseObj(json); } catch (Json.ParseError e) { return; }
+        if (m == null) return;
         String r = Json.str(m, "run", "");
         boolean all = Boolean.TRUE.equals(m.get("clear"));
         // 它重新启动过：号码是从头数的，这一份不全，下次全都要

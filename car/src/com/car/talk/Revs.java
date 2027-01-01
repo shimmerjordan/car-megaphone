@@ -18,19 +18,25 @@ final class Revs {
     volatile int mode = NEUTRAL;
     /** 自动挡什么时候换：0 早，1 中，2 拉到红线 */
     volatile int eager = 1;
-    /** 跟着车速时：真的车速，-1 = 现在读不到 */
+    /** 跟着车速时：真的车速，-1 = 现在读不到，声音慢慢回到怠速 */
     volatile double road = -1;
     /** 跟着车速时，车上还读得到的。挡杆：0 不知道，1 P，2 R，3 N，4 D；变速箱在第几挡，0 = 不知道；刹车踩没踩，-1 = 不知道 */
     volatile int lever, real, foot = -1;
     /** 踏板百分比。-1 表示没有实测值，foot 只表示刹车开关。 */
     volatile int throttle = -1, brakePct = -1;
     volatile boolean manual;
+    /** 跟着车速时，转速照谁的：false 照车速和挡位算；true 真发动机转着就照它的，停着还是照车速 */
+    volatile boolean copy;
+    /** 真发动机多少转，0 = 停着；出了几成力 0~1。-1 = 不知道 */
+    volatile double engine = -1, force = -1;
     private volatile int asked;
     private volatile boolean start, stop;
 
     // ---- 算出来的
     volatile int state = OFF;
-    volatile double rpm, kmh;
+    /** 听到的转速。照着真发动机的时候，它和这里自己算的 own 不一样 */
+    volatile double rpm;
+    volatile double kmh;
     /** 0 = 空挡 */
     volatile int gear;
     /** 进气有多足 0~1；涡轮压力 0~1；正在断油 */
@@ -51,6 +57,12 @@ final class Revs {
     /** 离合器咬死了，发动机和车轮一起转 */
     private boolean tied;
     private double sway, smooth = -1, seen;
+    /** 照车速和挡位算出来的转速 */
+    double own;
+    /** 往真发动机那边换过去走了几成，0 全照车速；lead 是它的转速换到这台发动机上该是多少，mid 是抹平时的中间一步；push 是它出的力算成油门 */
+    private double led, lead, mid, push;
+    /** 车速断过：追上真的以后，再过这么久才看得出加速快慢；油门踏板松开多久了 */
+    private double blind, loose;
     private long seed = 88172645463325252L;
 
     Revs(Motor m) { this.m = m; }
@@ -77,15 +89,29 @@ final class Revs {
         throttle = r.throttle;
         brakePct = r.brakePct;
         manual = r.manual;
+        copy = r.copy;
+        engine = r.engine;
+        force = r.force;
         if (r.state != ON) return;
         state = ON;
         kmh = r.kmh;
-        rpm = Math.max(m.idle, r.rpm / r.m.red * m.red);
+        rpm = to(r, r.rpm);
+        own = to(r, r.own);
+        led = r.led;
+        lead = mid = to(r, r.lead);
+        push = r.push;
         gear = along() ? r.gear : Math.min(r.gear, m.top.length);
         load = 0.2;
         tied = gear > 0 && wheels(gear) > m.idle * 1.05;
         smooth = r.smooth;
+        blind = r.blind;
+        loose = r.loose;
     }
+    /** 那一台的转速换到这一台上 */
+    private double to(Revs r, double rpm) { return Math.max(m.idle, rpm / r.m.red * m.red); }
+
+    /** 现在有几分照着真发动机，0~1 */
+    double copied() { return led * led * (3 - 2 * led); }
 
     // ---------------------------------------------------------------- 走一步
 
@@ -113,8 +139,13 @@ final class Revs {
 
     /** @param dt 秒，一两毫秒一步 */
     void step(double dt) {
+        go(dt);
+        rpm = heard(dt);
+    }
+
+    private void go(double dt) {
         t += dt;
-        if (stop) { stop = start = false; if (state != OFF) { state = OFF; spark = false; bang = 0; } }
+        if (stop) { stop = start = false; if (state != OFF) { state = OFF; spark = false; bang = 0; own = rpm; led = 0; } }
         if (start) {
             start = false;
             if (state == OFF) { state = CRANK; crankAt = t; gear = 0; kmh = mode == FOLLOW ? kmh : 0; }
@@ -123,7 +154,13 @@ final class Revs {
         if (state == CRANK) { crank(dt); return; }
 
         double gasNow = Math.max(0, Math.min(1, gas)), brakeNow = Math.max(0, Math.min(1, brake));
-        if (mode == FOLLOW) { follow(dt); gasNow = est; brakeNow = 0; }
+        if (mode == FOLLOW) {
+            follow(dt);
+            /* 一样的转速，出的力大声音就厚：照着真发动机时看它出了几成力。它停了，慢慢换回油门 */
+            if (engine > 500) push += ((force < 0 ? est : Math.pow(Math.min(1, force), 0.7)) - push) * Math.min(1, dt / 0.08);
+            gasNow = est + (push - est) * copied();
+            brakeNow = 0;
+        }
         box(gasNow, brakeNow);
         cutter();
 
@@ -136,20 +173,20 @@ final class Revs {
         load += (air - load) * Math.min(1, dt / (air > load ? 0.022 : 0.045));
         turbine(dt, want);
 
-        double r = rpm, red = m.red, k = red / m.up, drag = red / m.down;
+        double r = own, red = m.red, k = red / m.up, drag = red / m.down;
         double most = m.pull(r) * (m.turbo > 0 ? 0.6 + 0.4 * boost : 1), fire = spark ? load * most : 0;
         /* 空挡：踩到底约 up 秒到红线，松开约 down 秒掉回来 */
         double free = fire * k * 1.25 * (gear == 0 ? 1 + 0.4 * most(gasNow) : 1) - drag * (0.1 + 1.28 * r / red) * (1 - 0.8 * Math.min(1, (spark ? load : 0) * 1.4));
 
         if (gear == 0) {
             tied = false;
-            rpm = r + free * dt;
+            own = r + free * dt;
             roll(dt, 0, brakeNow, 1);
         } else {
             double w = wheels(gear), much = urge(gasNow), g = m.push * speed(1) / speed(gear);
             if (shifting) {
                 /* 动力断开，转速去找新的挡 */
-                rpm = r + (Math.max(m.idle, w) - r) * Math.min(1, dt / (m.shift / 3500.0));
+                own = r + (Math.max(m.idle, w) - r) * Math.min(1, dt / (m.shift / 3500.0));
                 tied = w > m.idle;
                 sway = 0;
                 roll(dt, 0, brakeNow, 1);
@@ -160,20 +197,20 @@ final class Revs {
                     /* 一起转。传动轴像弹簧：给油往前一窜，断油往回一缩 */
                     double torque = fire - 0.16 * r / red * (1 - load), aim = w + torque * 0.014 * red;
                     sway += ((aim - r) * 1900 - 42 * sway) * dt;
-                    rpm = r + sway * dt;
+                    own = r + sway * dt;
                     roll(dt, g * torque, brakeNow, much);
                 } else {
                     /* 起步，离合器在打滑：转得越高咬得越紧，油门越大停在越高的转速上 */
                     double low = m.idle * 1.05, hold = low + Math.max(low * 0.2, m.red * m.launch - low) * Math.min(1, gasNow * 1.1);
                     double bite = launching || gasNow < 0.02 ? 0 : Math.max(0, Math.min(1.25, (r - low) / (hold - low)));
                     double torque = bite * bite * most;
-                    rpm = r + (free - torque * k * 1.25) * dt;
+                    own = r + (free - torque * k * 1.25) * dt;
                     roll(dt, g * torque, brakeNow, much);
                 }
             }
         }
-        if (rpm < m.idle * 0.55) rpm += (m.idle * 0.55 - rpm) * Math.min(1, dt / 0.05);
-        rpm = Math.max(0, Math.min(rpm, m.cut * 1.03));
+        if (own < m.idle * 0.55) own += (m.idle * 0.55 - own) * Math.min(1, dt / 0.05);
+        own = Math.max(0, Math.min(own, m.cut * 1.03));
         overrun(gasNow);
         last = gasNow;
     }
@@ -182,8 +219,8 @@ final class Revs {
         load = 0;
         cutting = shifting = launching = false;
         boost *= Math.exp(-dt / 0.5);
-        rpm = Math.max(0, rpm - (rpm * 2.2 + 260) * dt);
-        if (rpm < 5) rpm = 0;
+        own = Math.max(0, own - (own * 2.2 + 260) * dt);
+        if (own < 5) own = 0;
         gear = 0;
         roll(dt, 0, 2, 1);
     }
@@ -193,7 +230,7 @@ final class Revs {
         double at = t - crankAt, spin = m.hum != null ? 0 : m.idle * 0.3;
         spark = false;
         load = 0.3;
-        rpm += (spin * (1 + 0.22 * Math.sin(t * 2 * Math.PI * 7)) - rpm) * Math.min(1, dt / 0.07);
+        own += (spin * (1 + 0.22 * Math.sin(t * 2 * Math.PI * 7)) - own) * Math.min(1, dt / 0.07);
         if (at < (m.hum != null ? 0.15 : 0.62)) return;
         state = ON;
         spark = true;
@@ -205,7 +242,7 @@ final class Revs {
     private double idling(double dt) {
         if (m.hum != null) return 0;
         if (t > waveAt) { waveAt = t + 0.09 + 0.2 * random(); wave = (random() * 2 - 1) * m.lope; }
-        double aim = m.idle * (1 + 0.05 * wave) * (t < calm ? 1.75 : 1), off = (aim - rpm) / m.idle;
+        double aim = m.idle * (1 + 0.05 * wave) * (t < calm ? 1.75 : 1), off = (aim - own) / m.idle;
         /* 差一点点就慢慢补上，免得一直停在偏低的地方 */
         if (Math.abs(off) < 0.3) lean = Math.max(0, Math.min(0.62, lean + off * dt * 2.6));
         return Math.max(t < calm ? 0.4 : 0.02, Math.min(0.75, lean + off * 1.2 + 0.1 * wave));
@@ -215,7 +252,7 @@ final class Revs {
     private void cutter() {
         launching = gear == 1 && mode != FOLLOW && brake > 0.5 && gas > 0.7 && kmh < 3;
         double top = launching ? m.red * m.launch : m.cut;
-        if (rpm >= top && t >= cutTo) { cutTo = t + (m.red > 11000 ? 0.034 : 0.062); if (gas > 0.5) { bang += launching ? 0.8 : 0.35; if (launching) shots++; } }
+        if (own >= top && t >= cutTo) { cutTo = t + (m.red > 11000 ? 0.034 : 0.062); if (gas > 0.5) { bang += launching ? 0.8 : 0.35; if (launching) shots++; } }
         cutting = t < cutTo;
         spark = !cutting && !(shifting && t < shiftTo - 0.02 && t >= blipTo);
     }
@@ -235,6 +272,7 @@ final class Revs {
         int ask = asked;
         asked = 0;
         if (mode == NEUTRAL || mode == FOLLOW && (lever == 1 || lever == 3)) { gear = 0; return; }
+        if (mode == FOLLOW && road < 0) return;          // 车速断了：挂着现在的挡落回怠速，不跟着假的车速退挡
         if (gear == 0) { gear = along() ? real : mode == FOLLOW && lever != 2 ? Math.max(1, best()) : 1; return; }
         if (t < shiftTo + 0.02) return;
         if (along()) { if (gear != real) change(real, gas); return; }
@@ -297,21 +335,51 @@ final class Revs {
 
     // ---------------------------------------------------------------- 跟着车速
 
-    /** 车外几十毫秒报一次车速，报的是一格一格的：先抹平，再看是在加速还是在滑行，倒推出油门 */
+    /** 照车速和快慢看，油门大概踩着多少 */
+    private double guess() { return Math.max(0, (kmh < 2 ? 0 : 0.13 + kmh * 0.0011) + seen / 3.2); }
+
+    /** 车上几十毫秒报一次车速，报的是一格一格的：先抹平，再看是在加速还是在滑行，倒推出油门。读得到踏板就用踏板 */
     private void follow(double dt) {
-        double v = road;
-        if (v < 0) v = 0;
-        if (smooth < 0) smooth = v;
-        double was = smooth;
-        smooth += (v - smooth) * Math.min(1, dt / 0.13);
-        kmh = Math.max(0, smooth);
-        double a = (smooth - was) / 3.6 / dt;
+        double v = road, was;
+        if (smooth < 0) smooth = Math.max(0, v);
+        was = smooth;
+        if (v < 0) {
+            /* 断了：两三秒慢慢回到怠速，不能一直吼着，也不能一下子没了 */
+            smooth = Math.max(0, smooth - (6 + 1.2 * smooth) * dt);
+            blind = 0.5;
+        } else smooth += (v - smooth) * Math.min(1, dt / (blind > 0 ? 0.3 : 0.13));
+        kmh = smooth;
+        /* 断开、接上的那一段车速是这里编的，不能当成急刹车、急加速 */
+        double a = blind > 0 ? 0 : (smooth - was) / 3.6 / dt;
+        if (v >= 0 && Math.abs(v - smooth) < 1.5) blind = Math.max(0, blind - dt);
         seen += (a - seen) * Math.min(1, dt / 0.22);
-        double cruise = kmh < 2 ? 0 : 0.13 + kmh * 0.0011, need = cruise + seen / 3.2;
-        if (throttle >= 0 && throttle <= 100) need = throttle / 100.0;
-        else if (seen < -0.35) need = 0;
-        if ((brakePct >= 0 ? brakePct > 0 : foot == 1) || lever == 1 || lever == 3) need = 0;
-        est += (Math.max(0, Math.min(1, need)) - est) * Math.min(1, dt / 0.12);
+        boolean still = lever == 1 || lever == 3, pedal = throttle >= 0 && throttle <= 100;
+        double need = still || seen < -0.35 ? 0 : guess();
+        if (pedal) {
+            /* 平常开车只踩一两成，照实了声音太闷，抬高一些。踏板松着车却没慢下来，是定速巡航在开，照车速估 */
+            loose = throttle > 0 ? 0 : loose + dt;
+            if (loose < 1.2 || still || v < 0) need = Math.pow(throttle / 100.0, 0.6);
+        }
+        if ((brakePct >= 0 ? brakePct > 0 : foot == 1) || v < 0 && !pedal) need = 0;
+        est += (Math.min(1, need) - est) * Math.min(1, dt / 0.12);
+    }
+
+    /**
+     * 照着真发动机：它的转速换到这台发动机的怠速和红线之间。它转起来、停下去，都用一秒多从一边滑到另一边，按倍数凑，听不出跳。
+     * 停的时候 lead 停在最后那一下，不跟着它掉到零。
+     */
+    private double heard(double dt) {
+        boolean on = copy && mode == FOLLOW && state == ON && engine > 500;
+        if (on) {
+            /* 混动的发动机平常只转一两千，抬高一些才有起伏 */
+            double u = Math.max(0, Math.min(1, (engine - 800) / 4800)), a = eager == 0 ? 0.4 : eager == 1 ? 1.2 : 2.5;
+            double aim = m.idle + (0.97 * m.red - m.idle) * u * (1 + a) / (1 + a * u);
+            if (led == 0) lead = mid = aim;
+            mid += (aim - mid) * Math.min(1, dt / 0.04);
+            lead += (mid - lead) * Math.min(1, dt / 0.04);
+        }
+        led = Math.max(0, Math.min(1, led + (on ? dt : -dt) / 1.2));
+        return led == 0 ? own : own * Math.pow(lead / Math.max(1, own), copied());
     }
 
     private double random() {

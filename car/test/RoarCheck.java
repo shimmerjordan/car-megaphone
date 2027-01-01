@@ -27,6 +27,8 @@ public class RoarCheck {
         again();
         follow();
         geared();
+        lost();
+        copied();
         horn();
         System.out.println(PureCheck.fails == 0 ? "全部通过" : PureCheck.fails + " 项失败");
         System.exit(PureCheck.fails == 0 ? 0 : 1);
@@ -235,7 +237,7 @@ public class RoarCheck {
         r.revs.ignite();
         for (int i = 0; i < 4000; i++) r.render(l, q, 24);
         for (int i = -24000; i < re.length; i += 24) {
-            r.revs.rpm = at * m.red;
+            r.revs.own = at * m.red;
             r.revs.gas = r.revs.load = 1;
             r.revs.boost = m.turbo > 0 ? 1 : 0;
             r.revs.spark = true;
@@ -453,11 +455,17 @@ public class RoarCheck {
         v.foot = 0;
         v.throttle = 74;
         r.go(1, 0, 0);
-        check(Math.abs(v.est - .74) < .01 && v.load > .68, "实测油门优先于车速估计，驱动引擎负荷");
+        check(Math.abs(v.est - Math.pow(.74, .6)) < .01 && v.load > .78, "实测油门优先于车速估计，驱动引擎负荷");
         v.brakePct = 12;
         r.go(1, 0, 0);
         check(v.est < .01, "刹车踏板优先于油门");
-        v.brakePct = v.throttle = -1;
+        v.brakePct = -1;
+        v.throttle = 0;
+        r.go(0.5, 0, 0);
+        double off = v.est;
+        r.go(2, 0, 0);
+        check(off < .02 && v.est > .1, f("松开踏板马上收油 %.0f%%；车还匀速走着，是定速巡航在开，慢慢换成照车速估 %.0f%%", off * 100, v.est * 100));
+        v.throttle = -1;
         v.manual = true;
         for (int n = 1; n <= 9; n++) {
             v.real = n;
@@ -484,6 +492,139 @@ public class RoarCheck {
         e.r.revs.ignite();
         e.go(4, 0, 0);
         check(e.r.revs.gear == 1, "电驱只有一个挡");
+    }
+
+    /** 相邻两次（隔 5 毫秒）转速最多差几成 */
+    static double leap(Run r, double a, double b) {
+        double x = 0;
+        for (int i = 1; i < r.log.size(); i++) { double[] p = r.log.get(i), q = r.log.get(i - 1); if (q[0] > a && p[0] <= b) x = Math.max(x, Math.abs(p[1] / q[1] - 1)); }
+        return x;
+    }
+
+    /** 挂着 D、跟着真车在跑 */
+    static Run rolling(String id, double kmh, int gear) {
+        Run r = new Run(Engines.of(id));
+        Revs v = r.r.revs;
+        v.mode = Revs.FOLLOW;
+        v.lever = 4;
+        v.real = gear;
+        v.foot = 0;
+        v.road = 0;
+        v.ignite();
+        r.go(1.5, 0, 0);
+        for (double k = 0; k <= kmh; k += 1) { v.road = k; r.go(0.03, 0, 0); }
+        return r.go(2, 0, 0);
+    }
+
+    /** 开着开着读不到了，又读到了 */
+    static void lost() {
+        System.out.println("— 行车数据断了");
+        for (String id : new String[]{"hellcat", "volt"}) {
+            Run r = rolling(id, 90, 6);
+            Revs v = r.r.revs;
+            v.throttle = 40;
+            r.go(1, 0, 0);
+            double t0 = r.t, full = v.rpm, up = 0;
+            int g = v.gear;
+            v.road = -1;
+            v.throttle = -1;
+            r.go(0.3, 0, 0);
+            double soon = v.rpm;
+            for (int i = 0; i < 74; i++) { double was = v.rpm; r.go(0.05, 0, 0); if (v.kmh > 5) up = Math.max(up, v.rpm - was); }
+            check(soon > full * 0.5 && v.rpm < Math.max(r.r.m.idle * 1.1, 1) && v.est < 0.01, f("%s：%.0f 转，0.3 秒后 %.0f，四秒后 %.0f，落回怠速", id, full, soon, v.rpm));
+            check(v.gear == g && up < r.r.m.red * 0.004, f("　一路往下，中间不换挡、不往上窜，最多窜 %.0f 转", up));
+            r.go(3, 0, 0);
+            double t1 = r.t;
+            v.road = 90;
+            double most = 0;
+            for (int i = 0; i < 60; i++) { r.go(0.05, 0, 0); most = Math.max(most, v.est); }
+            check(Math.abs(v.rpm / full - 1) < 0.05 && most < 0.4, f("　又有了，三秒内回到 %.0f 转；没有当成一脚油门到底，最大 %.0f%%", v.rpm, most * 100));
+        }
+    }
+
+    /** 转速照真发动机的：转起来、停下去、换挡、断流 */
+    static void copied() {
+        System.out.println("— 转速照发动机的");
+        Run r = rolling("hellcat", 60, 4);
+        Revs v = r.r.revs;
+        Motor m = r.r.m;
+        v.throttle = 20;
+        v.engine = 0;
+        r.go(1, 0, 0);
+        double car = v.rpm;
+        v.copy = true;
+        r.go(2, 0, 0);
+        check(v.copied() == 0 && Math.abs(v.rpm / car - 1) < 0.02, f("发动机停着，照车速 %.0f 转", v.rpm));
+        /* 实车录到的：打着以后 0.1 秒到 1140，再落到 1050 */
+        double t0 = r.t;
+        v.engine = -1;
+        r.go(0.1, 0, 0);
+        v.force = 0.3;
+        for (double n : new double[]{1140, 1132, 1106, 1054, 1066, 1118, 1143, 1150}) { v.engine = n; r.go(0.1, 0, 0); }
+        for (int i = 0; i < 100; i++) { v.engine = 1150 + i * 18; r.go(0.02, 0, 0); }
+        double high = v.rpm;
+        check(v.copied() == 1 && high > m.idle * 2.5 && high < m.red * 0.8, f("真的 %.0f 转，这台 %.0f 转", v.engine, high));
+        check(leap(r, t0, r.t) < 0.012, f("换过去听不出跳：5 毫秒最多差 %.2f%%", leap(r, t0, r.t) * 100));
+        for (int i = 0; i < 50; i++) { v.engine = 2950 - i * 20; r.go(0.02, 0, 0); }
+        check(v.rpm < high * 0.85, f("真的掉到 %.0f，这台 %.0f", v.engine, v.rpm));
+        v.road = 80;
+        r.go(1, 0, 0);
+        double same = v.rpm;
+        check(Math.abs(same - r.avg(r.t - 0.2, r.t, 1)) < 5, "车速变了，转速还照发动机的");
+        v.force = 1;
+        r.go(0.5, 0, 0);
+        double strong = v.load;
+        v.force = 0;
+        r.go(0.5, 0, 0);
+        check(strong > 0.9 && v.load < 0.15, f("出的力大，进气就足：%.2f 对 %.2f", strong, v.load));
+        /* 停下去：状态先变，转速还没掉，就从那时换回来 */
+        v.force = -1;
+        v.engine = 0;
+        t0 = r.t;
+        r.go(2.5, 0, 0);
+        check(v.copied() == 0 && leap(r, t0, r.t) < 0.012, f("发动机停了，滑回照车速的 %.0f 转，5 毫秒最多差 %.2f%%", v.rpm, leap(r, t0, r.t) * 100));
+        /* 正照着的时候全断了 */
+        v.engine = 2400;
+        v.force = 0.4;
+        r.go(2, 0, 0);
+        v.engine = v.force = v.road = v.throttle = -1;
+        t0 = r.t;
+        r.go(5, 0, 0);
+        check(Math.abs(v.rpm / m.idle - 1) < 0.1 && leap(r, t0, r.t) < 0.02, f("数据全断了，也落回怠速 %.0f", v.rpm));
+        /* 熄火从听到的转速往下掉 */
+        v.road = 60;
+        v.engine = 4000;
+        r.go(3, 0, 0);
+        double top = v.rpm;
+        v.kill();
+        r.go(0.05, 0, 0);
+        check(v.rpm < top && v.rpm > top * 0.8, f("熄火：%.0f → %.0f，不跳", top, v.rpm));
+        /* 换一台接着照 */
+        v.ignite();
+        r.go(4, 0, 0);
+        Run y = new Run(Engines.of("superbike"));
+        y.r.revs.like(v);
+        y.go(0.05, 0, 0);
+        double first = y.r.revs.rpm;
+        y.go(1, 0, 0);
+        check(y.r.revs.copied() == 1 && Math.abs(first / y.r.revs.rpm - 1) < 0.15, f("换一台接着照：%.0f → %.0f", first, y.r.revs.rpm));
+        /* 挂着 P 踩真油门，这台跟着轰 */
+        Run p = new Run(m);
+        Revs w = p.r.revs;
+        w.mode = Revs.FOLLOW;
+        w.lever = 1;
+        w.road = 0;
+        w.foot = 0;
+        w.throttle = 0;
+        w.ignite();
+        p.go(3, 0, 0);
+        double still = w.rpm;
+        w.throttle = 50;
+        p.go(1, 0, 0);
+        double rev = w.rpm;
+        w.throttle = 0;
+        p.go(2, 0, 0);
+        check(Math.abs(still / m.idle - 1) < 0.1 && rev > m.idle * 2 && Math.abs(w.rpm / m.idle - 1) < 0.1, f("挂 P 踩真油门：%.0f → %.0f → %.0f", still, rev, w.rpm));
     }
 
     // ---------------------------------------------------------------- 车外的样子

@@ -67,6 +67,9 @@ final class CarLog {
     volatile int gas = -1, brake = -1;
     volatile boolean manual;
     volatile long gasAt, brakeAt, paceAt, speedAt, liveAt;
+    /** 开着的时候车速几十毫秒一行，这么久没有新的就是断了。有的车匀速时不写，断过两次以后发现只是这样，就照以前的等 */
+    private static final long GAP_MS = 2000, LAZY_MS = 45000;
+    private volatile int lazy;
     private boolean leverSeen;
 
     static int percent(double v) { return v >= 0 && v <= 100 ? (int) Math.round(v) : -1; }
@@ -168,7 +171,11 @@ final class CarLog {
         liveAt = now;
         switch (what) {
             case "speed":
-                if (v >= 0 && v < 500) { pace = kmh = (float) v; speedAt = paceAt = now; }
+                if (v >= 0 && v < 500) {
+                    if (pace > 3 && paceAt > 0 && now - paceAt > GAP_MS && Math.abs(v - pace) < 1) lazy++;
+                    pace = kmh = (float) v;
+                    speedAt = paceAt = now;
+                }
                 break;
             case "brake": foot = v == 0 || v == 1 ? n : -1; break;
             case "brakePct": brake = percent(v); brakeAt = now; break;
@@ -182,6 +189,9 @@ final class CarLog {
                 break;
         }
     }
+
+    /** 开着开着没有车速了。停着本来就不写，不算 */
+    boolean cut(long now) { return pace > 3 && !recent(speedAt, now, lazy > 1 ? LAZY_MS : GAP_MS); }
 
     int pedal(boolean accelerator, long now) {
         return recent(accelerator ? gasAt : brakeAt, now, 1500) ? (accelerator ? gas : brake) : -1;

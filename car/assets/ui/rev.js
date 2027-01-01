@@ -6,8 +6,10 @@
 
 /* R 设置和现状，RL 全部发动机，RV 这一页自己记的 */
 var R = null, RL = null;
-var RV = {gas: 0, brake: 0, hold: {}, wide: false, dash: null, key: '', busy: 0, v: null, state: 0, mute: 0, asked: 0, got: 0, bars: [], drawAt: 0, cost: 0};
+var RV = {gas: 0, brake: 0, hold: {}, wide: false, dash: null, key: '', busy: 0, v: null, state: 0, mute: 0, eng: -1, asked: 0, got: 0, bars: [], drawAt: 0, cost: 0};
 var REV_MODE = [[1, '自动'], [2, '手动'], [0, '空挡']];
+/* 跟随行车时，转速照谁的 */
+var REV_COPY = [[0, '转速照车算'], [1, '照发动机的']];
 var REV_SET = [['pipe', '排气', ['原厂', '运动', '直通']], ['pops', '回火', ['关', '少', '多']], ['turbo', '涡轮声', ['关', '泄气', '喘振']], ['echo', '回声', ['无', '车库', '隧道']], ['eager', '自动挡换挡', ['早', '中', '拉到红线']]];
 /* 机械增压的车没有泄气声，同一项改成调啸叫 */
 var REV_BLOW = ['turbo', '增压啸叫', ['关', '原厂', '加强']];
@@ -29,7 +31,7 @@ function revLook() { return LOOKS.filter(function (x) { return x[0] === R.look; 
 /* 装进 ui.js 的 V 里 */
 var RevPage = {
   open: function () {
-    $('#view').innerHTML = '<section class="rv"><aside class="rl"><div class="key"></div><div class="paddle"></div><div class="road-sign"></div><div class="pads"><div class="pad brake" data-pad="brake"><em><i></i></em><b>刹车</b><s>0%</s></div><div class="pad gas" data-pad="gas"><em><i></i></em><b>油门</b><s>0%</s></div></div><div class="pace"></div></aside>'
+    $('#view').innerHTML = '<section class="rv"><aside class="rl"><div class="key"></div><div class="paddle"></div><div class="road-sign"></div><div class="real"></div><div class="pads"><div class="pad brake" data-pad="brake"><em><i></i></em><b>刹车</b><s>0%</s></div><div class="pad gas" data-pad="gas"><em><i></i></em><b>油门</b><s>0%</s></div></div><div class="pace"></div></aside>'
       + '<div class="rm"><div class="tip"></div></div><aside class="rr"></aside></section>';
     RV.bars = ['gas', 'brake'].map(function (k) { var el = $('.pad.' + k); return {key: k, up: new Node1($('i', el)), num: new Node1($('s', el))}; });
     RV.key = '';
@@ -39,18 +41,18 @@ var RevPage = {
   timer: function () { revApi({}); },
   paint: function () {
     if (!R || !RL || !$('.rv')) return;
-    var E = revCar(), on = RV.state > 0, follow = R.mode === 3, lock = R.locked && !follow, look = revLook();
+    var E = revCar(), on = RV.state > 0, follow = R.mode === 3, lock = R.locked && !follow, look = revLook(), bus = R.copy || R.reads.bus || R.reads.why;
     put($('.rl .key'), on ? btn('revStop', '熄火', R.out ? 'go' : '', 'off') : btn('revStart', '启动', 'hi', 'start'));
     put($('.paddle'), follow || lock ? '' : btn('revGear:-1', '降挡', '', 'dn') + btn('revGear:1', '升挡', '', 'up'));
     $('.pads').className = 'pads' + (follow ? ' see' + (R.reads.brake ? '' : ' one') : lock ? ' no' : '');
     $('.pad.gas b').textContent = follow ? R.reads.gas ? '油门' : '油门估算' : '油门';
     if (!follow) $('.road-sign').textContent = '';
-    put($('.pace'), follow ? '<p>' + (R.reads.fresh === false ? '等待行车信号' : ['车速', R.reads.brake ? '刹车' : '', R.reads.gear ? '挡位' : '', R.reads.gas ? '油门' : ''].filter(Boolean).join('、') + '从车上读取') + '。转速为估算值。</p><p>仅车内响。点红色悬浮球或通知可停。</p>'
-      + (R.reads.access === 'ask' ? btn('revPedals', '允许读取踏板') : R.reads.access === 'old' ? btn('revPedals', '重装以读取踏板') : '')
+    put($('.rl .real'), follow && RV.eng >= 0 ? '<div class="road-rpm" style="margin-top:.2rem">发动机' + (RV.eng ? '<span class="n"></span><small>r/min</small>' : '<span>停着</span>') + '</div>' : '');
+    put($('.pace'), follow ? revReads()
       : lock ? '<div class="b">行驶中不能踩</div><p>停车后可以用屏幕上的油门。</p>' + (R.speed ? btn('revFollow:1', '跟随行车', 'hi') : '') : '');
     if (!drag) put($('.rr'), '<button class="big" data-do="revCars"><div><div class="b cut">' + esc(E.name) + '</div><div class="d cut">' + esc(E.brief) + '</div></div>' + svg('swap') + '</button>'
       + '<button class="big" data-do="revLooks"><div><div class="b cut">' + look[1] + '</div><div class="d cut">仪表</div></div>' + svg('pic') + '</button>'
-      + (follow ? '<div class="road-rpm">模拟转速<span class="n">—</span><small>r/min</small></div>' : seg('revMode', R.mode, REV_MODE))
+      + (!follow ? seg('revMode', R.mode, REV_MODE) : bus ? seg('revCopy', R.copy ? 1 : 0, REV_COPY) : '<div class="road-rpm">模拟转速<span class="n">—</span><small>r/min</small></div>')
       + line('跟随行车', follow ? '离开此页继续播放' : R.speed ? '开启后在车内播放' : '这款车读不到车速', R.speed || follow ? sw('revFollow', follow) : '')
       + (follow ? '' : seg('revOut', R.out ? 1 : 0, [[0, '车内'], [1, '车外']]))
       + (R.out ? lvl('rev_out', '车外音量', R.volOut) : lvl('rev_in', '车内音量', R.vol))
@@ -64,6 +66,14 @@ var RevPage = {
   },
   draw: function () { if (R && RL && RV.dash) revFrame(); }
 };
+/** 跟随行车时，哪几样是车上读的、从哪读的；总线没用上，说为什么 */
+function revReads() {
+  var r = R.reads, t = r.fresh === false ? '等待行车信号。' : ['车速', r.gear ? '挡位' : '', r.brake ? '刹车' : '', r.gas ? '油门' : ''].filter(Boolean).join('、') + (r.bus ? '来自车内总线' : '从车上读取') + (r.gas ? '。' : '，油门是估算的。');
+  if (r.why) t += '<br>车内总线' + (/^没/.test(r.why) ? '' : '：') + esc(r.why);
+  else if (R.copy && RV.eng < 1) t += '<br>' + (RV.eng ? '读不到发动机转速' : '发动机停着') + '，先照车算。';
+  return '<p>' + t + '</p>' + (r.again ? btn('revBus', '再试') : '<p>点悬浮球或通知可停。</p>')
+    + (r.access === 'ask' ? btn('revPedals', '允许读取踏板') : r.access === 'old' ? btn('revPedals', '重装以读取踏板') : '');
+}
 /** 仪表下角的一句话：正在接通，为什么没声音 */
 function revSay() {
   var t = RV.state > 0 && RV.mute ? '麦克风开着或在通话，先不出声' : R.out && RV.state > 0 && !R.ready ? R.testing ? '第一次要先试车外喇叭，约 10 秒' : '正在接通车外' : '';
@@ -73,14 +83,15 @@ function revSay() {
 /* ---- 每一帧 ---- */
 
 function revFrame() {
-  var now = Date.now(), a = H.rev(Math.round(RV.gas * 1000), Math.round(RV.brake * 1000)).split('|').map(Number), v = RV.v, dt;
+  var now = Date.now(), a = H.rev(Math.round(RV.gas * 1000), Math.round(RV.brake * 1000)).split('|').map(Number), v = RV.v, dt, eng = R.mode === 3 && a[0] && a[11] >= 0 ? Math.min(1, a[11]) : -1;          // 真发动机：-1 不知道，0 停着，1 转着
   if (!v) v = RV.v = revNew(a, now);
   dt = Math.min(0.1, (now - v.at) / 1000);
   v.at = now;
-  if (a[0] !== RV.state || (a[6] & 16) !== RV.mute) {
+  if (a[0] !== RV.state || (a[6] & 16) !== RV.mute || eng !== RV.eng) {
     if (a[0] > 0 && !RV.state) { v.sweep = 0; v.peak = v.top = v.run = v.dist = 0; }          // 点火：指针先走一个来回
     RV.state = a[0];
     RV.mute = a[6] & 16;
+    RV.eng = eng;
     paint();
   }
   /* 停下来以后再画一会儿，等指针落到底 */
@@ -96,8 +107,7 @@ function revFrame() {
     if ($('.pad.gas b').textContent !== label) $('.pad.gas b').textContent = label;
   }
   if ($('.road-sign').textContent !== sign) $('.road-sign').textContent = sign;
-  var rpm = follow && $('.road-rpm .n');
-  if (rpm && rpm.textContent !== String(v.num)) rpm.textContent = String(v.num);
+  [[follow && $('.rr .road-rpm .n'), v.num], [follow && $('.real .n'), v.eng]].forEach(function (x) { if (x[0] && x[0].textContent !== String(x[1])) x[0].textContent = x[1]; });
   RV.bars.forEach(function (b) {
     b.up.go(0, 0, 0, 1, Math.max(0.001, 1 - v[b.key]));
     b.num.say(follow && b.key === 'brake' && !(a[6] & 64) ? a[9] < 0 ? '—' : a[9] ? '踩下' : '松开' : Math.round(v[b.key] * 100) + '%');
@@ -176,7 +186,7 @@ function revStep(v, a, dt) {
     if (v.sweep > 1.1) v.sweep = -1;
   }
   v.mean = revTo(v.mean, v.rpm, dt, v.cut ? 0.25 : 0.03);
-  if (v.t >= v.due) { v.due = v.t + 0.18; v.num = Math.round(v.mean / 10) * 10; v.spd = Math.round(v.kmh); }
+  if (v.t >= v.due) { v.due = v.t + 0.18; v.num = Math.round(v.mean / 10) * 10; v.spd = Math.round(v.kmh); v.eng = Math.round(a[11] / 10) * 10 || 0; }
 }
 function revBusy() { return tab === 'rev' && Date.now() - RV.busy < 1500; }
 
@@ -247,6 +257,8 @@ var RevDo = {
     revApi({op: 'gear', d: +d}).then(function (r) { if (r.ok && was !== 2) toast('已换成手动挡'); });
   },
   revMode: function (m) { revSet('mode', +m); },
+  revCopy: function (v) { revSet('copy', v === '1'); },
+  revBus: function () { revApi({op: 'bus'}); },
   revFollow: function (on) { RV.busy = Date.now(); revApi({op: 'follow', on: on === '1'}).then(refresh); },
   revPedals: function () {
     if (R.locked) return toast('请停车后设置踏板权限');

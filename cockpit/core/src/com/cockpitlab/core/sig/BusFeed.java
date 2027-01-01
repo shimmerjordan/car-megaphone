@@ -75,7 +75,7 @@ public final class BusFeed {
             // 另一个进程这次开机记的，是它正连着
             if (boot.equals(Json.str(m, "boot", ""))) { out |= e.getKey().equals(notes.mine(MARK)); continue; }
             way = Json.str(m, "way", "");
-            notes.set(e.getKey(), null, LOCK, "上次读的时候，车机重启了。自己熄火或者刚更新的话，点“再试”就行");
+            notes.set(e.getKey(), null, LOCK, "上次读的时候，车机重启了。熄过火或刚更新过，点“再试”");
         }
         if (way != null) h.warn(lock() + "。那时走的是" + way); else if (out) exited(boot);
     }

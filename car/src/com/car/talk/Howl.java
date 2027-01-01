@@ -62,6 +62,8 @@ final class Howl {
     // ---- 设置
     private volatile String car = Engines.FIRST, look = "";
     private volatile int mode = Revs.AUTO, eager = 1, pipe = 1, pops = 1, turbo = 1, echo = 0, vol = 7, volOut = 5;
+    /** 跟随行车时，真发动机转着就照它的转速 */
+    private volatile boolean copy;
 
     private Howl(Context c) {
         app = c;
@@ -86,11 +88,12 @@ final class Howl {
         echo = in(o.optInt("echo"), 2);
         vol = in(o.optInt("vol", 7), 10);
         volOut = in(o.optInt("volOut", 5), 10);
+        copy = o.optBoolean("copy");
     }
     private static int in(int v, int most) { return Math.max(0, Math.min(most, v)); }
 
     private JSONObject set() throws JSONException {
-        return new JSONObject().put("car", car).put("look", look).put("mode", mode).put("eager", eager).put("pipe", pipe).put("pops", pops).put("turbo", turbo).put("echo", echo).put("vol", vol).put("volOut", volOut);
+        return new JSONObject().put("car", car).put("look", look).put("mode", mode).put("eager", eager).put("pipe", pipe).put("pops", pops).put("turbo", turbo).put("echo", echo).put("vol", vol).put("volOut", volOut).put("copy", copy);
     }
 
     /** 记下来。v 是给 load 看的：1.10.2 没有这一项；用 commit 避免刚切仪表立刻断电丢失 */
@@ -120,6 +123,7 @@ final class Howl {
         }
         else if (op.equals("gear")) shift(b.optInt("d") > 0 ? 1 : -1);
         else if (op.equals("set")) why = set(b);
+        else if (op.equals("bus")) { Drive d = Drive.now(); if (d != null) d.again(); }          // 总线「再试」
         JSONObject o = why.length() > 0 ? TalkHost.errObj(why) : TalkHost.ok();
         o.put("rev", json());
         if (b.optBoolean("list")) o.put("cars", cars());
@@ -130,9 +134,16 @@ final class Howl {
         Far f = road;
         CarState c = Scenes.get(app).car();
         return set().put("on", on()).put("out", out).put("name", title()).put("lag", f == null ? 0 : f.late()).put("ready", f == null || f.talk != null).put("testing", f != null && f.talk == null && MusicEngine.get(app).trying())
-                .put("speed", c.pace() >= 0).put("locked", TalkHost.get(app).driving())
-                .put("reads", new JSONObject().put("brake", c.foot() >= 0 || c.pedal(false) >= 0).put("gear", c.cog() > 0 || lever() > 0)
-                        .put("gas", c.pedal(true) >= 0).put("access", VehicleMonitor.pedalAccess(app)).put("fresh", c.roadLive()));
+                .put("speed", c.pace() >= 0).put("locked", TalkHost.get(app).driving()).put("reads", reads(c));
+    }
+    /** 跟随行车时正读到哪几样，页面上写出来 */
+    private JSONObject reads(CarState c) throws JSONException {
+        Drive d = Drive.now();
+        Roar r = roar;
+        JSONObject o = d == null ? new JSONObject() : d.json();
+        boolean on = d != null && r != null;
+        return o.put("brake", on ? r.revs.foot >= 0 || r.revs.brakePct >= 0 : c.foot() >= 0 || c.pedal(false) >= 0).put("gear", on ? r.revs.lever > 0 || r.revs.real > 0 : c.cog() > 0 || c.prnd() > 0)
+                .put("gas", on ? r.revs.throttle >= 0 : c.pedal(true) >= 0).put("access", VehicleMonitor.pedalAccess(app)).put("fresh", on ? r.revs.road >= 0 && (o.optBoolean("bus") || c.roadLive()) : c.roadLive());
     }
     /** 升挡、降挡。空挡、自动时按了就是要自己换，改成手动 */
     private void shift(int d) throws JSONException {
@@ -145,12 +156,6 @@ final class Howl {
         }
         r.revs.paddle(d);
     }
-    /** 车上的挡杆：0 不知道，1 P，2 R，3 N，4 D */
-    private int lever() {
-        CarState c = Scenes.get(app).car();
-        int i = "PRND".indexOf(c.gear().isEmpty() ? "?" : c.gear()) + 1;
-        return i > 0 ? i : c.cog() == CarLog.BACK ? 2 : 0;
-    }
     private static JSONArray cars() throws JSONException {
         JSONArray a = new JSONArray();
         for (Motor m : Engines.ALL) a.put(new JSONObject().put("id", m.id).put("name", m.name).put("group", m.group).put("brief", m.brief)
@@ -160,26 +165,26 @@ final class Howl {
 
     /**
      * 页面每画一帧来问一次，顺便说油门、刹车踩了多少（0~1000）。
-     * 返回「状态|转速|车速×10|挡位|进气|涡轮|标记|放炮几次|油门|刹车|挡杆」。标记：1 断油 2 换挡 4 弹射 16 不出声。
-     * 油门、刹车是百分之几，刹车 -1 = 车上读不到；挡杆只有跟着车速时才有：0 不知道，1 P，2 R，3 N，4 D
+     * 返回「状态|转速|车速×10|挡位|进气|涡轮|标记|放炮几次|油门|刹车|挡杆|真发动机的转速」。标记：1 断油 2 换挡 4 弹射 16 不出声。
+     * 油门、刹车是百分之几，刹车 -1 = 车上读不到；后两项只有跟着车速时才有。挡杆：0 不知道，1 P，2 R，3 N，4 D；真发动机：0 停着，-1 不知道
      */
     String touch(int gas, int brake) {
         long t = SystemClock.elapsedRealtime();
         if (player != null && t - touched < 1000) { frames++; drew += t - touched; }
         touched = t;
         Roar r = roar;
-        if (r == null || !on()) return "0|0|0|0|0|0|0|0|0|0|0";
+        if (r == null || !on()) return "0|0|0|0|0|0|0|0|0|0|0|-1";
         Revs v = r.revs;
         boolean own = mode != Revs.FOLLOW;
         if (own) { v.gas = gas / 1000.0; v.brake = brake / 1000.0; }
         int f = (v.cutting ? 1 : 0) | (v.shifting ? 2 : 0) | (v.launching ? 4 : 0) | (hush ? 16 : 0);
-        // 32 实测油门，64 实测刹车百分比，128 有实际挡位，256 挡杆在 M。
+        // 32 实测油门，64 实测刹车百分比，128 有实际挡位，256 挡杆在 M，512 转速正照着真发动机。
         if (!own) f |= (v.throttle >= 0 ? 32 : 0) | (v.brakePct >= 0 ? 64 : 0)
-                | (v.real > 0 && v.lever != 1 && v.lever != 2 && v.lever != 3 && r.m.top.length > 1 ? 128 : 0) | (v.manual ? 256 : 0);
+                | (v.real > 0 && v.lever != 1 && v.lever != 2 && v.lever != 3 && r.m.top.length > 1 ? 128 : 0) | (v.manual ? 256 : 0) | (v.copied() > 0.5 ? 512 : 0);
         long gasPct = own ? Math.round(v.gas * 100) : v.throttle >= 0 ? v.throttle : Math.round(v.est * 100);
         long brakePct = own ? Math.round(v.brake * 100) : v.brakePct >= 0 ? v.brakePct : v.foot > 0 ? 100 : v.foot;
         return v.state + "|" + Math.round(v.rpm) + "|" + Math.round(v.kmh * 10) + "|" + v.gear + "|" + Math.round(v.load * 100) + "|" + Math.round(v.boost * 100) + "|" + f + "|" + v.shots
-                + "|" + gasPct + "|" + brakePct + "|" + (own ? 0 : v.lever);
+                + "|" + gasPct + "|" + brakePct + "|" + (own ? "0|-1" : v.lever + "|" + Math.round(v.engine));
     }
 
     /** 仪表画了几帧、画了多久。车上画得顺不顺，看记录就知道 */
@@ -221,7 +226,7 @@ final class Howl {
         }
         if (mode != m) still = SystemClock.elapsedRealtime();
         mode = m;
-        if (on()) VehicleMonitor.follow(follow());
+        if (on()) track(follow());
         eager = in(b.optInt("eager", eager), 2);
         pipe = in(b.optInt("pipe", pipe), 2);
         pops = in(b.optInt("pops", pops), 2);
@@ -229,6 +234,7 @@ final class Howl {
         echo = in(b.optInt("echo", echo), 2);
         vol = in(b.optInt("vol", vol), 10);
         volOut = in(b.optInt("volOut", volOut), 10);
+        copy = b.optBoolean("copy", copy);
         keep();
         out = wide;
         if (out && player == null) MusicEngine.get(app).warm();          // 低延迟先试着，点火时多半试好了
@@ -250,6 +256,13 @@ final class Howl {
         r.room = echo;
         r.revs.mode = mode;
         r.revs.eager = eager;
+        r.revs.copy = copy;
+    }
+
+    /** 跟随行车响着的时候才去读踏板、连总线；不跟了马上放手 */
+    private void track(boolean on) {
+        VehicleMonitor.follow(on);
+        Drive.follow(on ? new DriveCar(app, Scenes.get(app).car()) : null);
     }
 
     // ---------------------------------------------------------------- 点火、熄火
@@ -272,13 +285,13 @@ final class Howl {
         if (r == null || player == null || !r.m.id.equals(car)) roar = r = new Roar(Engines.of(car));
         apply();
         r.revs.ignite();
+        track(follow());
         if (player == null) {
             Thread t = new Thread(new Runnable() { @Override public void run() { play(); } }, "howl");
             player = t;
             t.start();
             Log.did("声浪", title() + (out ? "，车外" : "，车内"));
         }
-        VehicleMonitor.follow(follow());
         TalkHost.get(app).applyBall();
         TalkHost.get(app).watch();
         return "";
@@ -302,7 +315,7 @@ final class Howl {
         stop();
         if (follow()) {
             mode = Revs.AUTO;
-            VehicleMonitor.follow(false);
+            track(false);
         }
         Far f = road;
         if (f != null) f.discard();
@@ -339,7 +352,7 @@ final class Howl {
             drawn();
             synchronized (this) {
                 if (player == Thread.currentThread()) {
-                    VehicleMonitor.follow(false);
+                    track(false);
                     if (follow()) mode = Revs.AUTO;
                     out = stopping = hush = false;
                     player = null;
@@ -355,16 +368,8 @@ final class Howl {
         if (now != x) { was = now; now = x; fade = 0; }
         Revs v = x.revs;
         if (mode == Revs.FOLLOW) {
-            if (parts++ % 5 == 0 || v.road < 0) {
-                CarState c = Scenes.get(app).car();
-                v.road = c.pace();
-                v.foot = c.foot();
-                v.brakePct = c.pedal(false);
-                v.throttle = c.pedal(true);
-                v.real = Math.max(0, c.cog());
-                v.manual = c.manual();
-                v.lever = lever();
-            }
+            Drive d = parts++ % 5 == 0 ? Drive.now() : null;
+            if (d != null) d.fill(v);
         }
         else if (SystemClock.elapsedRealtime() - touched > GONE_MS) v.gas = v.brake = 0;
         x.render(l, r, PART);
@@ -405,8 +410,10 @@ final class Howl {
         ended = 0;
         if (mode == Revs.FOLLOW && (c.ignition() == 1 || !pm.isInteractive() && c.ignition() < 0)) stop();          // 车断电了，别让车机一直醒着
         else if (mode != Revs.FOLLOW && h.driving()) stop(DRIVING + "，已熄火");
-        else if (mode == Revs.FOLLOW && t - still > NO_DATA_MS
-                && !c.speedWithin(NO_DATA_MS) && !VehicleMonitor.speedWithin(NO_DATA_MS)) stop("行车信号中断，已关闭声浪");
+        else if (mode == Revs.FOLLOW && t - still > NO_DATA_MS && !c.speedWithin(NO_DATA_MS) && !VehicleMonitor.speedWithin(NO_DATA_MS)) {
+            Drive d = Drive.now();
+            if (d == null || !d.within(NO_DATA_MS) && (t - still > 2 * NO_DATA_MS || !d.waits())) stop("行车信号中断，已关闭声浪");
+        }
         return true;
     }
 
