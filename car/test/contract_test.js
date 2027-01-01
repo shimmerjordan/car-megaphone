@@ -206,7 +206,7 @@ check(/playOnDevice\([\s\S]*seq != cabinSeq \|\| SAND\.equals\(mode\)/.test(usbT
 console.log('== 页面');
 const twin = require('../../tools/dups.js')({back, learn, mind, auto, home, guide, guard, morph, credit, jig, song, dash, rev, perm, cockpit, ui});
 check(!twin.length, '动作和函数没有重名，不会一个顶掉另一个', twin.join(' '));
-const what = s => (s.match(/var WHAT = (\[[^\]]+\])/) || [])[1];
+const what = s => [/var WHAT = (\[[^\]]+\])/, /var WHAT_DECK = (\[[^\]]+\])/].map(r => (s.match(r) || [])[1]).filter((x, i, l) => l.length === 2 && x).join(' ');
 check(what(ui) && what(ui) === what(ph), '上报问题，两边列的是同样几种', what(ui));
 check(/Mind\.noId\(s\.toString\(\)\)/.test(java.Diag) && java.Diag.includes('!Mind.whose(n, v)') && /private void put\(String s\) \{[^}]*Mind\.noId\(s\)/.test(java.BlackBox) && /Mind\.noId\(s\.toString\(\)\)/.test(fs.readFileSync(path.join(ROOT, '../phone/src/com/car/talk/phone/Report.java'), 'utf8')), '进日志包的检查结果、黑匣子，都先抹掉蓝牙地址和车架号，账号和车牌不收');
 check(jig.includes("'scene/set', {deck: d}") && java.Scenes.includes('optJSONObject("deck")') && !java.TalkHost.slice(java.TalkHost.indexOf('Set<String> kept()')).slice(0, 900).includes('scene_deck'), '场景里的声音怎么排，车机会存；恢复默认设置时还原');

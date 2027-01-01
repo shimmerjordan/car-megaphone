@@ -512,6 +512,8 @@ const STEPS = {
     await tap('[data-tab=file]'); await sleep(200); check(/已发给作者，编号 R1228-7KQM/.test(await body()), '「文件」里也查得到编号');
     await open('?tell=1&net=0'); await tap('[data-tab=setup]'); await sleep(200); await tap(doing('bug')); await tap(doing('bugWhat:0')); await tap(doing('bugGo')); await sleep(3500); check(/发送失败：连接失败/.test(await text('#sheet')) && await js(`!!document.querySelector('#sheet [data-do=share]')`), '没发出去：说原因，也能发给别人'); await shot('say-bad');
     await tap(doing('bugAgain')); await sleep(1800); check(/编号 R1228-7KQM/.test(await text('#sheet')), '再发一次不用重新打包'); await tap(doing('close'));
+    await open('?tell=1&deck=1'); await tap('[data-tab=setup]'); await sleep(200); await tap(doing('bug')); await sleep(200); check(await js(`document.querySelectorAll('#sheet .pick button').length`) === 18, '车机开着仪表盘：多出座舱的六类'); await shot('say-deck');
+    await tap(doing('bugWhat:14')); await sleep(100); check(/哪一路/.test(await js(`document.querySelector('#bug_text').placeholder`)), '摄像头没画面：提示写哪一路'); await tap(doing('bugGo')); await sleep(300); check((await js('__phone.say')).what === '摄像头没画面', '带的是那一类');
     await open('?x=1'); await tap('[data-tab=setup]'); await sleep(200); await tap(doing('bug')); await tap(doing('bugWhat:7')); await sleep(100); check(await js(`document.querySelector('#bug_text').placeholder`) === '车型、年款、动力，原车车外有没有喇叭', '适配新车型：提示要写什么'); await shot('say-car'); await tap(doing('bugWhat:8')); await sleep(100);
     check(/车内试听/.test(await js("document.querySelector('#bug_text').placeholder")), '车内没声音会提示补充试听结果');
     await tap(doing('bugWhat:10')); await sleep(100);

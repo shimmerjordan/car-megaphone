@@ -358,6 +358,8 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await line('测画面快慢'); check(await wait(`/正在测“越野”，第 1 个，一共 12 个/.test($('.scroll').textContent)`), '测画面快慢，写着测到哪了'); await line('测画面快慢'); check(await wait(`/跟不上的：机甲舱/.test($('.scroll').textContent)&&/31 帧，卡/.test($('.scroll').textContent)`), '测完写着哪几套跟不上'); await shot('deck-check');
       await change('S.safe=true'); check(await wait(`/正在安全模式/.test($('.scroll').textContent)`), '安全模式在这里也能解除'); await press('.scroll ' + on('safeOff')); check(await wait('!S.safe'), '解除了');
       await clean('设置');
+      check(!/上报问题/.test(await word('.scroll')), '不能直接发给作者的安装包：不放上报'); await js(`__mock.d.tell=true;pullSetup();1`); await item('media'); await item('check'); await line('上报问题');
+      check(await till(`tab==='setup'&&page==='bug'&&/座舱数据不对/.test(document.querySelector('.detail .scroll').textContent)`), '诊断里点上报，直接到喊话那边的上报页');
     },
 
     /* 文件：进出文件夹、选、复制、移动、改名、删 */

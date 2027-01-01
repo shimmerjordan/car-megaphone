@@ -998,6 +998,10 @@ const STEPS = {
     check(await till(`!__mock.deck.want&&!document.body.classList.contains('duo')&&!document.querySelector('[data-do="deckSide:deck"]')`), '关掉：马上恢复原来的界面');
     await go(base + '&deck=1&side=cockpit', '.dk iframe');
     check(await till(`DK.frame&&DK.frame.className==='on'`), '上次停在座舱，再打开还在座舱');
+    /* 开着的时候，上报多出座舱的几类 */
+    await go(base + '&deck=1', '#stage'); await js(`__mock.d.tell=true;pullSetup();1`); await sleep(300); await js(`go('setup');page='bug';V.setup.paint();1`); await sleep(200);
+    check(await js(`document.querySelectorAll('.detail .pick button').length`) === 18 && /座舱数据不对/.test(await text('.detail .scroll')), '开着仪表盘：上报问题多出座舱的六类'); await shot('deck-bug');
+    await tap('[data-do="bugGo:14"]'); check(await till(`/编号/.test(document.querySelector('#sheet').textContent)`, 4000) && await js('__mock.d.told') === '摄像头没画面', '点一类就发，带的是那一类', await js('__mock.d.told')); await js('closeSheet();1');
     await go(base + '&deck=again', '#stage'); await set();
     check(await line('重新安装') && !await js(`document.body.classList.contains('duo')`), '装着的安装包太旧：请重新安装，没装好不显示座舱');
     await go(base + '&deck=os', '#stage'); await set();

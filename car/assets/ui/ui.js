@@ -854,7 +854,7 @@ var P = {
   bug: function () {
     return line('实际车型', bugCarText() || '按实际年款选择，和已选模板分开记录', btn('bugCar', '选填'))
       + '<p class="para">点一个最接近的，就会连同日志发给作者。发送后会显示编号。</p><div class="pick three">'
-      + WHAT.map(function (t, i) { return '<button data-do="bugGo:' + i + '">' + t + '</button>'; }).join('') + '</div>'
+      + bugPick(WHAT, 0) + '</div>' + (S.deck.on ? '<div class="sub">座舱</div><div class="pick three">' + bugPick(WHAT_DECK, WHAT.length) + '</div>' : '')
       + (bug && bug.no ? line('编号 ' + esc(bug.no), '刚才发送的，询问进展时请提供编号') : '')
       + '<div class="qrbug"><img class="px" src="community.png"><div><h2>扫码进群与反馈</h2><p>手机扫码打开交流页，加入车友群反馈问题或提交新车型适配。</p></div></div>'
       + '<p class="para">需要补充说明，可用手机端「设置 → 上报问题」。</p><p class="para">' + LOGS + '</p>';
@@ -1093,6 +1093,9 @@ function diagSheet() {
 var LOGS = '日志包含车辆状态和信号、操作记录、设备名称、局域网地址和文件名，不含录音和密钥。';
 /** 上报的是哪种问题，和手机端一样。bug 是这一次的：i 选的哪种，no 编号，bad 没发出去的原因 */
 var WHAT = ['停不下来', '不该响的响了', '该响的没响', '车外没声音', '连不上', '装不上、更新不了', '卡住、闪退', '适配新车型', '车内没声音', '喊话断续', '双闪不循环', '别的'], bug = null;
+/** 仪表盘功能开着时多出来的几类，接在上面那些后面数 */
+var WHAT_DECK = ['座舱数据不对', '仪表、HUD 画面不对', '摄像头没画面', '车机变卡、黑屏', '投不上、自己收回', '导航、歌词不对'];
+function bugPick(list, from) { return list.map(function (t, i) { return '<button data-do="bugGo:' + (from + i) + '">' + t + '</button>'; }).join(''); }
 var BUG_CAR = [
   ['车型和年款', ['未选择', '25 款坦克 300', '23 款坦克 500', '24 款坦克 500', '其他车型']],
   ['动力类型', ['未选择', 'Hi4-T', 'Hi4-Z', '燃油', '其他']],
@@ -1117,7 +1120,7 @@ function bugSheet(i) {
     if (bug.bad) return '<p class="para">发送失败：' + esc(bug.bad) + '。</p><p class="para">车机不能上网时，可以用手机端「设置 → 上报问题」。</p><div class="foot">' + btn('close', '取消') + btn('bugGo:' + bug.i, '重试', 'hi') + '</div>';
     return '<p class="para">正在收集日志并发送，约半分钟。只读取，不改动车辆。</p>';
   });
-  api('report', {what: WHAT[i] + (bugCarText() ? '\n车主选择的' + bugCarText() : '')}).then(function (d) {
+  api('report', {what: WHAT.concat(WHAT_DECK)[i] + (bugCarText() ? '\n车主选择的' + bugCarText() : '')}).then(function (d) {
     mine.no = d.no;
     mine.bad = d.ok ? '' : d.error || '车机没有回应';
     if (bug === mine && sheetPaint) sheetPaint();

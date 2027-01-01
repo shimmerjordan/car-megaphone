@@ -1065,6 +1065,8 @@ function quitSheet() {
  */
 var LOGS = '日志包含车辆状态和信号、操作记录、设备名称、局域网地址和文件名，不含录音和密钥。';
 var WHAT = ['停不下来', '不该响的响了', '该响的没响', '车外没声音', '连不上', '装不上、更新不了', '卡住、闪退', '适配新车型', '车内没声音', '喊话断续', '双闪不循环', '别的'], bug = {what: '', text: '', reach: '', go: false};
+/** 仪表盘功能开着时多出来的几类，接在上面那些后面数 */
+var WHAT_DECK = ['座舱数据不对', '仪表、HUD 画面不对', '摄像头没画面', '车机变卡、黑屏', '投不上、自己收回', '导航、歌词不对'];
 /** 重画之前先把写了一半的收好 */
 function bugKeep() { ['text', 'reach'].forEach(function (k) { var e = $('#bug_' + k); if (e) bug[k] = e.value; }); }
 function logJob() { return Q.jobs.filter(function (x) { return x.kind === 'log'; }).pop(); }
@@ -1072,14 +1074,20 @@ var BUG_HINT = {
   '适配新车型': '车型、年款、动力，原车车外有没有喇叭',
   '车内没声音': '车内试听、声浪和车外分别有没有声音（可不填）',
   '喊话断续': '用手机还是车机喊话，什么时候卡顿（可不填）',
-  '双闪不循环': '用的哪段声音、时长、是否打开循环响（可不填）'
+  '双闪不循环': '用的哪段声音、时长、是否打开循环响（可不填）',
+  '座舱数据不对': '哪一项，显示多少，车上实际多少',
+  '仪表、HUD 画面不对': '用的哪个模板，哪里不对（可不填）',
+  '摄像头没画面': '哪一路，画面上写着什么，之前开过原车影像没有（可不填）',
+  '车机变卡、黑屏': '几点，当时开着什么，多久以后好的（可不填）',
+  '投不上、自己收回': '仪表还是 HUD，页面上写着什么（可不填）',
+  '导航、歌词不对': '用的哪个地图、哪个播放器（可不填）'
 };
 function bugSheet() {
   var j = logJob();
   bug.go = !!j && j.told && (j.state === 'wait' || j.state === 'run');
   sheet('上报问题', function () {
     var j = logJob(), run = !j || j.state === 'wait' || j.state === 'run';
-    if (!bug.go) return '<div class="pick">' + WHAT.map(function (t, i) { return '<button class="' + (t === bug.what ? 'cur' : '') + '" data-do="bugWhat:' + i + '">' + t + '</button>'; }).join('') + '</div><div style="height:.1rem"></div>'
+    if (!bug.go) return '<div class="pick">' + (deckHas() ? WHAT.concat(WHAT_DECK) : WHAT).map(function (t, i) { return '<button class="' + (t === bug.what ? 'cur' : '') + '" data-do="bugWhat:' + i + '">' + t + '</button>'; }).join('') + '</div><div style="height:.1rem"></div>'
       + '<textarea class="field" id="bug_text" maxlength="500" placeholder="' + (BUG_HINT[bug.what] || '时间、操作、听到什么（可不填）') + '">' + esc(bug.text) + '</textarea><div style="height:.1rem"></div>'
       + '<input class="field" id="bug_reach" maxlength="60" autocomplete="off" placeholder="联系方式（可不填）" value="' + esc(bug.reach) + '">'
       + '<p class="para">' + (Q.tell ? '只发给作者。' : '') + LOGS + (on() ? '' : '现在没连车机，只有手机的日志。') + '</p>'
@@ -1413,7 +1421,7 @@ var Do = {
   logGo: function () { api('me/logs').then(pull); },
   share: function () { api('me/share'); },
   bug: bugSheet,
-  bugWhat: function (i) { bugKeep(); bug.what = WHAT[i]; sheetPaint(); },
+  bugWhat: function (i) { bugKeep(); bug.what = WHAT.concat(WHAT_DECK)[i]; sheetPaint(); },
   bugGo: function () {
     bugKeep();
     if (!bug.what) return toast('请先选一个最接近的');

@@ -137,7 +137,7 @@ public final class Cams implements Eyes.Back, Around.Host {
         lock = c.prefs.str("camLock", "");
         Map<String, Object> m = Json.obj(c.prefs.raw("camMark"));
         if (!m.isEmpty()) {
-            lock = "上次打开摄像头后，" + (c.pf.bootId().equals(Json.str(m, "boot", "")) ? "应用突然退出了" : "车机重启了") + "。自己熄火或者刚更新的话，点“再试”就行";
+            lock = "上次打开摄像头后，" + (c.pf.bootId().equals(Json.str(m, "boot", "")) ? "应用突然退出了" : "车机重启了") + "。自己熄火或者刚更新的话，点“再试一次”就行";
             c.prefs.set("camMark", null, "camLock", lock);
             c.box.warn("摄像头", lock);
         }

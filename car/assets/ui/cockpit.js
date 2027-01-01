@@ -207,7 +207,10 @@ var Mega = window.Mega = {
   perm: function (id) { return api('permission', {id: id}); },
   full: deckFull,
   isFull: function () { return DK.full; },
-  go: function (v) { if (v === 'talk') deckSide('talk'); else deckGo(v); }
+  /** 能不能直接把日志发给作者，自己编译的不能 */
+  tell: function () { return !!(U && U.tell); },
+  /** 换页。bug 是喊话那边「设置」里的上报问题 */
+  go: function (v) { if (v === 'bug') { go('setup'); Do.page('bug'); } else if (v === 'talk') deckSide('talk'); else deckGo(v); }
 };
 
 // ------------------------------------------------------------------ 设置里的「仪表盘」

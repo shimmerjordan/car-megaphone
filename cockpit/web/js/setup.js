@@ -41,7 +41,7 @@ const PAGES = {
   heat: ['wheel', '方向盘加热', () => heat().service ? heatText(heat()) : '要先打开', () => '替你点一下空调画面里的按钮', () => {
     const h = heat(), off = h.busy || !h.linked;
     return h.service ? row(heatText(h), h.msg || (!h.linked ? '实车数据没连上' : h.on == null ? '点一下就知道了' : '挂 P 挡停稳时能用'), (h.on === false ? '' : btn('关掉', 'heat', '', '', off)) + (h.on === true ? '' : btn('打开', 'heat', '1', 'hi', off)))
-      + row('找不到按钮？', '打开空调画面再点它，然后上报日志', btn('记下来', 'heatDump'))
+      + row('找不到按钮？', '打开空调画面再点它，然后上报问题', btn('记下来', 'heatDump'))
       : row('要先打开“无障碍”', '鸣野靠它找到空调画面里的加热按钮。在系统设置里把“鸣野”打开', btn('去打开', 'heatOpen', '', 'hi'));
   }],
   media: ['pic', '图片和视频', () => (S.media || []).length ? S.media.length + ' 个' : '还没有', () => '在仪表上轮着放', mediaList],
@@ -50,6 +50,7 @@ const PAGES = {
     const b = S.bench || {}, l = (b.rows || []).filter(q => q.fps != null), bad = l.filter(q => q.fps < 45).map(q => q.name);
     const note = b.on ? '正在测“' + b.name + '”，第 ' + (b.done + 1) + ' 个，一共 ' + b.of + ' 个' : l.length ? (bad.length ? '跟不上的：' + bad.join('、') : '都跟得上') + '。' + b.when.slice(0, 11) + ' 测的' : '停好车、投着仪表的时候测，一共两分钟左右';
     return (S.safe ? row('正在安全模式', SAFE, btn('解除', 'safeOff', '', 'hi')) : '')
+      + (Mega && Mega.tell && Mega.tell() ? row('上报问题', '连同日志发给作者', '', 'page', 'bug') : '')
       + row('测画面快慢', note, btn(b.on ? '停下' : '开始', 'bench', b.on ? '' : '1'))
       + (l.length ? '<div class=now>' + l.map(q => '<div><div class=d>' + esc(q.name) + '</div><div class=t>' + Math.round(q.fps) + ' 帧' + (q.fps < 45 ? '，卡' : '') + '</div></div>').join('') + '</div>' : '')
       + row('演示数据', '没连上车也能看效果，开动以后自己关', seg('demo', S.set.demo || '', [['', '关'], ['drive', '行驶'], ['trail', '越野'], ['park', '停车']], 'demo'))

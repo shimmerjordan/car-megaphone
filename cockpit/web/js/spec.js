@@ -61,7 +61,7 @@ function valSheet(k) {
     return (now ? '<p class=para>' + esc(now) + '。</p>' : '') + l.map(w => {
       const on = w.from.filter(q => q.n).sort((a, b) => (b.use ? 1 : 0) - (a.use ? 1 : 0)), no = w.from.filter(q => !q.n).map(q => q.at).filter((t, i, a) => a.indexOf(t) === i);
       return (l.length > 1 ? sub(esc(w.name)) : '') + on.map(q => one(w, q)).join('') + (no.length ? '<p class=para>没有收到：' + esc(no.join('、')) + '</p>' : '');
-    }).join('') + '<p class=para>和原车仪表上的对着看。说了不对的就不再用，上报日志时会带上。</p>';
+    }).join('') + '<p class=para>和原车仪表上的对着看。说了不对的就不再用，上报问题时会带上。</p>';
   };
   Sheet.open({id: 'val', title: Values.title(k), html, on: {say: v => sdo('say', {id: v.slice(1), on: v[0] === '1'}).then(() => { askAt = 0; say(v[0] === '1' ? '好，开始用它' : '好，不用它了'); }, e => say(e.error))}});
 }

@@ -81,7 +81,7 @@ function web(set) {
 }
 function draw() { if (!S || !PICKS) return; paint(); Sheet.paint(); }
 
-const SAFE = '座舱刚才连着几次没开起来，先不投屏、不连车。解除后再试，还是这样就上报日志';
+const SAFE = '座舱刚才连着几次没开起来，先不投屏、不连车。解除后再试，还是这样就上报问题';
 const source = n => S.sources.filter(q => q.name === n)[0];
 /** 缺系统权限的，去鸣野的权限那里给；别的数据来源自己知道怎么办 */
 const PERM = {'定位': 'place', '存储': 'store', '音乐': 'song'};
