@@ -563,9 +563,10 @@ final class CapTests {
             FakeKeys keys = new FakeKeys();
             keys.car = k -> k.equals("car.basic.window_status") ? "{1,9,1,26}" : k.equals(KeyFeed.HELLO) ? "2" : "<null>";
             Map<String, Double> car = new java.util.concurrent.ConcurrentHashMap<>(Map.of("rpm", 812.5, "dH", 0.0));
-            try (FakeBus b = new FakeBus(); Rig r = new Rig(true, keys, b); TellTests.Post post = new TellTests.Post(TellTests::taken)) {
+            try (FakeBus b = new FakeBus(); Rig r = new Rig(true, keys, b)) {
                 b.car = k -> car.getOrDefault(k, Double.NaN);
-                r.s.machine.tell = new com.cockpitlab.core.net.Tell(post.at, "k");
+                byte[][] got = {null};
+                r.s.machine.mail = f -> { got[0] = java.nio.file.Files.readAllBytes(f.toPath()); return "R0102-AB2C"; };
                 r.parked();
                 UiTests.tap(r.s, "采集");
                 UiTests.tap(r.s, "开始");
@@ -619,12 +620,13 @@ final class CapTests {
                 UiTests.tap(r.s, "发给作者");
                 UiTests.tap(r.s, "再点一次");
                 T.await("发出去", 8000, () -> !Json.str(r.c.reports.state(), "id", "").isEmpty());
-                page(r, null, "已发给作者，编号 R");
+                page(r, null, "已发给作者，编号 R0102-AB2C");
                 Map<String, byte[]> sent = new TreeMap<>();
-                try (java.util.zip.ZipInputStream y = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(post.got.get(0).get("file")))) { for (ZipEntry e; (e = y.getNextEntry()) != null; ) sent.put(e.getName(), y.readAllBytes()); }
+                try (java.util.zip.ZipInputStream y = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(got[0]))) { for (ZipEntry e; (e = y.getNextEntry()) != null; ) sent.put(e.getName(), y.readAllBytes()); }
                 yes(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(r.pack().toPath()), sent.get("采集/" + r.pack().getName())), "采集包走了样 " + sent.keySet());
                 eq("【座舱】采集\n", new String(sent.get(com.cockpitlab.core.net.Reports.SAY), StandardCharsets.UTF_8));
                 yes(sent.containsKey("report.json"), "没有诊断报告");
+                yes(!new File(r.s.platform().dir(), "tell.zip").exists(), "发完没有收走打好的包");
             }
         });
         flow("刚录完就点“存到下载目录”，存的是新包，不是上一个", () -> {

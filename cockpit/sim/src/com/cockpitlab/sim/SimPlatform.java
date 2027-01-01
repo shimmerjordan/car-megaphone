@@ -69,8 +69,9 @@ public final class SimPlatform implements Platform {
         /** 给没给悬浮窗权限，小窗是不是开不出来；手机、小图现在看着几路 */
         volatile boolean windowAllowed = true, failPane;
         final java.util.concurrent.atomic.AtomicInteger camsOpen = new java.util.concurrent.atomic.AtomicInteger();
-        /** 上报日志发到哪里 */
-        volatile com.cockpitlab.core.net.Tell tell;
+        /** 收件的人是假的，给它包，它给编号。null 是这个安装包不能直接发 */
+        volatile Mail mail;
+        interface Mail { String take(File zip) throws java.io.IOException; }
 
         public Machine(File dir) { this.dir = dir; }
 
@@ -190,7 +191,8 @@ public final class SimPlatform implements Platform {
 
     @Override public com.cockpitlab.core.cam.Eyes eyes() { return eyes; }
 
-    @Override public com.cockpitlab.core.net.Tell tell() { return m.tell; }
+    @Override public boolean tells() { return m.mail != null; }
+    @Override public String tell(File zip) throws java.io.IOException { return m.mail.take(zip); }
 
     @Override public String install(File apk) {
         m.lastInstall = apk.getName();

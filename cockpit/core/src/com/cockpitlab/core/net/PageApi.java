@@ -105,7 +105,6 @@ public final class PageApi {
             }
         });
         if (act.equals("files")) return c.desk.act(m, who);
-        if (act.equals("tell")) return c.reports.act(m);
         if (act.equals("spec")) return spec(m);
         if (act.equals("keys")) return c.onUi(new Callable<Object>() { @Override public Object call() { c.keys(Json.bool(m, "on", true)); return state(); } });
         // 有哪些主题、模板、颜色，名字都从这里来
@@ -174,7 +173,7 @@ public final class PageApi {
         for (Map.Entry<String, Cockpit.Src> e : c.sources().entrySet())
             src.add(Json.map("name", e.getKey(), "state", e.getValue().state, "action", e.getValue().action));
         Map<String, Object> r = Json.map("version", c.pf.version(), "outs", outs, "screens", scr, "sources", src, "demo", c.sig.isDemo(), "qnx", c.qnxOn(), "bus", c.busOn(), "keys", c.keysOn(), "spec", c.cars.brief(),
-                "parked", c.truth.parked(c.pf.up()), "auto", c.autoEnabled(), "held", c.held(), "safe", c.guard.safeMode(), "fgOnly", c.foregroundOnly(), "capture", c.cap.phase(), "say", Arrays.asList(c.ui.said()), "wall", c.wallNote(), "bench", c.benchFacts(), "set", c.web(), "hudSeen", c.live.get("hudFw") != null, "layouts", c.layouts(), "media", c.media.list(), "mediaMax", MediaBox.MAX_BYTES, "steerHeat", c.steerHeat.state(), "cams", c.cams.state(), "job", c.desk.state(), "tell", c.reports.state(),
+                "parked", c.truth.parked(c.pf.up()), "auto", c.autoEnabled(), "held", c.held(), "safe", c.guard.safeMode(), "fgOnly", c.foregroundOnly(), "capture", c.cap.phase(), "say", Arrays.asList(c.ui.said()), "wall", c.wallNote(), "bench", c.benchFacts(), "set", c.web(), "hudSeen", c.live.get("hudFw") != null, "layouts", c.layouts(), "media", c.media.list(), "mediaMax", MediaBox.MAX_BYTES, "steerHeat", c.steerHeat.state(), "cams", c.cams.state(), "job", c.desk.state(),
                 "song", Json.map("online", c.song.online(), "asked", c.song.asked()));
         Extra e = extra;
         // 平台自己的状况：用哪种画法，能不能用系统的选图

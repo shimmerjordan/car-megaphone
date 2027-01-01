@@ -63,7 +63,7 @@ final class Front {
             // 鸣野打包日志时要的：报告和日志，个人信息已经去掉
             case "report": {
                 File f = new File(app.getCacheDir(), "cockpit-report.zip");
-                try (FileOutputStream s = new FileOutputStream(f)) { s.write(c.reports.zip(null)); }
+                c.reports.zip(f);
                 return Json.map("path", f.getPath());
             }
             // 现在能不能换新版：在开车、在采集就先不换

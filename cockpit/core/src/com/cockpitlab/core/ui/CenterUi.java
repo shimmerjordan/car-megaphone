@@ -815,7 +815,7 @@ public final class CenterUi {
         final boolean on = Boolean.TRUE.equals(tell.get("on")), sending = Boolean.TRUE.equals(tell.get("busy"));
         String sent = Json.str(tell, "id", ""), why = Json.str(tell, "why", "");
         para(a.isEmpty() ? "录好的包会出现在这里。" : sending ? "正在发给作者。" : !sent.isEmpty() ? "已发给作者，编号 " + sent : !why.isEmpty() ? "没有发出去：" + why
-                : on ? "车架号、位置、电话这些都涂掉了，可以直接发给作者。" : "手机上的座舱助手连着时，会自己把包下载过去。没有手机就存到车机下载目录，再用文件管理拷到 U 盘。", sx, 150, side, 28, SUB, 3);
+                : on ? "车架号、位置、电话这些都涂掉了，可以直接发给作者。" : "先存到车机下载目录，再用手机「座舱 → 文件」取走，或者拷到 U 盘。", sx, 150, side, 28, SUB, 3);
         beginPane("packs", sx, 270, side, lh - 300, a.size() * 208);
         for (int i = 0; i < a.size(); i++) {
             final File f = a.get(i);
@@ -853,7 +853,7 @@ public final class CenterUi {
     }
 
     private void sendPack(final File f) {
-        try { c.reports.act(Json.map("what", "采集", "pack", f.getName())); }
+        try { c.reports.send(f.getName()); }
         catch (Exception e) { toast(e.getMessage()); }
     }
 

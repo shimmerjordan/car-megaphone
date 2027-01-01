@@ -5,7 +5,6 @@ import com.cockpitlab.core.cap.Capture;
 import com.cockpitlab.core.cap.Tape;
 import com.cockpitlab.core.gfx.Gfx;
 import com.cockpitlab.core.guard.Guard;
-import com.cockpitlab.core.net.Tell;
 
 import java.io.Closeable;
 import java.io.File;
@@ -96,8 +95,11 @@ public interface Platform extends Guard.Clock {
     /** 摄像头和小窗。没有就返回 null */
     default Eyes eyes() { return null; }
 
-    /** 能直接把日志发给作者。这个安装包没有收件地址时返回 null */
-    default Tell tell() { return null; }
+    /** 这个安装包能不能把日志直接发给作者 */
+    default boolean tells() { return false; }
+
+    /** 把日志包发给作者，返回编号。要上网，不能在界面线程上；发不出去时，抛的话能直接给人看 */
+    default String tell(File zip) throws IOException { throw new IOException("这个安装包不能直接上报"); }
 
     /** 仓库里的一个文字文件，path 从仓库最外面算起。要上网，不能在界面线程上；取不到时，抛的话能直接给人看 */
     default String repo(String path) throws IOException { throw new IOException("这里不能上网"); }

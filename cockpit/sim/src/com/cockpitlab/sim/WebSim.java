@@ -335,8 +335,6 @@ public final class WebSim implements HttpServer.Handler {
             // 副屏的画面报的情况，车上是 WebOut 收的
             case "stat" -> app().stat(Json.str(m, "out", ""), Json.obj(m.get("stat")));
             case "window" -> sim.machine.windowAllowed = Json.bool(m, "ok", true);
-            // 上报日志发到哪里：电脑上假的收件箱。不写就是不能直接发
-            case "tell" -> sim.machine.tell = Json.str(m, "to", "").isEmpty() ? null : new com.cockpitlab.core.net.Tell(Json.str(m, "to", ""), "sim");
             case "caps" -> { return caps(); }
             case "replay" -> {
                 stopReplay();

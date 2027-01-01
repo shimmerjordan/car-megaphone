@@ -5,6 +5,7 @@ import android.content.Intent;
 
 import com.car.talk.link.AppVersion;
 import com.car.talk.link.Own;
+import com.car.talk.link.Tell;
 import com.car.talk.link.Update;
 import com.cockpitlab.car.Host;
 
@@ -16,6 +17,7 @@ import java.io.InputStream;
 /** 座舱的几个进程要向鸣野要的东西。这个类在座舱的进程里用，不在主进程里，别碰 TalkHost、Log 这些 */
 final class CockpitHost implements Host {
     private final Context c;
+    private boolean told;
 
     CockpitHost(Context c) { this.c = c; }
 
@@ -28,6 +30,12 @@ final class CockpitHost implements Host {
     @Override public int code() { return AppVersion.CODE; }
     @Override public String repo(String path) throws IOException { return Update.repo(path); }
     @Override public Intent home(Context x) { return BoardActivity.cockpit(x); }
+    /** 收件的地址主进程取过，这个进程里要自己取一次 */
+    @Override public synchronized boolean tells() {
+        if (!told) { Tell.load(c); told = true; }
+        return Tell.on();
+    }
+    @Override public String tell(File zip) throws IOException { tells(); return Tell.send(zip); }
 
     @Override public void stuck(String why) {
         try (FileOutputStream o = new FileOutputStream(last(c))) { o.write(why.getBytes("UTF-8")); o.getFD().sync(); }

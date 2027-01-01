@@ -90,7 +90,7 @@ final class RunTests {
                 yes(d.box.after(0, 1000).stream().anyMatch(l -> l.tag.equals("上次") && l.msg.contains("OutOfMemoryError")), "日志里没有崩溃");
                 // 报告里也有
                 String car = "", json = "";
-                ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(d.reports.zip(null)));
+                ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(d.reports.zip()));
                 for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
                     if (e.getName().equals(Reports.CAR)) car = new String(z.readAllBytes(), "UTF-8");
                     if (e.getName().equals("report.json")) json = new String(z.readAllBytes(), "UTF-8");

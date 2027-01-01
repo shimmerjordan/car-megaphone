@@ -383,6 +383,8 @@ final class AndroidPlatform implements Platform {
     @Override public String model() { return Build.MODEL; }
     @Override public String build() { return Build.DISPLAY; }
     @Override public String repo(String path) throws IOException { return App.host().repo(path); }
+    @Override public boolean tells() { return App.host().tells(); }
+    @Override public String tell(File zip) throws IOException { return App.host().tell(zip); }
     @Override public Keys keys() { return new CarKeys(app.getPackageName()); }
     @Override public int adbPort() { return 5555; }
     @Override public void collect(Capture.Shelf s) { new Collect(app, this).all(s); }

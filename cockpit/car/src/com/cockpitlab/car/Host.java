@@ -3,6 +3,7 @@ package com.cockpitlab.car;
 import android.content.Context;
 import android.content.Intent;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -17,6 +18,10 @@ public interface Host {
     int code();
     /** 仓库里的一个文字文件，path 从仓库最外面算起。要上网，会等；取不到时，抛的话能直接给人看 */
     String repo(String path) throws IOException;
+    /** 能不能把日志包直接发给作者 */
+    boolean tells();
+    /** 发给作者，返回编号。要上网，会等；发不出去时，抛的话能直接给人看 */
+    String tell(File zip) throws IOException;
     /** 点通知要打开的界面 */
     Intent home(Context c);
     /** 界面卡死，这个进程马上要自己结束 */

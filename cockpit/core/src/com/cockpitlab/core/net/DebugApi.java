@@ -78,7 +78,7 @@ public final class DebugApi implements HttpServer.Handler {
             c.files.send(f, q, r);
         }
         else if (at.equals("GET /api/report")) r.json(report());
-        else if (at.equals("GET /api/report.zip")) r.bytes(200, "application/zip", c.reports.zip(null));
+        else if (at.equals("GET /api/report.zip")) r.bytes(200, "application/zip", c.reports.zip());
         else if (at.equals("GET /api/files")) r.json(Json.map("items", c.files.list(q.q("root", ""), q.q("path", ""))));
         else if (at.equals("POST /api/files")) r.json(c.desk.act(q.json(), who));
         else if (at.equals("GET /api/stat")) {
@@ -121,7 +121,7 @@ public final class DebugApi implements HttpServer.Handler {
             File f = c.files.resolve("captures", Json.str(m, "name", ""), false);
             bad = f.isFile() && c.cap.delete(f) ? null : "没有这个包";
         } else if (what.equals("tell")) {
-            c.reports.act(Json.map("what", "采集", "text", Json.str(m, "text", ""), "pack", Json.str(m, "name", "")));
+            c.reports.send(Json.str(m, "name", ""));
             bad = null;
         } else bad = c.cap.act(what);
         if (bad != null) throw new Halt(409, bad);
