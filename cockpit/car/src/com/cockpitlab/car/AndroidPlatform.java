@@ -8,8 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.Point;
 import android.hardware.Sensor;
 import android.hardware.SensorManager;
@@ -36,10 +34,8 @@ import com.cockpitlab.core.cap.Capture;
 import com.cockpitlab.core.cap.Tape;
 import com.cockpitlab.core.json.Json;
 import com.cockpitlab.core.net.HttpServer;
-import com.cockpitlab.core.theme.Theme;
 import com.cockpitlab.droid.Pack;
 
-import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
@@ -224,12 +220,6 @@ final class AndroidPlatform implements Platform {
         return windows.isEmpty();
     }
 
-    @Override public byte[] grab(String screen, int width) {
-        if (screen.equals(Theme.CENTER)) return activity == null ? null : Shots.of(activity.getWindow(), width);
-        WebOut w = pages.get(screen);
-        return w == null || w.ended() ? null : w.shot();
-    }
-
     @Override public byte[] asset(String path) {
         try (java.io.InputStream in = Pack.open(path)) {
             java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
@@ -263,18 +253,6 @@ final class AndroidPlatform implements Platform {
     }
 
     @Override public void runUi(Runnable r) { ui.post(r); }
-
-    @Override public byte[] render(int w, int h, boolean jpeg, Draw d) {
-        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        try {
-            if (jpeg) b.eraseColor(0xFF000000);
-            Canvas c = new Canvas(b);
-            d.draw(new AGfx().on(c), w, h);
-            ByteArrayOutputStream o = new ByteArrayOutputStream(w * h / 6);
-            b.compress(jpeg ? Bitmap.CompressFormat.JPEG : Bitmap.CompressFormat.PNG, 82, o);
-            return o.toByteArray();
-        } finally { b.recycle(); }
-    }
 
     @Override public Map<String, Object> facts() {
         Map<String, Object> m = Json.map("platform", "Android", "maker", Build.MANUFACTURER, "model", Build.MODEL, "device", Build.DEVICE,
@@ -334,9 +312,6 @@ final class AndroidPlatform implements Platform {
     boolean open(Intent i) { return go(i); }
 
     @Override public CarEyes eyes() { return eyes; }
-
-    /** 更新和安装都由鸣野管，座舱不碰 */
-    @Override public String install(File apk) { throw new IllegalStateException("装不了。用车机自带的文件管理打开它"); }
 
     @Override public void askText(String title, String initial, final TextBack back) {
         Activity a = activity;

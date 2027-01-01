@@ -52,7 +52,7 @@ public abstract class OutService extends Service {
 
     private final Binder door = new Binder() {
         @Override protected boolean onTransact(int code, Parcel d, Parcel r, int flags) throws RemoteException {
-            if (code < Wire.OPEN || code > Wire.CAMSAY) return super.onTransact(code, d, r, flags);
+            if (code != Wire.OPEN && code != Wire.CLOSE && code != Wire.CAMSAY) return super.onTransact(code, d, r, flags);
             d.enforceInterface(Wire.TAG);
             if (getCallingUid() != Process.myUid()) throw new SecurityException("只认自己");
             if (code == Wire.OPEN) {
@@ -65,13 +65,9 @@ public abstract class OutService extends Service {
                 r.writeNoException();
                 r.writeInt(Process.myPid());
             } else if (code == Wire.CLOSE) leave("");
-            else if (code == Wire.CAMSAY) {
+            else {
                 final String slot = d.readString(), text = d.readString();
                 ui.post(() -> { if (!leaving && cams != null) cams.said(slot, text); });
-            } else {
-                byte[] b = shot();
-                r.writeNoException();
-                r.writeByteArray(b);
             }
             return true;
         }
@@ -189,15 +185,6 @@ public abstract class OutService extends Service {
         @JavascriptInterface public void probe() {
             ui.post(() -> { if (!leaving) Probe.run(pres.getWindow(), web, (two, three, seen) -> { if (!leaving) web.evaluateJavascript("probed(" + two + "," + three + ",'" + seen + "')", null); }); });
         }
-    }
-
-    // ------------------------------------------------------------ 截图，给手机调试看
-
-    private byte[] shot() {
-        final Presentation p = pres;
-        final VideoSlot v = video;
-        byte[] b = p == null || leaving ? null : Shots.of(p.getWindow(), 0, v == null ? null : v.under());
-        return b == null ? new byte[0] : b;
     }
 
     // ------------------------------------------------------------ 退出

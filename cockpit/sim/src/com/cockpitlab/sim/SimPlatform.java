@@ -6,11 +6,7 @@ import com.cockpitlab.core.cap.Tape;
 import com.cockpitlab.core.gfx.Gfx;
 import com.cockpitlab.core.json.Json;
 
-import javax.imageio.ImageIO;
-import java.awt.Color;
-import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
@@ -43,7 +39,6 @@ public final class SimPlatform implements Platform {
         /** 不再取画面的那块屏，-1 表示都正常 */
         private volatile int jammed = -1;
         private volatile long jammedAt;
-        public volatile String lastInstall = "";
         public volatile Consumer<String> onPanic = w -> { };
         volatile AskText asker = (t, i, b) -> b.text(i);
         /** 假 QNX 和假 ADB 在哪里。默认是没人听的端口，等于没开 */
@@ -161,22 +156,6 @@ public final class SimPlatform implements Platform {
         return b;
     }
 
-    @Override public byte[] render(int w, int h, boolean jpeg, Draw d) throws Exception {
-        BufferedImage b = paint(w, h, false, d);
-        if (jpeg) {
-            BufferedImage o = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-            Graphics2D g = o.createGraphics();
-            g.setColor(Color.BLACK);
-            g.fillRect(0, 0, w, h);
-            g.drawImage(b, 0, 0, null);
-            g.dispose();
-            b = o;
-        }
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        if (!ImageIO.write(b, jpeg ? "jpg" : "png", out)) throw new IllegalStateException("编码失败");
-        return out.toByteArray();
-    }
-
     /** 网页、车型档案这些文件在哪 */
     static volatile File home = new File(".");
 
@@ -193,11 +172,6 @@ public final class SimPlatform implements Platform {
 
     @Override public boolean tells() { return m.mail != null; }
     @Override public String tell(File zip) throws java.io.IOException { return m.mail.take(zip); }
-
-    @Override public String install(File apk) {
-        m.lastInstall = apk.getName();
-        return "仿真器：真车上会打开系统安装界面 " + apk.getName();
-    }
 
     @Override public void askText(String title, String initial, TextBack back) {
         m.asker.ask(title, initial, s -> runUi(() -> back.text(s)));

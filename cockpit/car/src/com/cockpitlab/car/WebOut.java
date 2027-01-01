@@ -211,12 +211,6 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
         return m;
     }
 
-    /** 屏上现在的样子，JPEG。没有就返回 null。不能在主线程上调用，要等一两帧 */
-    byte[] shot() {
-        byte[] b = Wire.call(remote, Wire.SHOT, null, Parcel::createByteArray);
-        return b == null || b.length == 0 ? null : b;
-    }
-
     // ------------------------------------------------------------ 画面进程说的话，在 Binder 线程上
 
     @Override protected boolean onTransact(int code, Parcel d, Parcel r, int flags) throws RemoteException {

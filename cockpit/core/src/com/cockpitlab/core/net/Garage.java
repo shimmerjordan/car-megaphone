@@ -120,20 +120,6 @@ public final class Garage {
         return l;
     }
 
-    /** 手机送来的车衣图片，手机上已经缩好了。认得出是图片才换上 */
-    static void wrap(final Cockpit c, byte[] b) throws Exception {
-        boolean jpg = b.length > 3 && b[0] == (byte) 0xff && b[1] == (byte) 0xd8, png = b.length > 8 && b[0] == (byte) 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G', webp = b.length > 12 && b[0] == 'R' && b[1] == 'I' && b[8] == 'W' && b[9] == 'E';
-        if (!jpg && !png && !webp) throw new Halt(400, "这不是图片");
-        File f = new File(dir(c), "wrap"), part = new File(f.getPath() + ".part");
-        if (!f.getParentFile().isDirectory() && !f.getParentFile().mkdirs()) throw new IOException("建不了文件夹");
-        FileOutputStream o = new FileOutputStream(part);
-        try { o.write(b); o.getFD().sync(); } finally { o.close(); }
-        if (f.exists() && !f.delete() || !part.renameTo(f)) throw new IOException("图片存不进去");
-        c.onUi(new java.util.concurrent.Callable<Object>() {
-            @Override public Object call() { return c.web(Json.map("wrap", Long.toString(c.pf.wall()))); }
-        });
-    }
-
     private static Object cars(File dir) {
         List<Object> l = new ArrayList<Object>();
         File[] a = new File(dir, "cars").listFiles();

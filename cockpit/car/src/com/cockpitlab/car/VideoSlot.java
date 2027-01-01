@@ -339,9 +339,6 @@ final class VideoSlot {
         return s;
     }
 
-    /** 正在用的 SurfaceView：取窗口的画面时取不到它，要另外取 */
-    SurfaceView under() { View v = view; return lit && v instanceof SurfaceView ? (SurfaceView) v : null; }
-
     // ------------------------------------------------------------ 停
 
     /** 放完一段。最后一帧留着，等网页说下一段；一秒没说就收掉 */

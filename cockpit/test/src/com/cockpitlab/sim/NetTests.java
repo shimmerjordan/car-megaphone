@@ -171,7 +171,10 @@ final class NetTests {
                 // 刚插上的 U 盘，过几秒就认出来
                 r.s.machine.advance(5000);
                 List<Object> roots = Json.arr(d.go("list", "disk", "path", "").get("roots"));
-                eq("inbox shared disk usb-1234-ABCD media themes images captures logs", roots.stream().map(o -> Json.str(Json.obj(o), "id", "")).collect(Collectors.joining(" ")));
+                eq("shared disk usb-1234-ABCD media captures logs", roots.stream().map(o -> Json.str(Json.obj(o), "id", "")).collect(Collectors.joining(" ")));
+                // 以前留下的几个，里面有东西才列出来
+                Files.write(new File(r.c.pf.inbox(), "以前收到的.txt").toPath(), rnd(5));
+                eq("inbox", Json.str(Json.obj(Json.arr(d.go("list", "disk", "path", "").get("roots")).get(0)), "id", ""));
                 eq(403, code(() -> d.go("delete", "usb-1234-ABCD", "paths", List.of("歌.mp3"))));
                 eq(403, code(() -> d.go("copy", "disk", "paths", List.of("Music"), "toRoot", "usb-1234-ABCD", "toPath", "")));
                 d.go("copy", "usb-1234-ABCD", "paths", List.of("歌.mp3"), "toRoot", "disk", "toPath", "Music");

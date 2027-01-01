@@ -13,7 +13,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.List;
 
 /**
  * 鸣野（主进程）和座舱（:cockpit）之间说的话。两边是同一个安装包里的代码，编号写在一处就够。
@@ -21,12 +20,12 @@ import java.util.List;
  */
 public final class Gate {
     static final String TAG = "com.cockpitlab.car.Gate";
-    /** 鸣野 → 座舱。HELLO 认一下，互相报版本；CALL 办一件事；PULL 要新数据；FRONT 座舱的界面在不在前面；LINES 替它读的日志；EYE、BLIND 要、不要一块摄像头；LEAVE 收拾干净退出 */
-    static final int HELLO = 1, CALL = 2, PULL = 3, FRONT = 4, LINES = 5, EYE = 6, BLIND = 7, LEAVE = 8;
+    /** 鸣野 → 座舱。HELLO 认一下，互相报版本；CALL 办一件事；PULL 要新数据；FRONT 座舱的界面在不在前面；EYE、BLIND 要、不要一块摄像头；LEAVE 收拾干净退出 */
+    static final int HELLO = 1, CALL = 2, PULL = 3, FRONT = 4, EYE = 6, BLIND = 7, LEAVE = 8;
     /** 手机要的，也是鸣野来说。PHONE 办一件事，能办哪些见 PhoneSide；FILE 它要取、要存的文件在哪；SHOW、PICK、HIDE 开始看摄像头、换着看、不看了 */
     static final int PHONE = 9, FILE = 10, SHOW = 11, PICK = 12, HIDE = 13;
-    /** 座舱 → 鸣野。EYESAY 那一块摄像头为什么没有画面；WANT 要替它读哪些程序的日志，空的是不用 */
-    static final int EYESAY = 21, WANT = 22;
+    /** 座舱 → 鸣野。EYESAY 那一块摄像头为什么没有画面 */
+    static final int EYESAY = 21;
     /** EYESAY 里的这一句不光是给人看的：那一格的画布画不上去了，要换一块新的来 */
     public static final String ANEW = "画面接不上了，正在重新来";
     /** 再长就走管道：一次 Binder 来回最多 1 MB，还是几个线程合用的 */
@@ -83,11 +82,6 @@ public final class Gate {
 
     /** 座舱的界面在不在前面 */
     public static void front(IBinder to, final boolean on) { tell(to, FRONT, p -> p.writeInt(on ? 1 : 0)); }
-
-    /** 替它读到的日志，一行一条；ages 是每一行写下来以后过了多久（毫秒）。送不出去返回 false */
-    public static boolean lines(IBinder to, final List<String> l, final long[] ages) {
-        return tell(to, LINES, p -> { p.writeStringList(l); p.writeLongArray(ages); });
-    }
 
     /** 把一块摄像头画到 s 上。seat 是哪个位置，view 是怎么拉直 */
     public static void eye(IBinder to, final String slot, final String seat, final String view, final Surface s, final int w, final int h) {
@@ -157,14 +151,13 @@ public final class Gate {
     public abstract static class Ear extends android.os.Binder {
         /** 那一块摄像头的状况，空的是有画面 */
         protected abstract void eye(String slot, String text);
-        /** 要替它读哪些程序的日志 */
-        protected abstract void want(List<String> programs);
 
         @Override protected final boolean onTransact(int code, Parcel d, Parcel r, int flags) throws RemoteException {
-            if (code != EYESAY && code != WANT) return super.onTransact(code, d, r, flags);
+            if (code != EYESAY) return super.onTransact(code, d, r, flags);
             d.enforceInterface(TAG);
             if (getCallingUid() != android.os.Process.myUid()) throw new SecurityException("只认自己");
-            if (code == EYESAY) { String s = d.readString(); eye(s, d.readString()); } else want(d.createStringArrayList());
+            String s = d.readString();
+            eye(s, d.readString());
             return true;
         }
     }

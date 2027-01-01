@@ -28,7 +28,6 @@ import com.cockpitlab.core.sig.Needs;
 
 import java.io.IOException;
 import java.io.OutputStream;
-import java.util.List;
 
 /**
  * 座舱的前台服务，在 :cockpit 这个进程里：读数据、投副屏、收摄像头都靠它。没事可做就自己退出，进程也跟着走，不占内存。
@@ -181,12 +180,6 @@ public final class CockpitService extends Service {
                     return true;
                 }
                 case Gate.FRONT: { final boolean on = d.readInt() != 0; h.post(() -> seen(on)); return true; }
-                case Gate.LINES: {
-                    List<String> l = d.createStringArrayList();
-                    d.createLongArray();
-                    if (l != null) for (String s : l) c.qnxFeed.lent(s);
-                    return true;
-                }
                 case Gate.EYE: {
                     final String slot = d.readString(), seat = d.readString(), view = d.readString();
                     final int w = d.readInt(), h2 = d.readInt();

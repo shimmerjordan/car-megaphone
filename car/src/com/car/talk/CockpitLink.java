@@ -296,8 +296,6 @@ final class CockpitLink implements ServiceConnection {
 
     private final Gate.Ear voice = new Gate.Ear() {
         @Override protected void eye(String slot, String text) { Ear e = ear; if (e != null) e.eye(slot, text); }
-        /** 它的日志自己登录去读 */
-        @Override protected void want(List<String> programs) { }
     };
 
     /** 办一件事：一句 JSON 进，一句 JSON 出。没起来就叫起来，会等，不能在主线程上 */

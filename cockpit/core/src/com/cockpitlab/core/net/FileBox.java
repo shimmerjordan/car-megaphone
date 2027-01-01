@@ -24,6 +24,8 @@ public final class FileBox {
     private static final Set<String> SYSTEM = new HashSet<String>(Arrays.asList("android", "alarms", "dcim", "documents", "download", "movies", "music", "notifications", "pictures", "podcasts", "ringtones"));
     /** 排列的先后。U 盘跟在车机存储后面 */
     private static final List<String> ORDER = Arrays.asList("inbox", "shared", "disk", "usb", "media", "themes", "images", "captures", "logs");
+    /** 以前留下的：收到的文件、旧版主题和它的图片。现在没有地方往里放了，空的就不列 */
+    private static final Set<String> OLD = new HashSet<String>(Arrays.asList("inbox", "themes", "images"));
 
     private static final class Root {
         final String label;
@@ -63,9 +65,15 @@ public final class FileBox {
         List<Object> a = new ArrayList<Object>();
         for (String id : ids) {
             Root r = roots.get(id);
-            if (r != null) a.add(Json.map("id", id, "name", r.label, "write", r.writable, "free", r.dir.getUsableSpace(), "all", r.dir.getTotalSpace()));
+            if (r != null && !(OLD.contains(id) && empty(r.dir))) a.add(Json.map("id", id, "name", r.label, "write", r.writable, "free", r.dir.getUsableSpace(), "all", r.dir.getTotalSpace()));
         }
         return a;
+    }
+
+    private static boolean empty(File d) {
+        File[] f = d.listFiles();
+        if (f != null) for (File x : f) { String[] in = x.isDirectory() ? x.list() : null; if (in == null || in.length > 0) return false; }
+        return true;
     }
 
     public String label(String root) { Root r = roots.get(root); return r == null ? root : r.label; }

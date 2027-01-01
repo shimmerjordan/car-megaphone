@@ -71,17 +71,8 @@ public interface Platform extends Guard.Clock {
 
     void runUi(Runnable r);
 
-    /** 离屏画一张图并编码。jpeg 为 false 时用 PNG */
-    byte[] render(int w, int h, boolean jpeg, Draw d) throws Exception;
-
-    /** 屏上真正显示的画面，JPEG，最宽 width。没有自己的画面在上面，或者取不到，返回 null */
-    default byte[] grab(String screen, int width) { return null; }
-
     /** 随应用带着的文件，比如 web/art/thumb/cat.webp。没有就返回 null */
     default byte[] asset(String path) { return null; }
-
-    /** 替手机在中控页上点一下，位置是 0~1。中控页不在前面时返回 false，由核心自己的界面来接 */
-    default boolean tap(float fx, float fy) { return false; }
 
     /** 在中控页和“采集和调试”之间换。应用不在前面时返回 false */
     default boolean tools(boolean on) { return false; }
@@ -107,9 +98,6 @@ public interface Platform extends Guard.Clock {
     /** 车机型号和系统版本，用来挑车型配置 */
     default String model() { return ""; }
     default String build() { return ""; }
-
-    /** 装一个安装包。是本应用的新版就自己换上，别的打开系统安装界面，最后一步由人在车机屏幕上确认。返回给用户看的话 */
-    String install(File apk) throws Exception;
 
     void askText(String title, String initial, TextBack back);
 
