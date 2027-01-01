@@ -32,21 +32,20 @@ const Edit = (function () {
 
   me.down = function (e) {
     const b = e.target.closest('.knob'), m = mod(e.target); if (b && m) { G.mode = 'knob'; knob = {m, i: mods().indexOf(m), side: b.dataset.side, from: copy(), el: b, to: null}; b.classList.add('held'); return; }
-    if (m && !e.target.closest('.ex')) wait = setTimeout(() => { wait = 0; if (G.mode === 'wait') { lift(m); G.ate = performance.now() + 1e5; } }, 150);
+    if (m && !e.target.closest('.ex')) wait = setTimeout(() => { wait = 0; if (G.mode === 'wait') lift(m); }, 150);
   };
   me.move = function () {
     if (G.mode === 'lift') { const p = follow(); if (!drag.go && !far()) return true; drag.go = true; target(p[0], p[1]); return true; }
-    if (G.mode === 'wait' && wait && far()) { clearTimeout(wait); wait = 0; const m = mod(document.elementFromPoint(G.x, G.y)); if (m) { lift(m); G.ate = performance.now() + 1e5; return true; } }
+    if (G.mode === 'wait' && wait && far()) { clearTimeout(wait); wait = 0; const m = mod(document.elementFromPoint(G.x, G.y)); if (m) { lift(m); return true; } }
     if (G.mode === 'knob') { const k = knob, c = Panel.cell(), p = page().e.getBoundingClientRect(), X = k.side === 'l' || k.side === 'r', v = ((X ? G.nx - p.left : G.ny - p.top) / scale() / Panel.rem() - c.PAD + c.GAP / 2) / ((X ? c.U : c.V) + c.GAP), to = Math.round(v); if (to !== k.to) { k.to = to; lay(Grid.pull(k.from, k.i, k.side, to), -1); } return true; }
     return false;
   };
   function cancel() { clearTimeout(wait); clearTimeout(aim); wait = 0; if (drag) { drag.m.e.classList.remove('up'); drag.m.e.style.transform = ''; spot.className = ''; $('#stage').appendChild(spot); drag = null; } if (knob) { knob.el.classList.remove('held'); knob = null; } }
   me.up = function () {
-    if (!on()) return false; if (drag) { const m = drag.m; cancel(); m.e.classList.add('glide'); setTimeout(() => m.e.classList.remove('glide'), 200); setTimeout(fresh, 210); G.ate = performance.now() + 80; return true; }
-    if (knob) { const m = knob.m; cancel(); setTimeout(fresh, 190); G.ate = performance.now() + 80; return true; } cancel(); return true;
+    const m = drag && drag.m, k = knob; cancel(); if (m) { m.e.classList.add('glide'); setTimeout(() => m.e.classList.remove('glide'), 200); } if (m || k) setTimeout(fresh, 210); return m || k;
   };
-  me.tap = function (e) {
-    const b = e.target.closest('[data-do]'), m = mod(e.target); if (!m) return me.end(); if (!b) return; const i = mods().indexOf(m); if (b.dataset.do === 'opt') return option(m, i);
+  me.tap = function (t) {
+    const b = t.closest('[data-do]'), m = mod(t); if (!m) return me.end(); if (!b) return; const i = mods().indexOf(m); if (b.dataset.do === 'opt') return option(m, i);
     if (b.dataset.do === 'del') { const l = Grid.drop(items(), i); if (m.i.off) m.i.off(); m.e.remove(); mods().splice(i, 1); const old = items().slice(); old.splice(i, 1); page().s.items = l; l.forEach((o, n) => { const a = old[n], z = mods()[n]; if (!same(a, o)) { z.e.classList.add('glide'); Panel.put(z.e, o); z.stale = true; } }); setTimeout(fresh, 190); }
   };
 

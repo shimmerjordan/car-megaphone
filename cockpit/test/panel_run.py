@@ -195,6 +195,9 @@ def play(t, url, shots):
     check(t.till("!!T.d.querySelector('.m-say .air')"), '正在响的那一句是橙色')
     t.tap('.m-say [data-do]'); check(len(did('stop')) == 1 and len(did('say')) == 1, '再点一下停', [did('stop'), did('say')])
     t.js('did.length = 0; 1'); t.press(t.at('.m-say [data-do]', 1), 750); check(did('say') == [['say:s1']] and not t.js("T.d.querySelector('#toast').className"), '开着车按久了一点，照样播', [did('say'), t.js("T.text('#toast')")]); t.tap('.m-say [data-do]', 1)
+    p = t.at('.m-say [data-do]', 1); t.js('did.length = 0; 1'); t.slide(p, (p[0] + 9, p[1] + 34), 90); time.sleep(.15); check(did('say') == [['say:s1']], '按的时候手指滑开一点，还在这个键上，照样算', did('say')); t.tap('.m-say [data-do]', 1)
+    t.js('did.length = 0; 1'); t.slide(p, (p[0], p[1] - 260), 90); time.sleep(.15); check(not did('say') and not did('open') and t.js(page) == 'city', '滑出这个键再松手，不算', [did('say'), t.js(page)])
+    t.js("did.length = 0; T.d.querySelectorAll('.m-say [data-do]')[2].click(); 1"); check(did('say') == [['say:s2']], '语音助手、辅助功能点的也算，只算一次', did('say')); t.tap('.m-say [data-do]', 2); check(len(did('say')) == 1 and len(did('stop')) == 1, '手指点一下只算一次', [did('say'), did('stop')])
     t.js("words[1] = '您先请'; frames[0].megaChanged(); 1"); check(t.till("T.text('.m-say').includes('您先请')", 1), '常用的几句改了，键跟着变', t.js("T.text('.m-say')"))
     p = t.at('.m-say [data-do]', 1); t.js('did.length = 0; 1'); t.slide((p[0] + 300, p[1]), (p[0] - 800, p[1])); check(t.till(page + " === 'far'") and quiet() and not did('say'), '手指落在喊话键上划走，只翻页，不喊', [t.js(page), did('say')])
     t.press((SIDE + 1100, 500), 700); check(not t.js('T.ed()') and '停好车' in t.js("T.text('#toast')"), '开着车，长按进不了编辑', t.js("T.text('#toast')"))
@@ -295,7 +298,9 @@ def perf(t, url, seconds):
     def settle():
         for _ in range(2): t.call('HeapProfiler.collectGarbage'); time.sleep(.15)
         return now()
-    t.call('Performance.enable'); t.call('HeapProfiler.enable'); ids = list(NAMES); each = seconds / len(ids); show = lambda i: (t.js(f"T.Panel.show('{i}', 0, true)"), time.sleep(1.8))
+    t.call('Performance.enable'); t.call('HeapProfiler.enable'); ids = list(NAMES); each = seconds / len(ids); kind = {'trail': 'trail', 'charge': 'charge', 'park': 'park'}
+    # 每一页放它自己那种演示数据，都从第 10 秒开始：正在加速，变得最快
+    show = lambda i: (t.js(f"T.Live.demo(true, '{kind.get(i, 'drive')}'); T.Live.from = Date.now() / 1000 - 8.2; T.Panel.show('{i}', 0, true)"), time.sleep(1.8))
     t.open(url, 'dark=1&demo=drive'); t.js("T.Panel.get().auto = false; 1")
     for i in ids: show(i)  # 每页先看一遍，图和字都进来了再开始记
     show('city'); a = settle(); rows = []; t0 = time.time()

@@ -25,7 +25,7 @@ const Panel = (function () {
   };
   function build(id) {
     const s = cfg.scenes.filter(x => x.id === id)[0], e = document.createElement('div'); e.className = 'page a-' + s.art; e.style.display = 'none'; e.innerHTML = '<div class=bg><div class=hole></div></div><div class=mods></div>'; e.querySelector('.hole').innerHTML = Skins.art(cfg.style, s.art, W * 100, H * 100); $('#stage').appendChild(e);
-    const p = {id, s, e, bg: e.querySelector('.bg'), hole: new K.Ref(e.querySelector('.hole')), up: e.querySelector('.mods')}; p.l = s.items.map(o => me.make(o, p.up)); const has = l => s.items.some(o => l.indexOf(o.k) >= 0); p.fast = has('speed power tilt head'); p.temp = has('temp'); if (!s.items.length) p.up.innerHTML = '<div class=empty>这一页还是空的<br>长按这里，再点「加一块」</div>'; return pages[id] = p;
+    const p = {id, s, e, bg: e.querySelector('.bg'), hole: new K.Ref(e.querySelector('.hole')), up: e.querySelector('.mods')}; p.l = s.items.map(o => me.make(o, p.up)); const has = l => s.items.some(o => l.indexOf(o.k) >= 0); p.fast = has('speed power'); p.temp = has('temp'); if (!s.items.length) p.up.innerHTML = '<div class=empty>这一页还是空的<br>长按这里，再点「加一块」</div>'; return pages[id] = p;
   }
   const drop = id => { const p = pages[id]; if (!p) return; delete pages[id]; p.l.forEach(m => { if (m.i.off) m.i.off(); }); p.e.remove(); };
   const at = d => { const i = cfg.scenes.findIndex(s => s.id === cur.id) + d; return cfg.scenes[i] ? cfg.scenes[i].id : ''; }, need = id => pages[id] || build(id);
@@ -60,7 +60,7 @@ const Panel = (function () {
   })();
   window.eyeSaid = (slot, t) => Eyes.said(slot, t || '');
 
-  /* ---- 节拍：有车速、姿态这些的一秒二十次，别的十次，停着没事时五次 */
+  /* ---- 节拍：有车速、动力的一秒二十次，别的十次，停着没事时五次 */
   const state = {now: '', want: '', at: 0};
   function tick() {
     timer = 0; if (held || document.hidden) return; const t = now(), slow = t - slowAt >= 480; D = Live.frame();
@@ -93,33 +93,39 @@ const Panel = (function () {
   window.megaChanged = () => { fullIcon(); for (const id in pages) pages[id].l.forEach(m => { if (m.i.mega) m.i.mega(); }); };
   const redo = () => { if (ed()) Edit.end(); me.again(); }; window.setDark = b => { dark = !!b; if (cfg && cfg.tone === 'auto') redo(); };
 
-  /* ---- 手指：滑动换页，长按进编辑，按钮照点 */
-  const G = me.G = {id: null, x: 0, y: 0, mode: '', ate: 0, press: null}, slack = () => min(innerWidth, innerHeight) / 60, own = t => { const e = t.closest('.mod'); return e && cur ? cur.l.filter(m => m.e === e)[0] : null; };
+  /* ---- 手指：滑动换页，长按进编辑，点一下办事。不用浏览器的 click：手指挪开一毫米它就不算了
+     G.mode：wait 刚按下，slip 挪开了一点，swipe 在翻页，hold 按着喊话，lift knob 在拼，dead 不管了 */
+  const G = me.G = {id: null, x: 0, y: 0, mode: '', press: null}, slack = () => min(innerWidth, innerHeight) / 60, own = t => { const e = t.closest('.mod'); return e && cur ? cur.l.filter(m => m.e === e)[0] : null; };
   const stage = $('#stage'); let long = 0, side = null;
   stage.addEventListener('pointerdown', e => {
-    if (G.id != null || !e.isPrimary) return; if (busy) settle(); G.id = e.pointerId; G.x = G.nx = e.clientX; G.y = G.ny = e.clientY; G.t = now(); G.mode = 'wait';
+    if (G.id != null || !e.isPrimary) return; if (busy) settle(); G.id = e.pointerId; G.x = G.nx = e.clientX; G.y = G.ny = e.clientY; G.t = now(); G.mode = 'wait'; G.on = e.target;
     if (ed()) { Edit.down(e); return; } const h = e.target.closest('[data-hold]'), m = h && own(h); if (m) { G.mode = 'hold'; G.press = m; try { h.setPointerCapture(e.pointerId); } catch (x) { /* 手指已经抬了 */ } m.i.hold(true); return; }
     /* 开着车按键按久了，照样算点了一下 */
-    long = setTimeout(() => { if (G.mode !== 'wait') return; const go = moving(); G.btn = go && e.target.closest('button'); G.mode = G.btn ? 'late' : 'dead'; if (G.btn) return; G.ate = now() + 1e5; if (go) return me.say('停好车再编辑'); Edit.begin(e.target); }, 480);
+    long = setTimeout(() => { const go = moving(); if (G.mode !== 'wait' || go && G.on.closest('button')) return; G.mode = 'dead'; if (go) me.say('停好车再编辑'); else Edit.begin(G.on); }, 480);
   });
   addEventListener('pointermove', e => {
     if (e.pointerId !== G.id) return; G.nx = e.clientX; G.ny = e.clientY; if (Edit.move(e)) return; const dx = e.clientX - G.x, dy = e.clientY - G.y;
-    if (G.mode === 'wait' && abs(dx) + abs(dy) > slack()) { clearTimeout(long); G.mode = abs(dx) > abs(dy) * 1.2 && !ed() ? 'swipe' : 'dead'; if (G.mode === 'swipe') { Eyes.off(); busy = 1; side = null; G.x = e.clientX; } }
+    if (G.mode === 'wait' && abs(dx) + abs(dy) > slack()) { clearTimeout(long); G.mode = abs(dx) > abs(dy) * 1.2 && !ed() ? 'swipe' : 'slip'; if (G.mode === 'swipe') { Eyes.off(); busy = 1; side = null; G.x = e.clientX; } }
     if (G.mode !== 'swipe') return; const d = (e.clientX - G.x) / rem, id = at(d < 0 ? 1 : -1), p = id ? need(id) : null; if (p !== side) { if (side) side.e.style.display = 'none'; side = p; if (p) { draw(p, true); p.e.style.display = ''; } } move(cur, p ? d : d * .28); if (p) move(p, d + (d < 0 ? W : -W));
   });
   function up(e) {
-    if (e.pointerId !== G.id) return; clearTimeout(long); G.id = null; const mode = G.mode; G.mode = ''; if (G.ate > now()) G.ate = now() + 80;
+    if (e.pointerId !== G.id) return; clearTimeout(long); G.id = null; const mode = G.mode, ok = e.type === 'pointerup'; G.mode = '';
     if (mode === 'hold') { const p = G.press; G.press = null; p.i.hold(false); return; }
-    if (mode === 'late') { if (e.type === 'pointerup' && G.btn.contains(document.elementFromPoint(e.clientX, e.clientY))) G.btn.click(); G.ate = now() + 80; return; }
-    if (Edit.up(e)) return; if (mode !== 'swipe') return; G.ate = now() + 80;
-    const d = (e.clientX - G.x) / rem, v = d / Math.max(30, now() - G.t) * 1000, yes = side && e.type === 'pointerup' && (abs(d) > W * .22 || abs(v) > 6 && abs(d) > .5), s = d < 0 ? 1 : -1; if (yes) { const old = cur; cur = side; me.hand(cur.id); foot(); go(old, -s * W, 1); go(cur, 0, 1); } else { go(cur, 0, 1); if (side) go(side, s * W, 1); } side = null; clearTimeout(me.land); me.land = setTimeout(settle, 290);
+    if (Edit.up()) return;
+    if (ok && (mode === 'wait' || mode === 'slip')) { const t = document.elementFromPoint(e.clientX, e.clientY), b = G.on.closest('button'); if (t && t.closest('button') === b && (b || mode === 'wait')) setTimeout(tap, 0, t); }
+    if (mode !== 'swipe') return;
+    const d = (e.clientX - G.x) / rem, v = d / Math.max(30, now() - G.t) * 1000, yes = side && ok && (abs(d) > W * .22 || abs(v) > 6 && abs(d) > .5), s = d < 0 ? 1 : -1; if (yes) { const old = cur; cur = side; me.hand(cur.id); foot(); go(old, -s * W, 1); go(cur, 0, 1); } else { go(cur, 0, 1); if (side) go(side, s * W, 1); } side = null; clearTimeout(me.land); me.land = setTimeout(settle, 290);
   }
   addEventListener('pointerup', up); addEventListener('pointercancel', up); document.addEventListener('contextmenu', e => e.preventDefault());
   /* 按着喊话时这一页没了，也要当作松手 */
   const letGo = () => { if (G.press) { G.press.i.hold(false); G.press = G.id = null; G.mode = ''; } }; addEventListener('blur', letGo);
   /* data-do 里写着「做什么:对谁」 */
   const run = (l, b) => { const v = b.dataset.do, k = v.split(':')[0]; if (l[k]) l[k](v.slice(k.length + 1), b); };
-  stage.addEventListener('click', e => { if (now() < G.ate) { e.stopPropagation(); e.preventDefault(); return; } if (ed()) return Edit.tap(e); const b = e.target.closest('[data-do]'), m = own(e.target); if (!m || !m.i.do) return; if (b) run(m.i.do, b); else if (m.i.tap) m.i.do[m.i.tap](); }, true);
+  /* 等这一下的事件都走完再办：办完那里可能换了东西，浏览器补的那一下 click 会点到它上面 */
+  const tap = t => { if (ed()) return Edit.tap(t); const b = t.closest('[data-do]'), m = own(t); if (!m || !m.i.do) return; if (b) run(m.i.do, b); else if (m.i.tap) m.i.do[m.i.tap](); };
+  stage.addEventListener('touchend', e => e.preventDefault(), {passive: false});
+  /* 没有手指的点击：语音助手、辅助功能点的，detail 是 0 */
+  stage.addEventListener('click', e => { if (!e.detail) tap(e.target); });
 
   /* ---- 弹层 */
   const mask = $('#mask'), sheetOn = () => mask.classList.contains('on'); let acts = {};
