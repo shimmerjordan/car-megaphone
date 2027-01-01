@@ -26,11 +26,14 @@ import java.util.Map;
  * 主进程这头：把画面进程叫起来、给它数据、盯着它还在不在画。
  *
  * 画面每一帧都来要一次数据，所以“多久没来要”就是“多久没动”。停在旧车速上的画面比没有画面更危险：
- * 三秒没动就把那个进程收掉、把屏刷干净，先自己重开；几分钟里反复出事才报给核心，由核心收回并上锁。
+ * 三秒没动就把那个进程收掉、把屏刷干净，再自己重开，一次比一次等得久：多半是整台车机在忙，缓过来就好。
+ * 开不出来、自己崩掉的，几分钟里反复出事就报给核心，由核心收回并上锁。
  */
 final class WebOut extends Binder implements Shown, ServiceConnection {
     private static final long START_MS = 20000, QUIET_MS = 3000, LEAVE_MS = 1200, AGAIN_IN = 5 * 60000;
     private static final int AGAIN = 2;
+    /** 重开以前等多久，看五分钟里是第几次。车机正忙时马上重开，只会更忙 */
+    private static final long[] WAIT_MS = {800, 5000, 15000, 30000, 60000};
 
     private final App app;
     private final Cockpit c;
@@ -40,9 +43,11 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
     private final boolean overlay, soft;
     private final Gone gone;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final ArrayDeque<Long> restarts = new ArrayDeque<Long>();
+    /** 五分钟里重开过几次；里面有几次是它自己坏了，不是车机忙 */
+    private final ArrayDeque<Long> restarts = new ArrayDeque<Long>(), faults = new ArrayDeque<Long>();
     private IBinder remote;
-    private boolean bound, closed, ended, killed;
+    private boolean bound, closed, ended, killed, stuck;
+    private long looked, calm;
     private int pid;
     private String bad;
     private Runnable after;
@@ -113,12 +118,18 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
         killed = false;
         long now = SystemClock.uptimeMillis();
         while (!restarts.isEmpty() && now - restarts.peek() > AGAIN_IN) restarts.poll();
-        if (restarts.size() >= AGAIN) { bad = "画面几分钟里停了 " + (AGAIN + 1) + " 次，不再重开。"; return; }
+        while (!faults.isEmpty() && now - faults.peek() > AGAIN_IN) faults.poll();
+        if (!stuck) {
+            if (faults.size() >= AGAIN) { bad = "画面几分钟里停了 " + (AGAIN + 1) + " 次，不再重开。"; return; }
+            faults.add(now);
+        }
+        stuck = false;
+        long wait = WAIT_MS[Math.min(restarts.size(), WAIT_MS.length - 1)];
         restarts.add(now);
-        opened = now;
+        opened = now + wait;
         ready = false;
-        c.box.warn("投屏", name() + "：画面进程没了，重开第 " + restarts.size() + " 次");
-        ui.postDelayed(this::start, 800);
+        c.box.warn("投屏", name() + "：画面进程没了，" + (wait < 1000 ? "" : wait / 1000 + " 秒后") + "重开第 " + restarts.size() + " 次");
+        ui.postDelayed(this::start, wait);
     }
 
     private void unbind() {
@@ -178,13 +189,17 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
     @Override public String trouble() {
         if (closed) return null;
         if (bad != null) return bad;
-        long now = SystemClock.uptimeMillis();
+        long now = SystemClock.uptimeMillis(), gap = now - looked;
+        looked = now;
         // 屏灭了系统就不让画，不算停
         if (display.getState() == Display.STATE_OFF) { seen = opened = now; return null; }
+        // 这里平常半秒来看一次。隔了这么久才来，是整台车机刚才卡住了：先让它缓一秒再说
+        if (gap > 1500) calm = now + 1000;
         long quiet = ready ? now - seen : now - opened;
-        if (quiet < (ready ? QUIET_MS : START_MS)) return null;
+        if (quiet < (ready ? QUIET_MS : START_MS) || now < calm && quiet < 3 * QUIET_MS) return null;
         c.box.warn("投屏", name() + "：" + (ready ? "画面停了 " : "等了 ") + quiet / 1000 + " 秒" + (ready ? "" : "还没出来") + "，收掉重开");
         opened = now;
+        stuck = ready;
         ready = false;
         if (pid != 0) kill(); else bad = "画面进程起不来。";
         return null;
