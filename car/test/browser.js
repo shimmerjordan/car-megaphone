@@ -1094,7 +1094,7 @@ const STEPS = {
     await tap(doing('page:cars'));
     await sleep(300);
     check(/坦克 400 Hi4-T（2024 款）正在使用。车机型号相符，请核对年款/.test(await page()) && /坦克 300（2025 款，适配中）车外喇叭连不上时，声音先在车里放。暂无预设信号/.test(await page()) && /坦克 500（2023 \/ 2024 款，适配中）车外喇叭连不上时/.test(await page()) && /其他车型车外喇叭连不上时/.test(await page()) && !/原厂/.test(await page()), '自带四份，坦克 400 的正用着');
-    check(await js(`(function(){var l=document.querySelector('.list');return l.scrollHeight<=l.clientHeight+1&&l.children.length===(U.tell?11:10)&&l.querySelector('[data-do="page:faq"]')!==null})()`), '左边的设置页一眼看全，含常见问题');
+    check(await js(`(function(){var l=document.querySelector('.list');return l.scrollHeight<=l.clientHeight+1&&l.children.length===(U.tell?12:11)&&l.querySelector('[data-do="page:faq"]')!==null})()`), '左边的设置页一眼看全，含常见问题');
     await shot('cars');
     await tap(doing('carPick'));
     await sleep(500);
@@ -1593,7 +1593,7 @@ const STEPS = {
     check(await js('__mock.d.set.hd') === 2, '听清了才打开高清');
     await js('__mock.d.set.hd=0;__mock.d.now=null');
     await tap(doing('page:faq')); await sleep(120);
-    check(await js("document.querySelectorAll('.qa').length") === 8 && /已经关机/.test(await text('.answer')), '常见问题默认展开锁车偶发无声的原因');
+    check(await js("document.querySelectorAll('.qa').length===FAQ.filter(function(q){return q[1]}).length&&document.querySelectorAll('.faq>.sub').length") === 1 && /已经关机/.test(await text('.answer')), '常见问题默认展开锁车偶发无声的原因，仪表盘的单独一组');
     await tap(doing('faqToggle:0'));
     check(/积热/.test(await text('.answer')), '高音量的使用风险');
     await tap(doing('faqToggle:2'));
@@ -1610,6 +1610,14 @@ const STEPS = {
     check(/登录密码/.test(await text('.answer')) && /关闭 23 端口/.test(await text('.answer')) && /USB 外接声卡/.test(await text('.answer')), '常见问题说明坦克 500 与 25 款坦克 300 适配原厂喇叭的结论与条件');
     await tap(doing('faqToggle:7')); await sleep(100);
     check(/2 针无源/.test(await text('.answer')) && /特斯拉/.test(await text('.answer')) && /VOYAH/.test(await text('.answer')) && /直接并联/.test(await text('.answer')), '常见问题说明更换特斯拉/VOYAH等车外喇叭的可行方式与避坑');
+    /* 别的页上的按钮直接翻到那一条，问题在最上面 */
+    for (const [page, act, say] of [['horn', 'usbGuide', /USB 外接喇叭/], ['deck', 'deckHelp', /怎么打开，怎么关/]]) {
+      await tap(doing('page:' + page)); await sleep(100);
+      if (act === 'usbGuide') await js('Do.usbGuide()'); else await tap(doing(act));          // 接线那个按钮，接着 USB 声卡才有
+      await sleep(150);
+      const q = await js(`(function(){var q=document.querySelector('.qa.current'),r=q.getBoundingClientRect(),b=document.querySelector('.detail .scroll').getBoundingClientRect();return [q.querySelector('button').textContent,Math.round(r.top-b.top)]})()`);
+      check(say.test(q[0]) && Math.abs(q[1]) <= 2, '「' + act + '」翻到常见问题里的那一条', q.join(' ')); await shot('faq-' + act);
+    }
     for (const p of ['voice', 'phone', 'look', 'gen', 'horn', 'ball', 'key', 'faq', 'about']) { await tap(doing('page:' + p)); await sleep(100); await shot('setup-' + p); }
     check(await js(`[].every.call(document.querySelectorAll('.gifts img'),function(i){return i.naturalWidth>200&&i.offsetWidth>300})&&document.querySelectorAll('.gifts img').length`) === 2 && /自愿打赏/.test(await text('.gifts')) && /提意见/.test(await text('.gifts')) && !/不收费|没有打赏|没有捐赠/.test(await text('.detail')), '致谢：自愿的收款码、提意见的入口都在，看得清');
     await tap(doing('notice')); await sleep(700); check(await js('sheetKind') === 'notice' && /侵权/.test(await text('#sheet .body')), '使用声明以后还能再看'); await tap(doing('close')); await sleep(200); check(!await js('sheetPaint'), '看完关得掉');
@@ -1692,7 +1700,7 @@ const STEPS = {
     await sleep(200);
     check(await js(`document.querySelectorAll('.list [data-do="page:bug"]').length`) === 1 && !/上报/.test(await text('.detail')), '「上报问题」在左边单独一项，不在「通用」里');
     const tall = await js(`(function(){var l=document.querySelector('.list'),b=l.lastElementChild.getBoundingClientRect();return [l.children.length,l.scrollHeight-l.clientHeight,b.bottom-innerHeight,b.height]})()`);
-    check(tall[0] === 11 && tall[1] <= 1 && tall[2] <= 1, '左边多了一项，一屏还放得下 ' + tall.map(x => Math.round(x * 100) / 100).join(' '));
+    check(tall[0] === 12 && tall[1] <= 1 && tall[2] <= 1, '左边多了一项，一屏还放得下 ' + tall.map(x => Math.round(x * 100) / 100).join(' '));
     await tap(doing('page:bug'));
     await shot('setup-bug');
     await tap(doing('bugCar')); await tap(doing('bugChoose:0:3')); await tap(doing('bugChoose:1:1')); await tap(doing('close'));

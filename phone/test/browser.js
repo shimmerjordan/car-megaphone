@@ -573,7 +573,7 @@ const STEPS = {
     await tap(doing('page:fx')); await shot('set-fx'); await tap('.back'); await tap('.back');
     await tap(doing('page:link')); await shot('set-link'); await tap(doing('host')); await shot('sheet-host'); await tap(doing('close')); await tap('.back');
     await tap(doing('page:faq')); await sleep(120);
-    check(await js("document.querySelectorAll('.qa').length") === 8 && /已经关机/.test(await text('.answer')), '常见问题默认展开锁车偶发无声的原因');
+    check(await js("document.querySelectorAll('.qa').length===FAQ.filter(function(q){return q[1]}).length&&document.querySelectorAll('.faq>.sub').length") === 1 && /已经关机/.test(await text('.answer')), '常见问题默认展开锁车偶发无声的原因，仪表盘的单独一组');
     await tap(doing('faqToggle:0'));
     check(/积热/.test(await text('.answer')), '高音量的使用风险');
     await tap(doing('faqToggle:2'));

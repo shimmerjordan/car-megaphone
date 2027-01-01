@@ -50,6 +50,7 @@ final class Brief {
         catch (Exception ignore) { }
         s.append("放歌和唱歌：").append(h.musicOn() ? "在车外" : "在车里").append("。K 歌话筒连着 ").append(Sing.get(c).count()).append(" 部。更新：").append(update(h.update().json(AppVersion.NAME))).append('\n');
         s.append("自动播放：").append(AutoPlay.get(c).brief()).append('\n');
+        s.append("仪表盘功能：").append(CockpitLink.get(c).about()).append('\n');
         scenes(Scenes.get(c), s);
         String log = Log.tail(25, LIKE);
         s.append("最近的提醒和错误：").append(log.length() == 0 ? "没有\n" : "\n" + log);

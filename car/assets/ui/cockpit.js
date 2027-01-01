@@ -244,11 +244,13 @@ function deckSet() {
     + (d.old && d.can !== 'os' ? line('请卸载旧的「座舱工坊」', '它的功能已经合并到鸣野。两个一起开会抢仪表屏，也更卡', btn('deckOld', '去卸载', 'hi')) : '')
     + (on && d.can === 'again' ? line('重新安装', '现在装着的安装包还没有这项功能，覆盖安装一次就好，设置都保留', btn('autoAgain:deck', '重新安装', 'hi')) : '')
     + (on && !d.can ? line('座舱', d.up ? '正在运行' : '没有运行，打开座舱或投屏时自动启动', btn('deckSide:deck', '打开', 'hi')) + line('系统权限', '用到哪项才要哪项', btn('page:perm', '查看')) : '')
+    + line('怎么用', '投屏、HUD、摄像头、歌词、方向盘加热', btn('deckHelp', '查看'))
     + '<div class="sub">使用前请知道</div>' + deckTerms();
 }
 
 var DeckDo = {
   deckSide: deckSide,
+  deckHelp: function () { faqShow('仪表盘功能'); },
   deckTurn: function (v) {
     if (v === '1' && S.deck.old) return sheet('先卸载「座舱工坊」', function () {
       return '<p class="para">车机里还装着旧的「座舱工坊」，它的功能已经合并到鸣野。两个一起开会抢仪表屏，也更卡。</p><div class="foot">' + btn('deckOld', '去卸载', 'hi') + btn('deckAnyway', '已经卸载，继续') + '</div>';

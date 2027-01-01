@@ -715,6 +715,15 @@ function pullSetup() {
   });
 }
 
+/** 常见问题翻到一条：问题里有这几个字的第一条 */
+function faqShow(word) {
+  FAQ.some(function (q, i) { if (q[1] && q[0].indexOf(word) >= 0) { faqAt = i; return true; } });
+  page = 'faq';
+  V.setup.paint();
+  var box = $('.detail .scroll');
+  box.scrollTop += $('.qa.current').getBoundingClientRect().top - box.getBoundingClientRect().top;
+}
+
 V.setup = {
   open: function () {
     $('#view').innerHTML = '<div class="list tight"></div><section class="detail"><div class="top"></div><div class="scroll"></div><div class="foot"></div></section>';
@@ -1449,7 +1458,7 @@ var Do = {
   usbPick: function (id) { api('usb', {op: 'pick', id: id}).then(function (d) { if (d.usb && U) U.usb = d.usb; pullSetup(); }); },
   usbScan: function () { api('usb', {op: 'refresh'}).then(function (d) { if (d.usb && U) U.usb = d.usb; pullSetup(); toast(d.usb && d.usb.count ? '找到 ' + d.usb.count + ' 个 USB 音频设备' : '未检测到 USB 声卡'); }); },
   usbTest: function () { api('usb', {op: 'test'}).then(function (d) { if (d.ok) toast('已向 USB 声卡播测试音'); }); },
-  usbGuide: function () { faqAt = 5; page = 'faq'; V.setup.paint(); $('.detail .scroll').scrollTop = 1e6; },
+  usbGuide: function () { faqShow('USB 外接喇叭'); },
   hd: hdSheet, diag: diagSheet, bugGo: bugSheet, bugCar: bugCarSheet,
   bugChoose: function (arg) { var a = arg.split(':'); bugCar[+a[0]] = +a[1]; sheetPaint(); },
   reset: resetSheet, quit: function (how) { quitSheet(how === 'factory'); }, ballPic: picSheet, update: function () { updateSheet(); },

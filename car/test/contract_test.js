@@ -103,7 +103,8 @@ const helps = src => all(/^  (\w+): /gm, src.slice(src.indexOf('var HELP = {'), 
 check(hc.length > 10 && hp.length > 10 && !lack(hc.concat(hp), Object.keys(own.ACTS)).length && !lack(Object.keys(own.ACTS), hc.concat(hp)).length, 'AI 能给的按钮，点了都有反应', '车机 ' + hc.length + ' 种，手机 ' + hp.length + ' 种');
 check(own.SITES.every((s, i) => s.name && (i === own.SITES.length - 1 ? !s.url : /^https:/.test(s.url) && /^https:/.test(s.key) && s.model && own.mindSite(s.url) === i)), '每一家的地址都认得回来', own.SITES.map(s => s.name).join(' '));
 /* 写给 AI 的说明书里提到的页面、按钮，界面上得真有，不然它会指一条走不通的路 */
-const where = {车机: every, 手机: ph + learn + mind + auto + guide + guard + morph + credit + song}, isPage = (who, x) => ["'", '>'].some(q => where[who].includes(q + x));
+const top = path.join(ROOT, '..'), web = path.join(top, 'cockpit/web/js'), deckWeb = [web, web + '/panel'].map(d => fs.readdirSync(d).filter(f => /\.js$/.test(f)).map(f => fs.readFileSync(path.join(d, f), 'utf8')).join('\n')).join('\n'), deckPh = ['deck', 'disk'].map(f => fs.readFileSync(path.join(top, 'phone/assets/ui', f + '.js'), 'utf8')).join('\n');
+const where = {车机: every + deckWeb, 手机: ph + deckPh + learn + mind + auto + guide + guard + morph + credit + song}, isPage = (who, x) => ["'", '>'].some(q => where[who].includes(q + x));
 /** 一段文字里提到的页面，哪些是没有的。每一处都写成 车机「设置 → 手机」 这样；没写哪一端的按 own 算，own 是空的就两端都算 */
 const lostIn = (s, own, all) => {
   const lost = [];
@@ -113,10 +114,12 @@ const lostIn = (s, own, all) => {
 const lost = lostIn(link.Manual, '车机', true);
 check(!lost.length, '写给 AI 的说明书里，页面都真的有', [...new Set(lost)].join('，') || (link.Manual.match(/(车机|手机)「/g) || []).length + ' 处');
 /* 界面、提示、文档里让人去的页面也一样 */
-const bareJava = o => Object.keys(o).filter(k => k !== 'Manual').map(k => o[k].replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')).join('\n'), top = path.join(ROOT, '..'), md = ['README.md'].concat(['development.md', 'cars.md'].map(f => 'docs/' + f));
+const bareJava = o => Object.keys(o).filter(k => k !== 'Manual').map(k => o[k].replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')).join('\n'), md = ['README.md', 'CHANGELOG.md'].concat(['development.md', 'cars.md', 'cockpit.md'].map(f => 'docs/' + f), fs.readdirSync(path.join(top, 'docs/cockpit')).filter(f => /\.md$/.test(f)).map(f => 'docs/cockpit/' + f));
 const pj0 = path.join(ROOT, '../phone/src/com/car/talk/phone'), pjava = {};
 fs.readdirSync(pj0).forEach(f => { pjava[f.replace('.java', '')] = fs.readFileSync(path.join(pj0, f), 'utf8'); });
-const lost2 = lostIn(every + bareJava(java), '车机').concat(lostIn(ph + bareJava(pjava), '手机'), lostIn(learn + mind + auto + guide + guard + morph + credit + song + bareJava(link), ''), ...md.map(f => lostIn(fs.readFileSync(path.join(top, f), 'utf8'), '').map(x => f + ' ' + x)));
+const deckJava = {};
+(function walk(d) { fs.readdirSync(d, {withFileTypes: true}).forEach(f => { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (/\.java$/.test(p)) deckJava[p] = fs.readFileSync(p, 'utf8'); }); })(path.join(top, 'cockpit/core/src'));
+const lost2 = lostIn(every + deckWeb + bareJava(java) + bareJava(deckJava), '车机').concat(lostIn(ph + deckPh + bareJava(pjava), '手机'), lostIn(learn + mind + auto + guide + guard + morph + credit + song + bareJava(link), ''), ...md.map(f => lostIn(fs.readFileSync(path.join(top, f), 'utf8'), '').map(x => f + ' ' + x)));
 check(!lost2.length, '界面、提示、文档里提到的页面都真的有', [...new Set(lost2)].join('，'));
 
 console.log('== 使用声明');
