@@ -68,7 +68,8 @@ public final class PhoneSide {
         if (act.equals("files")) {
             own(Json.str(m, "root", ""));
             if (m.get("toRoot") != null) own(Json.str(m, "toRoot", ""));
-            Map<String, Object> r = c.desk.act(m, WHO);
+            Map<String, Object> r;
+            try { r = c.desk.act(m, WHO); } catch (Halt e) { throw blind(e); }
             if (r.get("roots") != null) r.put("roots", disks(Json.arr(r.get("roots"))));
             return r;
         }
@@ -144,6 +145,8 @@ public final class PhoneSide {
     /** 手机只管整个车机存储和 U 盘。主题、轮播那几个文件夹有自己的规矩，在车机上管 */
     private static boolean disk(String root) { return root.equals("disk") || root.startsWith("usb"); }
     private static void own(String root) throws Halt { if (!root.isEmpty() && !disk(root)) throw new Halt(403, "手机上不能动这里"); }
+    /** 整个存储没有登记，就是系统还没让看。core 里那句“没有这个文件夹：disk”手机上看不懂 */
+    private Halt blind(Halt e) { return e.code == 404 && c.files.label("disk").equals("disk") ? new Halt(403, "车机端没有存储权限，请在车机上打开「鸣野」并允许") : e; }
     private static List<Object> disks(List<Object> all) {
         List<Object> l = new ArrayList<Object>();
         for (Object o : all) if (disk(Json.str(Json.obj(o), "id", ""))) l.add(o);
@@ -158,6 +161,7 @@ public final class PhoneSide {
         return page.say(new Callable<Object>() {
             @Override public Object call() throws Exception {
                 if (!disk(root)) throw new Halt(403, "手机上不能动这里");
+                try { c.files.resolve(root, "", false); } catch (Halt e) { throw blind(e); }
                 if (size < 0) {
                     File f = c.files.resolve(root, path, false);
                     if (f.isDirectory()) throw new Halt(409, "文件夹不能整个取，进去一个一个取");

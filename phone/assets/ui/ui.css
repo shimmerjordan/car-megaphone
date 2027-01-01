@@ -486,6 +486,27 @@ body.light .job.bad .d{color:#B8340F}
 .looks .t{height:.44rem;padding:0 .12rem;line-height:.44rem}
 .looks .cur{background:var(--on);color:var(--onT);font-family:H,sans-serif;font-weight:700;box-shadow:0 0 0 .025rem var(--on)}
 
+/* ---------------------------------------------------------------- 整个车机存储（disk.js） */
+.sub .cut{min-width:0;padding-right:.1rem}
+.row .ic b{font:600 .15rem/1 N,H,sans-serif;color:var(--t2)}
+/* 右边打勾的框：框小，能点的地方大 */
+.ck{flex:none;display:flex;align-items:center;justify-content:center;width:.52rem;height:.52rem;margin:-.06rem -.13rem -.06rem 0}
+.ck i{display:flex;align-items:center;justify-content:center;width:.24rem;height:.24rem;border-radius:.05rem;border:.02rem solid var(--t3)}
+.ck svg{display:none;width:.18rem;height:.18rem}
+.ck.on i{background:var(--on);border-color:var(--on);color:var(--onT)}
+.ck.on svg{display:block}
+.boxbar{flex:none;padding:.1rem .2rem;border-top:1px solid var(--line);background:var(--bg)}
+.boxbar:empty{display:none}
+.boxbar>div{display:flex;align-items:center}
+.boxbar>.all{margin-top:.08rem}
+.boxbar .tx{flex:1;min-width:0;padding-right:.1rem}
+.boxbar .t{font-size:.17rem;line-height:1.4}
+.boxbar .d{font-size:.13rem;line-height:1.45;color:var(--t2)}
+.boxbar .btn{height:.48rem;padding:0 .14rem;font-size:.15rem}
+.boxbar .btn+.btn{margin-left:.06rem}
+.boxbar .all .btn{flex:1 1 auto;padding:0 .04rem}
+.boxbar .prog{display:block}
+
 /* 看摄像头：画面是原生画在网页下面的。这一页是透明的，只写名字、没有画面的原因，放几个按钮。不管深浅都是黑底 */
 #eye{display:none;position:fixed;z-index:3;left:0;top:0;right:0;bottom:0;color:#F2F3F5}
 [data-eye] #eye{display:block}

@@ -308,10 +308,10 @@ final class CockpitLink implements ServiceConnection {
     /** 网页来办事。界面不在前面（盖着系统的弹窗、在看别的软件）时不把座舱叫起来：它没事可做刚退出，网页一问又回来，没完没了 */
     String ask(String json) { return front || gate != null ? call(json) : "{\"error\":\"座舱在后台歇着\",\"rest\":true}"; }
 
-    /** 为什么没办成。b 是刚才找的那一头 */
+    /** 为什么没办成。b 是刚才找的那一头。down：是座舱没起来，不是这件事不行，换个问法也没用 */
     private String sorry(IBinder b) {
         String off = off();
-        return "{\"error\":\"" + (off.length() > 0 ? off : b == null ? worn() ? "座舱连着几次没能启动" : "座舱还没启动好，再试一次" : "座舱刚才断开了，再试一次") + "\"}";
+        return "{\"error\":\"" + (off.length() > 0 ? off : b == null ? worn() ? "座舱连着几次没能启动" : "座舱还没启动好，再试一次" : "座舱刚才断开了，再试一次") + "\",\"down\":true}";
     }
     private String off() { return !wanted() ? "仪表盘没有打开" : !can().isEmpty() ? "要重新安装一次才能用" : ""; }
 

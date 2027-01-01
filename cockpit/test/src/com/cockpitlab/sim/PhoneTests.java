@@ -183,6 +183,20 @@ final class PhoneTests {
                 r.s.quit();
             });
 
+            g.test("系统还没让看存储：说清楚要在车机上给权限，不是一句“没有这个文件夹：disk”", () -> {
+                Ride r = new Ride();
+                eq(null, r.ask("act", "files", "do", "list", "root", "disk", "path", "").get("error"));
+                // 权限没给，平台一块存储也不报
+                r.c.files.look = null;
+                r.c.files.disks(List.of());
+                String why = "车机端没有存储权限，请在车机上打开「鸣野」并允许";
+                eq(why, r.no("act", "files", "do", "list", "root", "disk", "path", ""));
+                eq(why, r.no("act", "files", "do", "count", "root", "disk", "paths", List.of("Download")));
+                eq(why, r.find("disk", "a.jpg", -1).get("error"));
+                eq(why, r.find("disk", "a.jpg", 5).get("error"));
+                r.s.quit();
+            });
+
             g.test("手机来取、来存：在哪、叫什么由核心定，出不了那个文件夹，不盖掉原来的", () -> {
                 Ride r = new Ride();
                 File sd = r.c.pf.disks().get(0).dir;

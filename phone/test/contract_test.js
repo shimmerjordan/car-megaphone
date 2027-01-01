@@ -8,7 +8,7 @@ const read = (f, r) => fs.readFileSync(path.join(r || ROOT, f), 'utf8');
 const java = {};
 fs.readdirSync(SRC).forEach(f => { java[f.replace('.java', '')] = fs.readFileSync(path.join(SRC, f), 'utf8'); });
 const carJava = f => read('src/com/car/talk/' + f + '.java', CAR), update = read('../shared/src/com/car/talk/link/Update.java');
-const ui = read('assets/ui/ui.js'), back2 = read('assets/ui/back.js'), learn = read('assets/ui/learn.js'), mind = read('assets/ui/mind.js'), jig = read('assets/ui/jig.js'), guide = read('assets/ui/guide.js'), auto = read('assets/ui/auto.js'), credit = read('assets/ui/credit.js'), song = read('assets/ui/song.js'), voice = read('assets/ui/voice.js'), guard = read('assets/ui/guard.js'), morph = read('assets/ui/morph.js'), deck = read('assets/ui/deck.js'), every = learn + mind + auto + guide + credit + jig + song + ui + voice + guard + morph + deck, mine1 = ui + deck, css = read('assets/ui/ui.css'), html = read('assets/ui/index.html'), manifest = read('AndroidManifest.xml');
+const ui = read('assets/ui/ui.js'), back2 = read('assets/ui/back.js'), learn = read('assets/ui/learn.js'), mind = read('assets/ui/mind.js'), jig = read('assets/ui/jig.js'), guide = read('assets/ui/guide.js'), auto = read('assets/ui/auto.js'), credit = read('assets/ui/credit.js'), song = read('assets/ui/song.js'), voice = read('assets/ui/voice.js'), guard = read('assets/ui/guard.js'), morph = read('assets/ui/morph.js'), deck = read('assets/ui/deck.js'), disk = read('assets/ui/disk.js'), every = learn + mind + auto + guide + credit + jig + song + ui + voice + guard + morph + deck + disk, mine1 = ui + deck + disk, css = read('assets/ui/ui.css'), html = read('assets/ui/index.html'), manifest = read('AndroidManifest.xml');
 
 let bad = 0;
 function check(ok, name, detail) {
@@ -104,12 +104,12 @@ check(puts1.length >= 8 && puts1.every(k => pf.includes('case "' + k + '":')), '
 check(/j\.kind = "log"/.test(java.Files) && /"log"\.equals\(kind\)/.test(pf), '车机会给日志');
 check(!lack(all(/\bb\.(\w+)/g, back2).concat(all(/\b(?:BG|CB)\.(\w+)/g, ui)), all(/put\("(\w+)"/g, read('../shared/src/com/car/talk/link/Backdrop.java'))).length, '背景的字段原生都给');
 check(/<script src="back\.js"><\/script>\s*<script src="jig\.js"><\/script>\s*<script src="song\.js"><\/script>\s*<script src="ui\.js">/.test(html), '页面先装取景、长按排一排、唱歌，再装界面');
-check(html.indexOf('"deck.js"') > 0 && html.indexOf('"deck.js"') < html.indexOf('"ui.js"'), '座舱那几页也在界面前面装好');
+check(['deck', 'disk'].every(n => html.indexOf('"' + n + '.js"') > 0 && html.indexOf('"' + n + '.js"') < html.indexOf('"ui.js"')), '座舱那几页、管文件的那一页也在界面前面装好');
 
 console.log('== 座舱');
 /* 车机那一头：能做哪几样、回话里有什么，都在座舱核心的这几个类里 */
 const COCKPIT = path.join(ROOT, '../cockpit'), core = f => read('core/src/com/cockpitlab/core/' + f + '.java', COCKPIT), side = core('net/PhoneSide'), says = side + core('sig/SteerHeat') + core('net/FileDesk'), cabin = win.__phone.deckAsk;
-const acts2 = [...new Set(all(/\bact: '(\w+)'/g, deck))];
+const acts2 = [...new Set(all(/\bact: '(\w+)'/g, deck + disk))];
 check(acts2.length > 6 && acts2.every(a => side.includes('act.equals("' + a + '")')), '手机要座舱做的，座舱都肯做', acts2.join(' '));
 const deep = o => o && typeof o === 'object' ? [].concat(...(Array.isArray(o) ? o.map(deep) : Object.keys(o).map(k => [k].concat(deep(o[k]))))) : [], told = [...new Set(deep(cabin({act: 'state'})))];
 check(told.length > 20 && told.every(k => says.includes('"' + k + '"')), '假的座舱说的话和真的一样', told.filter(k => !says.includes('"' + k + '"')).join(' ') || told.length + ' 项');
@@ -122,13 +122,23 @@ check(arts.length > 30 && !lost.length, '每一种都有小图能取', lost.join
 /* 手机上说「在车机的哪里打开」，那里真的得有这几个字 */
 const there = fs.readdirSync(path.join(COCKPIT, 'web/js')).filter(f => f.endsWith('.js')).map(f => read('web/js/' + f, COCKPIT)).join('') + read('assets/ui/cockpit.js', CAR) + read('assets/ui/ui.js', CAR), words = ['影像', '环视摄像头', '手机远程看', '方向盘加热', '去打开', '仪表盘', '启用仪表盘功能', '重新安装', '座舱'];
 check(words.every(x => deck.includes(x) && there.includes(x)), '说到车机上的地方，车机上真的有', words.filter(x => !deck.includes(x) || !there.includes(x)).join(' ') || words.join(' '));
+/* 管文件：要做的几样车机都会，问的时候带的、回话里读的，名字都对得上；假的座舱和真的说一样的话 */
+const diskDo = [...new Set(all(/\bbox(?:Ask|Work|Quick)\('(\w+)'/g, disk).concat(['move', 'copy']))], fdesk = core('net/FileDesk'), fbox = core('net/FileBox');
+check(diskDo.length > 7 && diskDo.every(d => fdesk.includes('d.equals("' + d + '")')), '管文件要做的，车机都会', diskDo.join(' '));
+const handed = [...new Set(all(/\b(root|path|paths|name|toRoot|toPath): /g, disk))];
+check(handed.length === 6 && handed.every(k => fdesk.includes('"' + k + '"')), '说是哪几个文件的写法，车机看得懂', handed.join(' '));
+const askDisk = b => cabin(Object.assign({act: 'files', root: 'disk'}, b)), replied = [...new Set(deep([askDisk({do: 'list', path: 'Download'}), askDisk({do: 'count', paths: ['Download']}), askDisk({do: 'copy', paths: ['Music'], toRoot: 'disk', toPath: 'Movies'})]))];
+check(replied.length > 18 && replied.every(k => (fdesk + fbox).includes('"' + k + '"')), '假的车机存储回的话和真的一样', replied.filter(k => !(fdesk + fbox).includes('"' + k + '"')).join(' ') || replied.length + ' 项');
+const looked = [...new Set(all(/\b(?:q|R|r|d|j)\.(\w+)/g, disk))].filter(k => !/^(n|ok|error|down|length|then|getFullYear|up|state)$/.test(k));
+check(looked.length > 14 && !lack(looked, replied.concat('job')).length, '页面读的文件情况都有', lack(looked, replied.concat('job')).join(' ') || looked.join(' '));
+check(/down/.test(read('src/com/car/talk/CockpitLink.java', CAR)) && /d\.down/.test(disk), '座舱没起来，车机说得清，手机不再一个个文件夹试');
 const ops = [...new Set(all(/\bop: '(\w+)'/g, deck.slice(deck.indexOf('看摄像头 ----------'))).concat(all(/eyePlace\('(\w+)'\)/g, deck), 'place'))];
 check(ops.length > 4 && ops.every(x => (java.Host + java.MainActivity).includes('equals("' + x + '")') || x === 'place' && /b\.has\("at"\)/.test(java.MainActivity)), '看摄像头的每一种吩咐，原生都认得', ops.join(' '));
 
 console.log('== 页面');
-const twin = require('../../tools/dups.js')({back: back2, learn, mind, auto, guide, guard, morph, credit, jig, song, deck, ui});
+const twin = require('../../tools/dups.js')({back: back2, learn, mind, auto, guide, guard, morph, credit, jig, song, deck, disk, ui});
 check(!twin.length, '动作和函数没有重名，不会一个顶掉另一个', twin.join(' '));
-const Do = ui.slice(ui.indexOf('var Do = {')) + mind.slice(mind.indexOf('var MindDo = {')) + auto.slice(auto.indexOf('var AutoDo = {')) + song.slice(song.indexOf('var SongDo = {')) + voice.slice(voice.indexOf('var VoiceDo = {')) + guard.slice(guard.indexOf('var GuardDo = {')) + morph.slice(morph.indexOf('var MorphDo = {')) + deck.slice(deck.indexOf('var DeckDo = {')), acts = all(/data-do="(\w+)[:"']/g, every).concat(all(/\bbtn\('(\w+)/g, every), all(/\b(?:seg|sw)\('(\w+)'/g, song + mine1), all(/data-hold="(\w+)/g, ui));
+const Do = ui.slice(ui.indexOf('var Do = {')) + mind.slice(mind.indexOf('var MindDo = {')) + auto.slice(auto.indexOf('var AutoDo = {')) + song.slice(song.indexOf('var SongDo = {')) + voice.slice(voice.indexOf('var VoiceDo = {')) + guard.slice(guard.indexOf('var GuardDo = {')) + morph.slice(morph.indexOf('var MorphDo = {')) + deck.slice(deck.indexOf('var DeckDo = {')) + disk.slice(disk.indexOf('var DiskDo = {')), acts = all(/data-do="(\w+)[:"']/g, every).concat(all(/\bbtn\('(\w+)/g, every), all(/\b(?:seg|sw)\('(\w+)'/g, song + mine1), all(/data-hold="(\w+)/g, mine1));
 const noAct = acts.filter(a => !new RegExp("(?:^|[\\s,{])'?" + a + "'?\\s*[:,]").test(Do));
 check(!noAct.length, '每个按钮都有动作', noAct.join(' ') || acts.length + ' 种');
 const icons = all(/\b(\w+): 'M/g, ui), want = all(/\bsvg\('(\w+)'\)/g, every).concat(all(/\bbtn\('[^']*'(?: \+ \w+)?, [^()]*?, '[\w ]*', '(\w+)'\)/g, song + mine1));

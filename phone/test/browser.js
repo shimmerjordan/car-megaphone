@@ -1,6 +1,7 @@
 /*
  * 在浏览器里像手指一样点一遍手机端界面，并截图。
  * 用法: node --experimental-websocket phone/test/browser.js <chrome.exe> <输出目录> [只跑某几步,逗号分隔]
+ * THEME=light 用浅色跑一遍，看截图用
  * SLOW=6 把浏览器调慢六倍再跑：GitHub 上的机器慢，按毫秒猜的检查在那边才会不过，这样在自己电脑上就看得出来
  */
 const {spawn} = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
@@ -59,7 +60,7 @@ async function shot(name) {
 }
 function check(ok, what) { console.log((ok ? '  通过  ' : '  失败  ') + what); if (!ok) fails++; }
 const doing = d => `[data-do="${d}"]`, h1 = () => js(`document.querySelector('#stage h1').textContent`), st = () => js(`document.querySelector('#stage').dataset.s`);
-const open = async q => { await go('http://127.0.0.1:' + HTTP + '/' + (q || ''), '#stage'); await sleep(500); await js('document.fonts.ready.then(function(){return 1})'); };
+const open = async q => { await go('http://127.0.0.1:' + HTTP + '/' + (q || '') + (process.env.THEME ? (q ? '&' : '?') + 'theme=' + process.env.THEME : ''), '#stage'); await sleep(500); await js('document.fonts.ready.then(function(){return 1})'); };
 /** 上半屏的字和音波不碰到；放不下时音波不画，也算 */
 const APART = `(function(){var w=document.querySelector('#stage .wv');return getComputedStyle(w).visibility==='hidden'||document.querySelector('#stage .txt').getBoundingClientRect().bottom<=w.getBoundingClientRect().top})()`;
 /** 手机横过来、竖回来 */
@@ -370,6 +371,69 @@ const STEPS = {
     await js('goBack()'); check(!await js('EY.on'), '只有一路时，返回键直接退出来');
   },
   /* 打开软件时有新版 */
+  /* 座舱开着时的「文件」：整个车机存储和 U 盘 */
+  async disk() {
+    const body = () => text('.scroll'), bar = () => text('.boxbar'), head = () => text('.head h1'), names = () => js(`[].map.call(document.querySelectorAll('.scroll [data-do^="boxOpen"] .t'),function(e){return e.textContent}).join()`), acts = () => js(`[].map.call(document.querySelectorAll('.boxbar .btn'),function(b){return b.textContent}).join()`);
+    const nth = n => js(`BX.list.filter(function(q){return q.name===${JSON.stringify(n)}})[0].n`), into = async n => { await tap(doing('boxOpen:' + await nth(n))); await drawn(); }, tick = async n => tap(doing('boxPick:' + await nth(n)));
+    const here = (root, path) => till(`BX.root==='${root}'&&BX.path===${JSON.stringify(path)}&&!!BX.list`), last = () => js(`JSON.stringify(__phone.deck.asked.filter(function(b){return b.act==='files'&&b.do!=='list'}).pop()||0)`), toasted = re => till(`${re}.test(document.querySelector('#toast').textContent)`), sheet = () => text('#sheet');
+    await tap('[data-tab=file]'); check(await till(`document.querySelectorAll('.scroll [data-do^=carFile]').length>1`) && !await js(`!!document.querySelector('[data-do^=box]')`) && /车机的 Download，还剩/.test(await body()) && /传文件到车机/.test(await body()), '座舱没打开：和以前一样，只有 Download');
+    await open('?deck=1'); await tap('[data-tab=file]');
+    check(await here('disk', 'Download') && await head() === 'Download' && await names() === '路书,公路向西.mp3,露营清单.pdf,导航升级.apk,行车记录 2026-12-28.mp4', '打开着：先看 Download，文件夹在前，新的在前'); await shot('disk');
+    check(/传文件到这里/.test(await body()) && /车机存储，剩 23.4 GB/.test(await body()) && !await bar(), '能传到这里，写着还剩多少');
+    await tap(doing('boxBy')); check(/按名字排/.test(await body()) && /^路书,导航升级/.test(await names()), '按名字排'); await tap(doing('boxBy')); check(/按大小排/.test(await body()) && /^路书,行车记录/.test(await names()), '按大小排'); await tap(doing('boxBy'));
+
+    /* 进文件夹、往外走、换一块存储 */
+    await into('路书'); check(await here('disk', 'Download/路书') && await head() === '路书' && /车机存储 › Download，剩/.test(await body()), '进文件夹：写着在哪里');
+    await into('照片'); await here('disk', 'Download/路书/照片'); await tap(doing('boxUp')); await here('disk', 'Download/路书'); await js('goBack()'); await here('disk', 'Download'); await js('goBack()');
+    check(await here('disk', '') && await head() === '文件' && /剩 23.4 GB，共 100.0 GB/.test(await body()) && await js(`document.querySelectorAll('.seg button').length`) === 2, '左上角、返回键都是往外走一层；最外面能换 U 盘'); await shot('disk-top');
+    await into('Android'); check(await here('disk', 'Android') && /这里只能看，不能改/.test(await body()) && !await js(`!!document.querySelector('[data-do=boxNew],[data-do=boxSend]')`), '系统的文件夹：只能看'); await js('goBack()'); await here('disk', '');
+    await tap(doing('boxRoot:1')); check(await here('usb-1234-ABCD', '') && /这里只能看，不能改/.test(await body()) && /剩 12.0 GB，共 28.9 GB/.test(await body()), 'U 盘：不让写的说只能看'); await shot('disk-usb');
+    await tick('保养手册.pdf'); check(await acts() === '全选,取消,存到手机,复制', '只能看的地方：能取、能复制走，不能删'); await tap(doing('boxNone')); await tap(doing('boxRoot:0')); await here('disk', ''); await into('Download'); await here('disk', 'Download');
+
+    /* 选、删 */
+    await tick('公路向西.mp3'); check(/选了 1 个/.test(await bar()) && await acts() === '全选,取消,存到手机,复制,移动,改名,删除', '选一个：能做的都在底下'); await shot('disk-pick');
+    await into('路书'); check(/选了 2 个/.test(await bar()) && await acts() === '全选,取消,复制,移动,删除' && await head() === 'Download', '选着的时候点一行就是再选一个，不进去；有文件夹就不能存到手机'); await shot('disk-pick2');
+    await js('goBack()'); check(!await bar() && await here('disk', 'Download'), '返回键先放下选中的');
+    await js(`[].filter.call(document.querySelectorAll('.scroll [data-hold]'),function(e){return /路书/.test(e.textContent)})[0].id='lp'`); { const [x, y] = await at('#lp'); await touch('touchStart', x, y); await sleep(700); await touch('touchEnd'); await sleep(450); } check(/选了 1 个/.test(await bar()) && await head() === 'Download', '长按也是选中，松手不会再点一下');
+    await tick('露营清单.pdf'); await tap(doing('boxKill')); check(await till('!!sheetPaint') && /删除「(路书|露营清单.pdf)」等 2 个？/.test(await sheet()) && /里面一共 4 个文件，3.5 MB。删掉就没了，车机没有回收站。/.test(await sheet()), '删之前先数：有几个、多大、删了找不回来'); await shot('disk-kill');
+    await tap('#sheet ' + doing('close')); check(/"do":"count"/.test(await last()) && /路书/.test(await names()) && /选了 2 个/.test(await bar()), '不删：什么都没动');
+    await js('__phone.disk.slow=1500'); await tap(doing('boxKill')); await till('!!sheetPaint'); await tap('#sheet ' + doing('boxOk')); check(await last() === '{"act":"files","do":"delete","root":"disk","paths":["Download/路书","Download/露营清单.pdf"]}' && await till(`/正在删除 \\d+%/.test(document.querySelector('.boxbar').textContent)`) && await acts() === '停下', '删得久：看得到做到哪了，能停'); await shot('disk-job');
+    check(await toasted('/删除了 4 个文件/') && await till(`!document.querySelector('.boxbar').textContent`) && await till(`!/路书|露营清单/.test(document.querySelector('.scroll').textContent)`), '删好了：说一声，那几个不在了'); await js('__phone.disk.slow=0');
+    await tick('公路向西.mp3'); await tap(doing('boxKill')); await till('!!sheetPaint'); check(/删除「公路向西.mp3」？/.test(await sheet()) && /^(?!.*里面一共).*1 个文件，8.4 MB。/.test((await sheet()).replace(/\n/g, '')), '只删一个文件：不说“里面”'); await js('goBack()'); await tap(doing('boxNone'));
+
+    /* 新建、改名 */
+    const put = async v => js(`(function(e){e.value=${JSON.stringify(v)}})($('#boxText'))`);
+    await tap(doing('boxNew')); await till('!!sheetPaint'); await shot('disk-new'); await put('公路向西.mp3'); await tap('#sheet ' + doing('boxOk')); check(await toasted('/已经有“公路向西.mp3”了/') && await js('!!sheetPaint'), '新建时重名：说一声，字还在，改了再点');
+    await put('露营'); await tap('#sheet ' + doing('boxOk')); check(await till(`!sheetPaint&&/露营/.test(document.querySelector('.scroll').textContent)`) && await last() === '{"act":"files","do":"mkdir","root":"disk","path":"Download/露营"}', '建好了');
+    await into('导航升级.apk'); check(await till('!!sheetPaint') && /91.9 MB/.test(await sheet()) && /安装包要在车机的文件管理里打开安装/.test(await sheet()) && await js(`[].map.call(document.querySelectorAll('#sheet .btn'),function(b){return b.textContent}).join()`) === '存到手机,复制,移动,改名,删除', '点一个文件：大小、能做什么'); await shot('disk-file');
+    await tap('#sheet ' + doing('boxName')); await till(`!!document.querySelector('#boxText')`); check(await js(`$('#boxText').value`) === '导航升级.apk' && await js(`$('#boxText').selectionEnd`) === 4, '改名：原来的名字在，后缀不选上'); await put('导航.apk'); await tap('#sheet ' + doing('boxOk'));
+    check(await till(`/导航.apk/.test(document.querySelector('.scroll').textContent)`) && await last() === '{"act":"files","do":"rename","root":"disk","path":"Download/导航升级.apk","name":"导航.apk"}', '改好了');
+
+    /* 复制、移动 */
+    await tick('导航.apk'); await tick('公路向西.mp3'); await tap(doing('boxCopy')); check(/复制 2 个到哪里？/.test(await bar()) && /先打开要放的文件夹/.test(await bar()) && await acts() === '取消,放这里' && !await js(`!!document.querySelector('.ck,[data-do=boxSend]')`), '复制：先打开要放的文件夹'); await shot('disk-clip');
+    await js('goBack()'); await here('disk', ''); await tap(doing('boxRoot:1')); await here('usb-1234-ABCD', ''); check(/这里放不了，换个文件夹/.test(await bar()) && await acts() === '取消', '不让写的 U 盘：说放不了');
+    await tap(doing('boxRoot:0')); await here('disk', ''); await into('Music'); await here('disk', 'Music'); await tap(doing('boxPut')); check(await toasted('/复制了 2 个文件/') && await till(`/公路向西 \\(2\\).mp3/.test(document.querySelector('.scroll').textContent)`) && await last() === '{"act":"files","do":"copy","root":"disk","paths":["Download/导航.apk","Download/公路向西.mp3"],"toRoot":"disk","toPath":"Music"}', '放下了：重名的自动加编号，不覆盖');
+    await into('山脊线.flac'); await till('!!sheetPaint'); await tap('#sheet ' + doing('boxMove')); await tap(doing('boxPut')); check(await toasted('/本来就在这里/') && /移动 1 个到哪里？/.test(await bar()), '没成：说为什么，要移动的还拿着');
+    await js('goBack()'); await here('disk', ''); await into('Movies'); await here('disk', 'Movies'); await js('__phone.disk.slow=4000'); await tap(doing('boxPut')); await till(`/正在移动/.test(document.querySelector('.boxbar').textContent)`); await tap(doing('boxStop')); check(await toasted('/已停下/') && await till(`!document.querySelector('.boxbar').textContent`), '移动到一半能停'); await js('__phone.disk.slow=0');
+
+    /* 传到这里、取回手机 */
+    await tap(doing('boxSend')); check(await till(`/已放进车机的「Movies」/.test(document.querySelector('.scroll').textContent)`) && await js('__phone.kind') === 'disk' && await till(`BX.list.some(function(q){return q.name==='公路向西.mp3'})`), '传到正看着的文件夹，传完列表里就有'); await shot('disk-sent');
+    await into('沙漠日落.mp4'); await till('!!sheetPaint'); await tap('#sheet ' + doing('boxGet')); check(await js('JSON.stringify(__phone.want)') === '{"kind":"disk","name":"沙漠日落.mp4","size":214748364,"root":"disk","path":"Movies/沙漠日落.mp4"}' && await toasted('/正在存到手机的「下载」/'), '存到手机');
+    await tap(doing('boxAll')).catch(() => 0); await tick('沙漠日落.mp4'); await tick('公路向西.mp3'); await js(`window.__got=[];(function(f){__phone.api['me/get']=function(b){__got.push(b.path);return f(b)}})(__phone.api['me/get']);1`); await tap(doing('boxGet')); check(await till(`__got.length===2`) && await js('__got.sort().join()') === 'Movies/公路向西.mp3,Movies/沙漠日落.mp4' && !await bar(), '选几个一起存到手机');
+
+    /* 文件多；U 盘拔了；座舱没起来；断开；车机上关掉了 */
+    await js(`(function(d){for(var i=0;i<450;i++)d['录音 '+(1000+i)+'.wav']=[1000+i,i/50]})(__phone.spot('disk','Music'))`); await js('goBack()'); await here('disk', ''); await into('Music'); await here('disk', 'Music');
+    check(await js(`document.querySelectorAll('.scroll [data-do^=boxOpen]').length`) === 200 && /还有 254 个，接着显示/.test(await body()), '文件多：先列 200 个'); await tap(doing('boxMore')); check(await js(`document.querySelectorAll('.scroll [data-do^=boxOpen]').length`) === 454, '接着显示');
+    await js(`document.querySelector('.scroll').scrollTop=1500`); await js(`boxGo('disk','')`); await js(`boxGo('disk','Music')`); check(await till(`document.querySelector('.scroll').scrollTop>1400`), '退出去再回来，还在原来的地方');
+    await js(`boxGo('usb-1234-ABCD','歌')`); await here('usb-1234-ABCD', '歌'); await js(`__phone.disk.usb=false`); await js('boxAgain()'); check(await till(`/U 盘已经拔掉了/.test(document.querySelector('.scroll').textContent)`) && await js(`!!document.querySelector('[data-do=boxRe]')`), '看着的时候拔了：说拔掉了'); await shot('disk-gone');
+    await tap('[data-tab=talk]'); await tap('[data-tab=file]'); check(await here('disk', ''), '再进来：U 盘不在了，回到车机存储');
+    await js(`__phone.deck.down='座舱连着几次没能启动'`); await tap('[data-tab=talk]'); await tap('[data-tab=file]'); check(await till(`/现在只能看 Download座舱连着几次没能启动/.test(document.querySelector('.scroll').textContent)&&document.querySelectorAll('.scroll [data-do^=carFile]').length>1`), '座舱起不来：还能看 Download，写着为什么'); await shot('disk-down');
+    await js(`__phone.deck.down=''`); await tap(doing('boxTry')); check(await here('disk', '') && await till(`/共 100.0 GB/.test(document.querySelector('.scroll').textContent)`), '再试：又能看整个存储');
+    await js(`boxGo('disk','Movies')`); await tap(doing('boxNew')); await till('!!sheetPaint'); await js(`__phone.d.phase='lost';__me()`); check(await till(`!sheetPaint&&/连上车机才能传文件/.test(document.querySelector('.scroll').textContent)&&!document.querySelector('.boxbar').textContent`), '断开了：弹层收掉，说要先连接');
+    await js(`__phone.d.phase='on';__me()`); check(await here('disk', 'Movies') && await till(`/沙漠日落/.test(document.querySelector('.scroll').textContent)`), '又连上：还是刚才的文件夹');
+    await js(`__pickNext=[{id:9,name:'说明书.pdf',size:1000,type:'application/pdf'}];__picked(__pickNext,true)`); check(await here('disk', 'Download') && await js('__phone.kind') === 'file', '从别的软件分享来的：放进 Download，也打开那里');
+    await js('__mock.deck.want=false;__me()'); check(await till(`document.querySelectorAll('.scroll [data-do^=carFile]').length>1&&!document.querySelector('.scroll [data-do^=boxOpen]')`), '车机上关掉了：变回只有 Download');
+  },
   async up() {
     /* 刚弹出来 0.6 秒内点不动，免得误点 */
     const load = async q => { await open(q); await sleep(700); };
@@ -855,10 +919,12 @@ const STEPS = {
   },
   /* 每页量一遍：能点的不小于 43，字不小于 11，不挤、不出屏 */
   async size() {
-    const seen = {};
-    await open('?news=1'); await js(`__mock.d.set.debug=true;__mock.d.set.music_on=true;refresh()`); await sleep(500);
+    const seen = {}, more = ['deck', `!Do.deckPage('cluster')`, `!Do.deckPage('hud')`, `!__phone.deck.s.heat.ok=false;__phone.deck.s.heat.msg='空调画面里没找到加热按钮，已经退回原来的画面';__phone.deck.s.outs[0].state='locked';__phone.deck.s.outs[0].lock='上次投上去以后车机重启了';Do.deckPage('');deckPull()`, '!Do.eyeOpen()', `!Do.eyeTap('1')`, `!__phone.eye.why=['上次打开摄像头后，车机自己重启过。点“再试”就行','','','没有这一路摄像头'];Do.eyeTap('1');__phone.eyeSay()`,
+      '!Do.eyeClose();go(\'file\')', `!boxGo('disk','')`, `!boxGo('usb-1234-ABCD','')`, `!boxGo('disk','Download').then(function(){Do.boxAll()})`, `!Do.boxNone();Do.boxPick(BX.list[1].n)`, '!Do.boxCopy()', `!Do.boxDrop();Do.boxOpen(BX.list.filter(function(q){return /apk/.test(q.name)})[0].n)`, '!Do.boxNew()', `!Do.boxPick(BX.list[0].n);Do.boxKill()`, `!Do.boxNone();__phone.disk.slow=9000;boxWork('delete',{root:'disk',paths:['Download/露营清单.pdf']})`, `!boxGo('disk','没有的')`, `!__phone.deck.down='座舱连着几次没能启动';Do.boxTry()`];
+    for (const [q, list] of [['?news=1', null], ['?news=1&deck=1', more]]) {
+    await open(q); await js(`__mock.d.set.debug=true;__mock.d.set.music_on=true;refresh()`); await sleep(500);
     await js(`__pickNext=[{id:1,name:'竖着拍的.jpg',size:3e6,type:'image/jpeg'}]`);
-    for (const t of ['talk', 'sound', 'kind:sfx', 'kind:song', 'file', 'setup', 'page:loud', "!Do.page('way')", 'page:scene', 'page:sig', '!Do.page(\'auto\')', '!Do.autoNew(3)', '!Do.autoNew(1)', '!Do.autoPick()', '!Do.autoKind(\'sound\')', 'page:ball', 'page:look', '!Do.guard()', `!Do.guardSet('out_sum:0')`, '!Do.morph();setTimeout(Do.morphTip,250)', `!__mock.morph.put({appid:'1234567890',token:'demo-only-k7Qz'});refresh().then(Do.morph);setTimeout(function(){Do.morphVoice('female_ganmaodianyin')},250)`, 'page:link', 'page:bg', 'page:up', 'page:faq', 'page:about', 'page:mind', 'page:cars', `!Do.carSee('stock')`, '!Do.carOut()', '!guideOpen()', '!guideGo(1)', '!guideGo(1)', '!guideGo(1)', '!guideGo(1)', '!guideGo(1)', `!guideGo('end');mindPull().then(Do.mindSet)`, `!__phone.mind.on();mindPull();Do.mindQuick('3')`, `!closeSheet();Do.page('book')`, `!Do.scene('low');Do.learn('low')`, '!Do.takes()', `!Do.scene('reverse');Do.learn('reverse')`, `!Do.bgPick('me');setTimeout(function(){Do.bgFit('0');Do.bgFill('color')},400)`, `!Do.bgPick('car')`, '!goBack();go(\'talk\');__mock.W.state=2;__mock.W.out=true;refresh()', `!__mock.d.now={kind:'scene',id:'x',label:'环球资讯广播',at:Date.now(),dur:9000,loop:true,round:1};refresh()`]) {
+    for (const t of list || ['talk', 'sound', 'kind:sfx', 'kind:song', 'file', 'setup', 'page:loud', "!Do.page('way')", 'page:scene', 'page:sig', '!Do.page(\'auto\')', '!Do.autoNew(3)', '!Do.autoNew(1)', '!Do.autoPick()', '!Do.autoKind(\'sound\')', 'page:ball', 'page:look', '!Do.guard()', `!Do.guardSet('out_sum:0')`, '!Do.morph();setTimeout(Do.morphTip,250)', `!__mock.morph.put({appid:'1234567890',token:'demo-only-k7Qz'});refresh().then(Do.morph);setTimeout(function(){Do.morphVoice('female_ganmaodianyin')},250)`, 'page:link', 'page:bg', 'page:up', 'page:faq', 'page:about', 'page:mind', 'page:cars', `!Do.carSee('stock')`, '!Do.carOut()', '!guideOpen()', '!guideGo(1)', '!guideGo(1)', '!guideGo(1)', '!guideGo(1)', '!guideGo(1)', `!guideGo('end');mindPull().then(Do.mindSet)`, `!__phone.mind.on();mindPull();Do.mindQuick('3')`, `!closeSheet();Do.page('book')`, `!Do.scene('low');Do.learn('low')`, '!Do.takes()', `!Do.scene('reverse');Do.learn('reverse')`, `!Do.bgPick('me');setTimeout(function(){Do.bgFit('0');Do.bgFill('color')},400)`, `!Do.bgPick('car')`, '!goBack();go(\'talk\');__mock.W.state=2;__mock.W.out=true;refresh()', `!__mock.d.now={kind:'scene',id:'x',label:'环球资讯广播',at:Date.now(),dur:9000,loop:true,round:1};refresh()`]) {
       if (t[0] === '!') { await js('closeSheet();' + t.slice(1) + ';1'); await sleep(500); }
       else if (t === 'page:sig') { await js(`page='';go('setup');Do.page('sig')`); await sleep(200); }
       else if (t.startsWith('page:')) { await js(`closeSheet();page='';go('setup')`); await sleep(300); await tap(doing(t)); if (!await till(`page===${JSON.stringify(t.slice(5))}`)) check(false, '打不开 ' + t); } else if (t.startsWith('kind:')) await tap(doing(t)); else await tap(`[data-tab=${t}]`);
@@ -870,6 +936,7 @@ const STEPS = {
         document.querySelectorAll('button,.lvl,[data-do],h1').forEach(function(e){var b=e.getBoundingClientRect(),p=e.parentElement;if(!b.width)return;while(p&&!/auto|scroll/.test(getComputedStyle(p).overflow+getComputedStyle(p).overflowY+getComputedStyle(p).overflowX))p=p.parentElement;if(!p&&(b.bottom>innerHeight+1||b.right>innerWidth+1||b.top<-1||b.left<-1))o.push(['出屏',e.textContent.slice(0,12),Math.round(b.right/u),Math.round(b.bottom/u)])});
         if(document.documentElement.scrollWidth>innerWidth)o.push(['页面横向溢出']);return o})()`);
       if (r.length) seen[t] = r;
+    }
     }
     check(!Object.keys(seen).length, '所有按钮够大、文字够大、没有挤出去的字 ' + (Object.keys(seen).length ? JSON.stringify(seen) : ''));
   }

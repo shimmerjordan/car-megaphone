@@ -152,6 +152,7 @@ function closeSheet() {
 window.goBack = function () {
   if (closeSheet() || eyeBack() || guideBack() || jigEnd()) return true;
   if (tab === 'deck' && DK.page) { Do.deckPage(''); return true; }
+  if (tab === 'file' && boxBack()) return true;
   if (tab === 'setup' && page) { Do.page(above()); return true; }
   if (tab !== 'talk') { go('talk'); return true; }
   return false;
@@ -572,13 +573,24 @@ var D = null;
 function pullFiles() { return api('me/ls', {kind: 'file'}, true).then(function (d) { D = d; if (tab === 'file') V.file.paint(); }); }
 
 V.file = {
-  open: function () { $('#view').innerHTML = '<div class="head"></div><div class="scroll"></div>'; D = null; if (on()) pullFiles(); },
+  /* 座舱开着时看得到整个存储，那一页在 disk.js；没开还是只有 Download */
+  open: function (less) {
+    $('#view').innerHTML = '<div class="head"></div><div class="scroll"></div><div class="boxbar"></div>';
+    D = null;
+    if (!less) BX.off = '';
+    BX.was = !!on() && boxHas();
+    if (BX.was) boxEnter(); else if (on()) pullFiles();
+  },
+  timer: function () { if (on() && BX.job) boxJob(); },
   paint: function () {
     if (!$('.head')) return;
     skin(css('--bg'), Q.dark);
+    if (on() && boxHas() !== BX.was) V.file.open();          // 座舱刚打开，或者刚关掉
+    if (on() && BX.was) return boxPaint();
+    put($('.boxbar'), '');
     put($('.head'), '<h1>文件</h1>');
     if (!on()) { put($('.scroll'), jobs() + offline('连上车机才能传文件')); return; }
-    put($('.scroll'), btn('pick:*/*', '传文件到车机', 'hi big', 'up') + jobs()
+    put($('.scroll'), btn('pick:*/*', '传文件到车机', 'hi big', 'up') + jobs() + (deckHas() && BX.off && (!D || D.ok) ? row('现在只能看 Download', esc(BX.off), btn('boxTry', '再试', 'small')) : '')
       + '<div class="sub"><span>车机的 Download' + (D && D.free ? '，还剩 ' + mb(D.free) : '') + '</span></div>'
       + (!D ? '<div class="note">正在读取</div>' : !D.ok ? '<div class="note">' + esc(D.error) + '</div>' : D.list.length ? D.list.map(function (f, i) {
         var t = new Date(f.at);
@@ -608,7 +620,7 @@ var AUDIO = /\.(mp3|m4a|aac|wav|flac|ogg|opus|wma|ape|amr|aiff|aif|aifc|caf|au|s
 var FILM = /\.(mp4|m4v|mov|3gp|mkv|webm|ts|m2ts|mts|mpg|mpeg|vob|avi|flv|wmv)$/i, TUNE = new RegExp(AUDIO.source + '|' + FILM.source + '|\\.lrc$', 'i');
 /**
  * 挑好了文件：音频要问放哪，图片、视频可以当背景，别的直接放进 Download。
- * aim = 这回是为什么挑的：空 = 挑好再问 / ball 悬浮球图片 / cfg 车型配置 / pack 音色包、声音包 / me、car 给手机、车机挑背景
+ * aim = 这回是为什么挑的：空 = 挑好再问 / disk 放进正看着的文件夹 / ball 悬浮球图片 / cfg 车型配置 / pack 音色包、声音包 / me、car 给手机、车机挑背景
  */
 var aim = '';
 function pickFor(what, type) { aim = what; api('me/pick', {type: type}); }
@@ -620,6 +632,7 @@ window.__picked = function (list, shared) {
   var pic = list.length === 1 && all(/^image\//, /\.(jpe?g|png|webp|gif|bmp|hei[cf])$/i), film = list.length === 1 && all(/^video\//, /\.(mp4|m4v|mov|3gp|webm|mkv)$/i);
   if (/^(me|car)$/.test(to)) { if (pic || film) backTake(to, list[0].name); else toast('请选图片或视频'); return; }
   if (to === 'pack') return send('pack');
+  if (to === 'disk') return boxSent();
   if (!on() && !pic && !film && !zip) { toast('请先连接车机'); return; }
   if (to === 'cfg') return Do.carOpen();
   if (to === 'ball' && on()) return send('pic');
@@ -648,7 +661,7 @@ window.__picked = function (list, shared) {
     });
   } else send('file');
 };
-function send(where) { closeSheet(); api('me/send', {kind: where}).then(function () { if (where !== 'pic') go('file'); pull(); }); }
+function send(where) { closeSheet(); if (where === 'file') boxHome(); api('me/send', {kind: where}).then(function () { if (where !== 'pic') go('file'); pull(); }); }
 
 /* ---------- 设置 ---------- */
 
@@ -1437,7 +1450,7 @@ function morphCar() { return !!on(); }
 function morphWay() { return Q.defer ? null : ['边说边播', 'defer:1', '改为说完再播']; }
 function morphNote() { return on() ? '' : '现在没连车机，先存在手机上，连上自动发到车机。' + (Q.morph.has && Q.morph.why ? '上次没有发成：' + esc(Q.morph.why) : ''); }
 function morphWeb() { return btn('web:' + MORPH_SITE, '打开控制台', 'hi'); }
-Object.assign(Do, MindDo, AutoDo, SongDo, VoiceDo, GuardDo, MorphDo, DeckDo);
+Object.assign(Do, MindDo, AutoDo, SongDo, VoiceDo, GuardDo, MorphDo, DeckDo, DiskDo);
 
 // ------------------------------------------------------------------ 自动播放，手机这一头。共用的在 auto.js
 
@@ -1646,6 +1659,7 @@ function pull() {
       wasOn = true;
       SAY = {list: [], who: 'f', voice: null}; U = C = D = BK = CS = AU = songs = M = null;
       deckFresh();
+      boxFresh();
       V[tab].open();
       if (/^(voice|packs)$/.test(sheetKind)) pullSay().then(function () { if (sheetKind === 'voice' && on() && !SAY.voice) { closeSheet(); toast('车机端更新到 1.10.5 后才能换音色'); } });
     }
@@ -1668,7 +1682,7 @@ function paint() {
   });
   $('#view').className = tab === 'talk' ? '' : 'veil';
   if (!on()) jigEnd();
-  if (!on() && /^(takes|hd|autoset|autopick|pick|guard)$/.test(sheetKind)) closeSheet();          // 这几个离了车机就没内容
+  if (!on() && /^(takes|hd|autoset|autopick|pick|guard|disk)$/.test(sheetKind)) closeSheet();          // 这几个离了车机就没内容
   V[tab].paint();
   /* 先看使用声明，再是引导，最后才问更新 */
   if (!noticeFirst(Q.noticed !== false, press || drag || EY.on || Q.always || singing() || Q.busy || S && (S.now || S.talk.on))) {

@@ -145,13 +145,79 @@
       cams: {list: [['q4', '前', 'front'], ['q5', '后', 'rear'], ['q6', '左', 'left'], ['q7', '右', 'right']].map(function (x) { return {id: x[0], name: '环视 ' + x[1], seat: x[2], bad: null}; }), hold: null, remote: true}}
   };
   function refuse(text, why) { return {ok: false, error: text, why: why}; }
+  /*
+   * 整个车机存储和 U 盘，规矩和 FileDesk、FileBox 一样。文件夹是 {名字: 里面的}，文件是 [大小, 几天前]。
+   * usb = false 就是拔掉了，write = U 盘能不能写；slow = 删、复制、移动要做多久；many = 往 Download 里再塞几个
+   */
+  var DAY = 86400000, disk = {usb: true, write: false, slow: 0, stop: false, no: 0, over: 0, tree: {
+    disk: {
+      Android: {data: {}, obb: {}}, DCIM: {}, Music: {'公路向西.mp3': [8812000, 40], '山脊线.flac': [31457280, 41]}, Movies: {'沙漠日落.mp4': [214748364, 12]}, CarTalk: {sounds: {'鸭子叫.wav': [96044, 20]}},
+      Download: {'公路向西.mp3': [8812000, 0.02], '露营清单.pdf': [482133, 1.2], '导航升级.apk': [96412000, 3.4], '行车记录 2026-12-28.mp4': [734003200, 5.1], '路书': {'第一天.gpx': [18432, 9], '第二天.gpx': [20480, 9], '照片': {'营地.jpg': [3145728, 9]}}}
+    },
+    'usb-1234-ABCD': {'歌': {'夜行.mp3': [7340032, 90]}, '保养手册.pdf': [5242880, 300]}
+  }};
+  function isDir(x) { return !!x && !(x instanceof Array); }
+  function spot(root, path) { return (path || '').split('/').filter(Boolean).reduce(function (x, n) { return isDir(x) ? x[n] : null; }, root.indexOf('usb') || disk.usb ? disk.tree[root] : null); }
+  function above(path) { return path.split('/').slice(0, -1).join('/'); }
+  function last1(path) { return path.split('/').pop(); }
+  function sumOf(x, s) { if (isDir(x)) { s.dirs++; Object.keys(x).forEach(function (k) { sumOf(x[k], s); }); } else { s.files++; s.bytes += x[0]; } return s; }
+  function spare(dir, name) { var i = 2, dot = name.lastIndexOf('.'), a = dot > 0 ? name.slice(0, dot) : name, b = dot > 0 ? name.slice(dot) : '', n = name; while (dir[n]) n = a + ' (' + i++ + ')' + b; return n; }
+  function work(what, l, each) {
+    var j = cabin.s.job = {id: ++disk.no, what: what, name: last1(l[0]), done: 0, total: 100, over: false, bad: '', msg: ''}, n = 0, t0 = now();
+    disk.stop = false;
+    function end() { l.forEach(function (p) { n += each(p); }); fin(what + '了 ' + n + ' 个文件'); }
+    function fin(say) { j.over = true; j.msg = say; disk.over = now(); }
+    if (!disk.slow) end(); else var t = setInterval(function () {
+      j.done = Math.min(100, Math.round((now() - t0) / disk.slow * 100));
+      if (disk.stop) { j.bad = '已停下'; clearInterval(t); fin('已停下'); } else if (j.done >= 100) { clearInterval(t); end(); }
+    }, 50);
+    return {job: jobNow()};
+  }
+  function jobNow() { var j = cabin.s.job; if (j && j.over && now() - disk.over > 8000) cabin.s.job = null; return cabin.s.job && Object.assign({}, cabin.s.job); }
+  function filesAsk(b) {
+    var root = b.root || '', path = b.path || '', usb = !root.indexOf('usb'), dir, x, n, l = b.paths || [], can = !usb || disk.write, sys = /^(android|dcim|download|movies|music)$/i, j = cabin.s.job;
+    if (b['do'] === 'stop') { disk.stop = true; return {}; }
+    if (root !== 'disk' && !usb) return refuse('手机上不能动这里');
+    if (!spot(root, '')) return refuse(usb ? 'U 盘已经拔掉了' : '车机端没有存储权限，请在车机上打开「鸣野」并允许');
+    if (b['do'] === 'list') {
+      if (!isDir(x = spot(root, path))) return refuse('文件夹打不开');
+      return {roots: [{id: 'disk', name: '车机存储', write: true, free: 25125558681, all: 107374182400}].concat(disk.usb ? [{id: 'usb-1234-ABCD', name: 'U 盘 KINGSTON', write: disk.write, free: 12884901888, all: 31016853504}] : []),
+        items: Object.keys(x).map(function (k) { return {name: k, dir: isDir(x[k]), size: isDir(x[k]) ? 0 : x[k][0], at: Math.round(now() - DAY * (isDir(x[k]) ? 15 : x[k][1]))}; })};
+    }
+    if (l.some(function (p) { return !spot(root, p); })) return refuse('没有“' + last1(l[0]) + '”了，刷新一下再选');
+    if (b['do'] === 'count') return Object.assign({more: false}, l.reduce(function (s, p) { return sumOf(spot(root, p), s); }, {files: 0, dirs: 0, bytes: 0}));
+    if (b['do'] !== 'copy' && !can) return refuse('U 盘 KINGSTON是只读的');
+    if (b['do'] !== 'copy' && /^android(\/|$)/i.test(path || l[0])) return refuse('Android 文件夹是系统和各个应用用的，只能看');
+    if (b['do'] === 'mkdir' || b['do'] === 'rename') {
+      n = b.name || last1(path);
+      dir = spot(root, above(path));
+      if (dir[n]) return refuse('已经有“' + n + '”了');
+      if (b['do'] === 'mkdir') { dir[n] = {}; return {}; }
+      if (sys.test(path)) return refuse('“' + path + '”是系统的文件夹，不能动，里面的可以');
+      dir[n] = dir[last1(path)]; delete dir[last1(path)];
+      return {};
+    }
+    if (b['do'] !== 'copy' && l.some(function (p) { return sys.test(p); })) return refuse('“' + l[0] + '”是系统的文件夹，不能动，里面的可以');
+    if (j && !j.over) return refuse('正在' + j.what + '，做完再来');
+    if (b['do'] === 'delete') return work('删除', l, function (p) { var d = spot(root, above(p)), s = sumOf(d[last1(p)], {files: 0, dirs: 0, bytes: 0}); delete d[last1(p)]; return s.files; });
+    dir = spot(b.toRoot, b.toPath);
+    if (l.some(function (p) { return root === b.toRoot && (b.toPath + '/').indexOf(p + '/') === 0; })) return refuse('不能放进它自己里面');
+    if (b['do'] === 'move' && root === b.toRoot && above(l[0]) === b.toPath) return refuse('本来就在这里');
+    return work(b['do'] === 'move' ? '移动' : '复制', l, function (p) {
+      var d = spot(root, above(p)), y = d[last1(p)];
+      dir[spare(dir, last1(p))] = JSON.parse(JSON.stringify(y));
+      if (b['do'] === 'move') delete d[last1(p)];
+      return sumOf(y, {files: 0, dirs: 0, bytes: 0}).files;
+    });
+  }
   function deckAsk(b) {
     var s = cabin.s, o = s.outs.filter(function (x) { return x.id === b.out; })[0], h = s.heat, k;
     if (!/^(state|looks|job)$/.test(b.act)) cabin.asked.push(JSON.parse(JSON.stringify(b)));
     if (cabin.down) return refuse(cabin.down);
     if (b.act === 'state') return s;
     if (b.act === 'looks') return {theme: named(THEMES), cluster: named(BOARDS), hud: named(HUDS)};
-    if (b.act === 'job') return {job: s.job};
+    if (b.act === 'job') return {job: jobNow()};
+    if (b.act === 'files') return filesAsk(b);
     if (b.act === 'project') { if (!o.sure) return refuse('第一次投要停好车，在车机上投，看清楚画面正常', 'first'); o.state = 'on'; o.wait = true; setTimeout(function () { o.wait = false; }, 900); return {}; }
     if (b.act === 'stop') { o.state = 'off'; o.wait = false; return {}; }
     if (b.act === 'web') { for (k in b.set) s.set[k] = b.set[k]; return {set: s.set}; }
@@ -245,7 +311,13 @@
     'me/bg/send': function (b) { window.__phone.gave = b; run({id: ++no, up: true, kind: 'bg', name: b.name, size: 2400000, done: 0, state: 'run', why: '', tap: true, open: false}, function () { car.api['bg/pick']({path: '/storage/U/' + last + '/' + b.name}); car.api['bg/set'](Object.assign({}, b)); }); },
     'me/thanks': function () { window.__phone.thanks = true; },
     'me/pick': function (b) { window.__phone.asked = b.type; setTimeout(function () { window.__picked(window.__pickNext || [{id: ++no, name: '公路向西.mp3', size: 8812000, type: 'audio/mpeg'}]); }, 100); },
-    'me/send': function (b) { window.__phone.kind = b.kind; if (b.kind === 'pack') return packed('all'); run({id: ++no, up: true, kind: b.kind, name: '公路向西.mp3', size: 8812000, done: 0, state: 'run', why: '', tap: true, open: false}); },
+    'me/send': function (b) {
+      window.__phone.kind = b.kind;
+      if (b.kind === 'pack') return packed('all');
+      var f = (window.__pickNext || [{name: '公路向西.mp3', size: 8812000}])[0], j = {id: ++no, up: true, kind: b.kind, name: f.name, size: f.size, done: 0, state: 'run', why: '', tap: true, open: false};
+      if (b.kind !== 'disk') { j.name = '公路向西.mp3'; j.size = 8812000; }
+      run(j, b.kind !== 'disk' ? null : function () { var d = spot(b.root, b.path), n = d && spare(d, f.name); if (!d) { j.state = 'bad'; j.why = '这个文件夹不在了'; return; } d[n] = [f.size, 0]; j.say = '已放进车机的「' + (last1(b.path) || '车机存储') + '」'; });
+    },
     'me/get': function (b) { window.__phone.want = b; run({id: ++no, up: false, kind: b.kind, name: b.kind === 'pack' ? '鸣野_' + (b.id === 'mine' ? '我的声音' : '音色') + '.zip' : b.name, size: 482133, done: 0, state: 'run', why: '', tap: true, open: true}); },
     'me/up': function (b) {
       var u = d.up[b.who];
@@ -298,7 +370,7 @@
     d.jobs.push(j);
     var t = setInterval(function () { j.done = Math.min(j.size, j.done + j.size / 12); if (j.done >= j.size) { j.state = 'ok'; clearInterval(t); if (then) then(); } me(); }, 120);
   }
-  window.__phone = {d: d, api: api, sent: sent, mind: mind, deck: cabin, deckAsk: deckAsk, eye: eye, eyeSay: eyeSay, cut: function () { gone = true; }};
+  window.__phone = {d: d, api: api, sent: sent, mind: mind, deck: cabin, deckAsk: deckAsk, disk: disk, spot: spot, eye: eye, eyeSay: eyeSay, cut: function () { gone = true; }};
   window.PhoneHost = {
     call: function (s) {
       var r = JSON.parse(s), f = r.path === 'car/deck' ? deckAsk : r.path.indexOf('car/') ? api[r.path] : car.api[r.path.slice(4)];
