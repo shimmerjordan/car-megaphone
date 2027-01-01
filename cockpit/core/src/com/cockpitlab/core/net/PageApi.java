@@ -159,7 +159,7 @@ public final class PageApi {
         for (Guard.Out o : c.guard.all()) {
             if (o.name.equals(Guard.LINK)) continue;
             Platform.Screen p = c.target(o.name);
-            outs.add(Json.map("id", o.name, "name", Theme.screenName(o.name), "state", o.state, "left", c.guard.trialLeft(o.name), "lock", o.lockReason,
+            outs.add(Json.map("id", o.name, "name", Theme.screenName(o.name), "state", o.state, "left", c.guard.trialLeft(o.name), "wait", c.guard.waiting(o.name), "lock", o.lockReason,
                     "pick", p == null ? -1 : p.id, "trusted", p != null && c.guard.trusted(o.name, p.sign())));
         }
         for (Platform.Screen s : c.pf.screens()) if (!s.main) scr.add(Json.map("id", s.id, "name", s.name, "w", s.w, "h", s.h));

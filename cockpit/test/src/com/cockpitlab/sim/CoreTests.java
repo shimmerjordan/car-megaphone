@@ -398,6 +398,23 @@ final class CoreTests {
                 eq(Guard.OFF, u.out("cluster").state);
                 yes(!u.trusted("cluster", S2), "没确认就被信任了");
             });
+            g.test("画面出来以前不算试投的时间，一直不出来就收回", () -> {
+                Clk c = new Clk();
+                Guard u = guard(tmp(), c);
+                u.begin("cluster", 2, S2, true, false);
+                u.waiting("cluster", true);
+                eq(List.of(), run(u, c, 20));
+                u.waiting("cluster", false);
+                eq(15, u.trialLeft("cluster"));
+                eq(List.of(), run(u, c, 14));
+                eq(List.of("cluster"), run(u, c, 1));
+                u.end("cluster");
+                u.begin("cluster", 2, S2, true, false);
+                eq(15, u.trialLeft("cluster"));
+                u.waiting("cluster", true);
+                eq(List.of(), run(u, c, 24));
+                eq(List.of("cluster"), run(u, c, 1));
+            });
             g.test("行驶中不能试投，读不到车况要先问", () -> {
                 Clk c = new Clk();
                 Guard u = guard(tmp(), c);

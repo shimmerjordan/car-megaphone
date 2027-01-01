@@ -994,7 +994,7 @@ public class TalkHost {
             case "/api/bg/set": back.set(b); return sync(ok().put("bg", back.json()));
             case "/api/bg/clear": back.clear(b.optBoolean("own")); return sync(ok().put("bg", back.json()));
             /* 座舱的核心在别的进程，办事都要等它回话 */
-            case "/api/cockpit": return async(new Task() { @Override public JSONObject run() throws Exception { return new JSONObject(deck.call(b.toString())); } }, id);
+            case "/api/cockpit": return async(new Task() { @Override public JSONObject run() throws Exception { return new JSONObject(deck.ask(b.toString())); } }, id);
             case "/api/deck": return b.optString("op").equals("apps") ? async(new Task() { @Override public JSONObject run() throws Exception { return ok().put("apps", AppList.list(app)); } }, id) : sync(deck(b));
             case "/api/reset": reset(); return sync(ok());
             case "/api/quit": return sync(Rescue.ask(app, b));

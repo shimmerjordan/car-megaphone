@@ -300,6 +300,9 @@ final class CockpitLink implements ServiceConnection {
         return "{\"error\":\"" + (!wanted() ? "仪表盘没有打开" : !can().isEmpty() ? "要重新安装一次才能用" : b == null ? worn() ? "座舱连着几次没能启动" : "座舱还没启动好，再试一次" : "座舱刚才断开了，再试一次") + "\"}";
     }
 
+    /** 网页来办事。界面不在前面（盖着系统的弹窗、在看别的软件）时不把座舱叫起来：它没事可做刚退出，网页一问又回来，没完没了 */
+    String ask(String json) { return front || gate != null ? call(json) : "{\"error\":\"座舱在后台歇着\"}"; }
+
     /** 系统权限可能刚给过：座舱在另一个进程里，叫它重新看一遍 */
     void perms() {
         final IBinder b = gate;

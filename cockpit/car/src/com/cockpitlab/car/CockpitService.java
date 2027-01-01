@@ -51,13 +51,15 @@ public final class CockpitService extends Service {
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CH, "座舱", NotificationManager.IMPORTANCE_LOW));
         startForeground(NOTE, note("已启动"));
         app = App.of(this);
+        // 刚退出、进程还没走完就又被叫起来：在这里再建一份，零点几秒后会跟着进程一起没了，还会被当成“没撑过一分钟”。什么都不做，系统过一秒会在新的进程里再起一次
+        if (app.gone) { over = true; return; }
         c = app.cockpit();
         front = new Front(app, c);
         h.postDelayed(check, 5000);
     }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
-        if (over) return START_NOT_STICKY;
+        if (over) return c == null ? START_REDELIVER_INTENT : START_NOT_STICKY;
         String a = i == null ? null : i.getAction();
         if (QUIT.equals(a)) { finish("用户点了停止", false); return START_NOT_STICKY; }
         // 没有带话的，是系统把被收走的服务重新拉了起来，画面也要跟着回来
@@ -95,7 +97,7 @@ public final class CockpitService extends Service {
     /** 收回画面、停掉摄像头，再结束自己这个进程：内存一点不留。副屏要刷干净再走，不然最后一帧会留在上面；环视的录像程序一次只停一路，要等它停完 */
     private void finish(String why, boolean again) {
         if (over) return;
-        over = true;
+        over = app.gone = true;
         h.removeCallbacksAndMessages(null);
         final AndroidPlatform p = app.platform();
         c.box.info("退出", why);
@@ -123,6 +125,7 @@ public final class CockpitService extends Service {
 
         @Override protected boolean onTransact(int code, Parcel d, Parcel r, int flags) throws RemoteException {
             if (code < Gate.HELLO || code > Gate.LEAVE) return super.onTransact(code, d, r, flags);
+            if (c == null) return false;
             d.enforceInterface(Gate.TAG);
             if (getCallingUid() != Process.myUid()) throw new SecurityException("只认自己");
             switch (code) {

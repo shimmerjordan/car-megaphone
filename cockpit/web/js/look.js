@@ -77,7 +77,7 @@ loop.at = 0;
 /* 第一次投，十几秒内不点“正常”就自己收回：万一画面不对，人不用摸黑来关 */
 function trial(o) {
   if (o.state !== 'trial') { if (Sheet.is('trial')) Sheet.close('trial'); return; }
-  if (!Sheet.is('trial')) Sheet.open({id: 'trial', title: '看一眼' + TO + '，画面正常吗？', lock: true, html: () => '<p class="para told">字清楚、没有花屏，就点“正常”。<br>' + Math.max(0, out().left) + ' 秒后自动收回。</p>', foot: () => [['不正常，收回', 'stop', ''], ['正常，保留', 'confirm', 'hi']]});
+  if (!Sheet.is('trial')) Sheet.open({id: 'trial', title: '看一眼' + TO + '，画面正常吗？', lock: true, html: () => '<p class="para told">' + (out().wait ? '画面正在出来，要等几秒。' : '字清楚、没有花屏，就点“正常”。<br>' + Math.max(0, out().left) + ' 秒后自动收回。') + '</p>', foot: () => out().wait ? [['先不投了', 'stop', '']] : [['不正常，收回', 'stop', ''], ['正常，保留', 'confirm', 'hi']]});
 }
 Object.assign(DO, {
   part: v => { aimOff(); part = v; $('.side .scroll').scrollTop = 0; draw(); },

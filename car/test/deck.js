@@ -148,6 +148,7 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       check(/车停好了吗/.test(await sheet()) && !(await last('project')).parked, '第一次投，先问车停好了没有');
       await key('停好了');
       check(await wait(`Sheet.is('trial')`) && (await last('project')).parked && /15 秒/.test(await sheet()), '说停好了才投，十五秒里要确认');
+      await change('S.outs[0].wait=true'); check(await wait(`/正在出来/.test($('#sheet').textContent)&&!$('#sheet [data-do=confirm]')`), '画面还没出来：写着要等几秒，不能先点“正常”'); await change('S.outs[0].wait=false'); await wait(`$('#sheet [data-do=confirm]')`);
       await shot('deck-trial');
       check(!await has('#sheet .x'), '这一层没有叉');
       await touch('touchStart', 1300, 60); await sleep(40); await touch('touchEnd'); await js('goBack();1'); await sleep(200);

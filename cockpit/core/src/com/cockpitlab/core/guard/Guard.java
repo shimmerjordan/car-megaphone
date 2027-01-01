@@ -26,6 +26,8 @@ public final class Guard {
     public static final String LINK = "carlink";
 
     public static final long TRIAL_MS = 15000;
+    /** 副屏的网页头一次打开要几秒。画面出来以前不算试投的时间，最多等这么久 */
+    public static final long APPEAR_MS = 25000;
     /** 投屏稳定这么久以后再断电，就当作正常熄火 */
     public static final long STABLE_MS = 120000;
     private static final long CLEAN_MS = 60000;
@@ -49,6 +51,9 @@ public final class Guard {
         public String sign = "";
         public String lockReason = "";
         public long openedUp;
+        /** 窗口开了，画面还没出来；画面是什么时候出来的 */
+        boolean waiting;
+        long shownUp;
         boolean stable;
         long nextBeat;
 
@@ -210,6 +215,8 @@ public final class Guard {
         o.display = display;
         o.sign = sign;
         o.openedUp = up;
+        o.waiting = false;
+        o.shownUp = 0;
         o.nextBeat = up + 1000;
         o.stable = false;
     }
@@ -295,17 +302,29 @@ public final class Guard {
         prefs.set("lock." + name, null);
     }
 
+    /** 窗口开了、画面还要等一会儿（true），画面出来了（false）。不说的，当它一开就有画面 */
+    public synchronized void waiting(String name, boolean yes) {
+        Out o = outs.get(name);
+        if (o == null || o.waiting == yes) return;
+        o.waiting = yes;
+        if (!yes) o.shownUp = clock.up();
+    }
+    public synchronized boolean waiting(String name) { Out o = outs.get(name); return o != null && o.waiting; }
+
+    /** 试投到什么时候为止 */
+    private static long until(Out o) { return o.waiting ? o.openedUp + APPEAR_MS : Math.max(o.openedUp, o.shownUp) + TRIAL_MS; }
+
     /** 试投还剩多少秒，不在试投返回 -1 */
     public synchronized int trialLeft(String name) {
         Out o = outs.get(name);
         if (o == null || !o.state.equals(TRIAL)) return -1;
-        return (int) Math.max(0, Math.ceil((TRIAL_MS - (clock.up() - o.openedUp)) / 1000.0));
+        return (int) Math.max(0, Math.ceil((until(o) - clock.up()) / 1000.0));
     }
 
     /** 界面线程每秒调用一次，不碰磁盘。返回需要立刻收回的输出。 */
     public synchronized List<String> tick() {
         List<String> close = new ArrayList<String>();
-        for (Out o : outs.values()) if (o.state.equals(TRIAL) && clock.up() - o.openedUp >= TRIAL_MS) close.add(o.name);
+        for (Out o : outs.values()) if (o.state.equals(TRIAL) && clock.up() >= until(o)) close.add(o.name);
         return close;
     }
 

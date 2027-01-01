@@ -25,6 +25,8 @@ public final class App extends ContextWrapper {
     private AndroidPlatform platform;
     private Sources sources;
     private Slim slim;
+    /** 收拾过了，进程马上就走，别再建一份 */
+    boolean gone;
     /** 车机正常关机会先说一声。没听到就没了的，是突然断的 */
     private final BroadcastReceiver off = new BroadcastReceiver() {
         @Override public void onReceive(Context x, Intent i) { if (cockpit != null) cockpit.past.bye("随车机关机"); }

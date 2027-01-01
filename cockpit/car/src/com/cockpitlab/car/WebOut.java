@@ -81,6 +81,7 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
         if (closed) return;
         opened = SystemClock.uptimeMillis();
         ready = false;
+        c.guard.waiting(out, true);
         pid = 0;
         Class<?> k = out.equals(Theme.HUD) ? OutService.Hud.class : OutService.Cluster.class;
         bound = app.bindService(new Intent(app, k), this, Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT);
@@ -221,6 +222,7 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
             case Wire.READY:
                 seen = SystemClock.uptimeMillis();
                 ready = true;
+                c.guard.waiting(out, false);
                 c.box.step("投屏", name() + "：画面出来了，用了 " + (seen - opened) / 100 / 10.0 + " 秒");
                 return true;
             case Wire.STAT:
