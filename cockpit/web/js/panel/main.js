@@ -121,7 +121,7 @@ const Panel = (function () {
   const letGo = () => { if (G.press) { G.press.i.hold(false); G.press = G.id = null; G.mode = ''; } }; addEventListener('blur', letGo);
   /* data-do 里写着「做什么:对谁」 */
   const run = (l, b) => { const v = b.dataset.do, k = v.split(':')[0]; if (l[k]) l[k](v.slice(k.length + 1), b); };
-  /* 等这一下的事件都走完再办：办完那里可能换了东西，浏览器补的那一下 click 会点到它上面 */
+  /* 等这一下的事件走完再办，不然浏览器补的 click 会点到刚换上来的东西 */
   const tap = t => { if (ed()) return Edit.tap(t); const b = t.closest('[data-do]'), m = own(t); if (!m || !m.i.do) return; if (b) run(m.i.do, b); else if (m.i.tap) m.i.do[m.i.tap](); };
   stage.addEventListener('touchend', e => e.preventDefault(), {passive: false});
   /* 没有手指的点击：语音助手、辅助功能点的，detail 是 0 */

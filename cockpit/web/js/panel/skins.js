@@ -1,4 +1,4 @@
-/* 四套风格的名字和每个场景背后那幅画。画是算出来的 SVG，颜色用样式里的变量，换深浅不用重画 */
+/* 四套风格的名字，场景背后的画。画是算出来的 SVG，颜色用变量，换深浅不用重画 */
 'use strict';
 const Skins = (function () {
   const me = {NAMES: {stone: '石墨', draft: '图纸', sand: '砂岩', paper: '纸'}, ARTS: {city: '街道', far: '远山', trail: '山地', charge: '充电', park: '停车'}};

@@ -7,7 +7,7 @@ const K = (function () {
   me.OF = {nav: 'nav', speed: 'rev', power: 'bolt', energy: 'fuel', road: 'road', trip: 'mode', curve: 'curve', temp: 'temp', tyre: 'tyre', body: 'car', tilt: 'tilt', head: 'head', mode: 'mode', charge: 'plug', fill: 'curve', used: 'bolt', cam: 'eye', song: 'song', lyric: 'lyric', clock: 'clock', photo: 'pic', say: 'horn', talk: 'mic', rev: 'sound', apps: 'apps', heat: 'wheel'};
   const esc = me.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 
-  /* 一个会变的元素。动它之前都先看看和上次是不是一样 */
+  /* 一个会变的元素 */
   const part = k => Math.round(Math.max(0, Math.min(1, k || 0)) * 200) / 2;
   me.RE = v => v.toFixed(2) + 'rem';
   class Ref {

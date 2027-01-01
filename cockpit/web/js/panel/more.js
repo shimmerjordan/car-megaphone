@@ -61,12 +61,13 @@
     return {s(D) { if (!D.clock) return; const t = D.clock.split(':'); r.h.set(+t[0] < 10 && m.style === 'paper' ? +t[0] : t[0]); r.m.set(t[1]); const w = '日一二三四五六'[new Date(Date.now() + (Live.skew || 0)).getDay()], o = D.out == null ? '' : `车外 ${Math.round(D.out)}°`, line = !big && !tall, all = K.em(D.date + w + o) + 3.4; r.d.set(D.date); r.w.set((line && all * .38 > m.w ? '周' : '星期') + w); r.o.set(line && all * .3 > m.w ? '' : o); if (line) r.dt.css('font-size', RE(lim(m.w / (r.o.v ? all - 1 : K.em(D.date) + 2.6), .3, .38))); if (r.day) r.day.along((+t[0] * 60 + +t[1]) / 1440); }};
   };
 
-  /* ---- 照片：只放图片，不放视频。下一张读好了才换，旧的马上放掉 */
+  /* ---- 照片：下一张读好了才换，旧的马上放掉。快占满一屏时角上带时间 */
   let album = null; const photos = () => album && Date.now() - album.at < 60000 ? Promise.resolve(album.l) : K.call({act: 'photos'}).then(r => { const l = (r.list || []).filter(q => q.kind !== 'vid').map(q => q.url || `/media/${encodeURIComponent(q.name)}?v=${r.ver || 0}`); album = {at: Date.now(), l}; return l; });
   Mods.photo = m => {
-    const hw = Math.round(min(m.w * .84, (m.h - .96) * 2 / .93) * 100) / 100, r = K.fill(m.e, `<div class=ph data-r=ph></div><div class=nop data-r=no>${Skins.plinth(m.style, m.w / m.h)}<div class=car style="background-image:url(art/panel/${m.set}-hero.webp);width:${hw}rem;height:${hw / 2}rem"></div><span>${m.w > 8 ? '点一下去「设置」，在「图片和视频」里加照片' : m.w > 3.6 ? '去「设置」加照片' : ''}</span></div>`), gap = (m.p.every || 20) * 1000; let l = null, i = -1, at = 0, now = null, busy = false, dead = false;
+    const hw = Math.round(min(m.w * .84, (m.h - .96) * 2 / .93) * 100) / 100, r = K.fill(m.e, `<div class=ph data-r=ph></div>${m.w > 14 && m.h > 6 ? '<div class=corner><b class=nu data-r=t></b><span data-r=d></span></div>' : ''}<div class=nop data-r=no>${Skins.plinth(m.style, m.w / m.h)}<div class=car style="background-image:url(art/panel/${m.set}-hero.webp);width:${hw}rem;height:${hw / 2}rem"></div><span>${m.w > 8 ? '点一下去「设置」，在「图片和视频」里加照片' : m.w > 3.6 ? '去「设置」加照片' : ''}</span></div>`), gap = (m.p.every || 20) * 1000; let l = null, i = -1, at = 0, now = null, busy = false, dead = false;
     photos().then(x => { l = x; r.no.show(!x.length); });
-    return {s() {
+    return {s(D) {
+      if (r.t && now) { r.t.set(D.clock); r.d.set(D.date); }
       if (!l || !l.length || busy || now && (l.length < 2 || performance.now() - at < gap)) return; busy = true; i = (i + 1) % l.length; const e = new Image();
       e.onload = () => { busy = false; if (dead) return; at = performance.now(); const old = now; now = e; r.ph.e.appendChild(e); e.offsetWidth; e.className = 'on'; if (old) setTimeout(() => old.remove(), 700); }; e.onerror = () => { busy = false; l.splice(i--, 1); r.no.show(!l.length); }; e.src = l[i];
     }, off() { dead = true; r.ph.e.textContent = ''; }, do: {next: () => { if (l && !l.length) leave('set'); at = -1e9; }}, tap: 'next'};
@@ -77,7 +78,7 @@
   Mods.cam = m => {
     const see = m.p.see || 'front', l = see === 'four' ? ['front', 'rear', 'left', 'right'] : [see], k = l.length, row = k > 1 && m.w > m.h * 2.2, can = !!(window.Bridge && Bridge.eyes), h = m.h / (k > 1 && !row ? 2 : 1), why = l.map(() => can ? '正在打开' : k > 1 ? '' : '在车机上才有画面'); cls(m, k > 1 ? row ? 'row' : 'quad' : 'solo');
     const r = K.fill(m.e, (k > 1 ? l.concat('') : l).map((s, i) => `<div class="eye wait${s ? '' : ' all'}" data-r=e${i}><div class=pl data-r=p${i}>${K.icon('eye')}<span data-r=t${i}></span></div>${s ? `<span class=tag>${SEAT[s]}</span>` : ''}</div>`).join(''));
-    /* 没有画面的原因：写不下先去掉图标，再缩字，还不行就只剩图标。几格一样就合成一句 */
+    /* 没有画面的原因：写不下先去掉图标，再缩字，再不行只剩图标。几格一样就合成一句 */
     const up = m.e.classList.contains('tr') ? 1 : .6, put = (i, t, h) => { const p = r['p' + i], s = r['t' + i], R = Panel.rem(), big = x => s.e.offsetHeight > x * R; let f = .36; s.set(t).css('font-size', f + 'rem'); if (h > 1.9 && (!t || !big(h - 2.05))) { p.on('bare'); return; } p.on('bare', 1); while (big(h - up) && f > .22) s.css('font-size', RE(f -= .02)); if (big(h - up)) { s.set(''); p.on('bare', h < 1.9); } };
     const draw = () => { const one = k > 1 && why[0] && why.every(t => t === why[0]); m.q.on('same', one); if (one) put(k, why[0], m.h); else why.forEach((t, i) => put(i, t, h)); }; draw();
     return {eyes: l.map((seat, i) => ({seat, e: r['e' + i].e})), said(i, t) { why[i] = t; r['e' + i].on('wait', t); draw(); }, do: {go: () => leave(/“设置”/.test(why) ? 'set' : 'eyes')}, tap: 'go'};

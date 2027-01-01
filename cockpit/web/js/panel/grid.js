@@ -93,7 +93,7 @@ const Grid = (function () {
   return me;
 })();
 
-/* 跟着车换场景。read 认出情形，step 等它稳住了才说换；人换过的，到情形再变以前都不动 */
+/* 跟着车换场景。read 认出情形，step 等它稳住才换；人换过的，情形再变以前都不动 */
 const Auto = (function () {
   /* 稳住几秒才算。越野里临时换一下四驱，别马上跳走 */
   const WAIT = {charge: 3, park: 8, trail: 2, road: 3}, BACK = 12;

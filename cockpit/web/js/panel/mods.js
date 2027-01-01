@@ -56,7 +56,7 @@ const Mods = (function () {
     return {f(D) { r.v.set(D.kmh); }, s(D) { const t = performance.now(); if (Hist.way.seq !== seq && t - at > 2000) { seq = Hist.way.seq; at = t; draw(D); } }};
   };
 
-  /* ---- 水温、变速箱油温。高低怎么算在 live.js，这里照着变色；数已经过热、还没稳住的那一秒半不写字 */
+  /* ---- 水温、变速箱油温。高低在 live.js 里算；刚到过热、还没稳住的一秒半不写字 */
   me.temp = m => {
     const tall = m.h > 3.5 && m.h > m.w * .75, thin = !tall && m.w < 3.6; cls(m, tall ? 'tall' : thin ? 'thin' : 'flat', tall && m.w < 4.2 ? 'slim' : ''); size(m, tall ? min(m.w * .24, 1.3) : thin ? m.h * .3 : min(m.h * .44, m.w * .2, 1.5));
     const q = i => `<div class=tp data-r=q${i}><div class=hd><span class=lb>${i ? '变速箱' : '水温'}</span><span class=say data-r=s${i}></span></div>${vl(`t${i}`)}${tall ? `<div class=lv><i data-r=k${i}></i></div>` : thin ? '' : `<div class="bar th"><i data-r=k${i}></i></div>`}</div>`, r = K.fill(m.e, q(0) + q(1)), WORD = {bad: '过热', warn: '偏高', cold: '还没热', '': ''};
@@ -118,20 +118,22 @@ const Mods = (function () {
     return {s(D) { r.mo.set(D.mode || '--'); if (r.fo) r.fo.set(D.four || '--'); if (r.lk) { const l = D.locks.filter(q => q[1]).map(q => q[0][0]); r.lk.set(!D.locks.length ? '--' : l.length > 1 ? '都锁着' : l.length ? l[0] + '桥锁着' : '没锁').on('act', l.length); } if (r.es) r.es.set(D.espOff == null ? '--' : D.espOff ? '关了' : '开着').on('warn', D.espOff); }};
   };
 
+  /* 这次充进多少、充了多久：够宽才有 */
+  const got = (r, D) => { const on = D.chg.on; if (r.sum) r.sum.set(on ? D.us.sum : '--'); if (r.time) r.time.mix(on && D.us.time || '--'); };
   me.charge = m => {
     const big = m.w > 7 && m.r > 4; cls(m, big ? 'big' : 'small'); size(m, big ? min(m.h * .29, m.w * .19) : min(m.h * .44, m.w * .27)); const cw = min(m.w * .9, (m.h * .785 - 1.8) * 2);
     const r = K.fill(m.e, big ? `<div class=cell><i data-r=lv></i></div><div class=soc><b class=nu data-r=soc>--</b><div class=su><span class=st data-r=st></span><i class=un>%</i></div></div>${pic(m, 'hero', 'hero')}></div><div class=facts>${one('充电功率', 'kw', 'kW')}<div class=one><div class=lb data-r=to>充满还要</div>${vl('left')}</div>${m.w > 8.4 ? one('充进', 'sum', 'kWh') : ''}${m.w > 11 ? one('充了', 'time', '') : ''}</div>` : `<div class=lb data-r=st>充电</div>${vl('soc', '%')}${K.bar('lb')}<div class=two><span><b data-r=kw>--</b> kW</span><span data-r=left></span></div>`);
     const h = m.e.querySelector('.hero'); if (h) { h.style.width = RE(cw); h.style.height = RE(cw / 2); }
     return {s(D) {
       const C = D.chg, on = C.on, t = on && C.left ? (C.about ? '约 ' : '') + C.left : ''; r.soc.set(n(D.soc)); m.q.on('full', D.soc > 99.4); r.kw.set(on ? C.kw : '--'); r.left.mix(t || (big ? '--' : '')); r.st.set(on ? C.say : D.live ? '没在充电' : '--').on('good', on && C.flow); m.q.on('chg', on && C.flow);
-      if (big) { r.lv.bar((D.soc || 0) / 100); r.to.set(on && /^到/.test(C.name) ? C.name + ' 还要' : '充满还要'); if (r.sum) r.sum.set(on ? D.us.sum : '--'); if (r.time) r.time.mix(on ? D.us.time || '--' : '--'); } else r.lb.bar((D.soc || 0) / 100);
+      if (big) { r.lv.bar((D.soc || 0) / 100); r.to.set(on && /^到/.test(C.name) ? C.name + ' 还要' : '充满还要'); got(r, D); } else r.lb.bar((D.soc || 0) / 100);
     }};
   };
   me.fill = m => {
     const W = round(m.w * 100), H = round((m.h - 1.5) * 100), bars = m.style === 'stone'; size(m, min(1, m.w * .15)); let seq = -1, at = -1e9;
-    const r = K.fill(m.e, `<div class=hdr>${one('充电功率', 'kw', 'kW')}${one('电量', 'soc', '%')}</div><svg class=ch viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path class=c-spd data-r=a d=""/><path class=c-top data-r=b d=""/><path class=c-soc data-r=c d=""/></svg><div class=key><span data-r=t></span></div>`);
+    const r = K.fill(m.e, `<div class=hdr>${one('充电功率', 'kw', 'kW')}${one('电量', 'soc', '%')}${m.w > 13.6 ? one('充进', 'sum', 'kWh') + one('充了', 'time', '') : ''}</div><svg class=ch viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path class=c-spd data-r=a d=""/><path class=c-top data-r=b d=""/><path class=c-soc data-r=c d=""/></svg><div class=key><span data-r=t></span></div>`);
     return {s(D) {
-      r.kw.set(D.chg.on ? D.chg.kw : '--'); r.soc.set(n(D.soc)); const t = performance.now(), L = Hist.fill; if (L.seq === seq || t - at < 2000) return; seq = L.seq; at = t; const k = L.take('kw', bars ? 48 : 90, 30), s = L.take('soc', bars ? 48 : 90, 30), top = max(3, ...k) * 1.15, kk = k.map(v => v == null ? null : max(0, v) / top);
+      r.kw.set(D.chg.on ? D.chg.kw : '--'); r.soc.set(n(D.soc)); got(r, D); const t = performance.now(), L = Hist.fill; if (L.seq === seq || t - at < 2000) return; seq = L.seq; at = t; const k = L.take('kw', bars ? 48 : 90, 30), s = L.take('soc', bars ? 48 : 90, 30), top = max(3, ...k) * 1.15, kk = k.map(v => v == null ? null : max(0, v) / top);
       r.a.attr('d', bars ? Hist.bars(kk, W, H, .22) : Hist.wave(kk, W, H, true)); r.b.attr('d', bars ? '' : Hist.wave(kk, W, H)); r.c.attr('d', Hist.wave(s.map(v => v == null ? null : v / 100), W, H)); r.t.set(L.n ? Hist.span(L) + '，虚线是电量' : '插上枪就有曲线');
     }};
   };

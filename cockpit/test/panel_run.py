@@ -261,10 +261,18 @@ SIZES = ((2880, 948, 0, '整屏，留着状态栏'), (2736, 980, 0, '整屏'), (
 LONG = {'soc': 100, 'fuel': 100, 'ev': 105, 'dte': 912, 'odo': 123456, 'tripKm': 1234.5, 'tripMin': 754, 'tripFuel': 12.5, 'fuelAvg': 11.8, 'speedAvg': 103, 'coolant': 118, 'gearOil': 127, 'navDist': 12800, 'navRoad': '某某高速公路辅路', 'navLeft': 1234000, 'navTime': 45000,
         'outTemp': -14, 'gear': 'D10', 'altitude': 4846, 'limit': 120, 'wFL': 1, 'wFR': 1, 'dFL': 1, 'dRR': 1, 'lock': 0, 'tt0': 118, 'tt1': 118, 'title': 'Yesterday Once More (Symphony Version)', 'artist': 'Young guys playing together'}
 WHY = ['第一次打开环视，要先知道车停着。到“设置”页连上实车数据，挂 P 挡再打开', '先在打开的页面里允许“显示在其他应用上层”，再回来打开', '解码器卡住了，等它缓过来', '画面停了']
-LOOK = '''(async () => { const c = Panel.get(), out = [], why = WHY, wait = ms => new Promise(r => setTimeout(r, ms)); c.auto = false; let n = 0;
+LOOK = '''(async () => { const c = Panel.get(), out = [], why = WHY, wait = ms => new Promise(r => setTimeout(r, ms)), D = Live.D, base = Live.fix; c.auto = false; let n = 0, last;
+  /* 自带的五页以外，再拼三页：窄的充电、宽的充电曲线、一整屏照片 */
+  for (const [id, l] of [['窄充电', ['charge 0 0 7 8', 'charge 7 0 5 8', 'charge 12 0 4 4', 'fill 12 4 4 4']], ['宽曲线', ['fill 0 0 16 4', 'fill 0 4 9 4', 'used 9 4 7 4']], ['照片', ['photo 0 0 16 8']]]) c.scenes.push({id, name: id, art: 'city', when: '', items: l.map(q => q.split(' ')).map(q => ({k: q[0], x: +q[1], y: +q[2], w: +q[3], h: +q[4], p: {}}))});
+  /* 随车充：功率小，一充十几个小时 */
+  if (HOURS) for (const [o, k, v] of [[D.us, 'sum', '18.64'], [D.us, 'time', '10小时34分'], [D.chg, 'left', '12小时34分'], [D.chg, 'kw', '1.6']]) Object.defineProperty(o, k, {get: () => v, set() {}});
   for (const s of Grid.STYLES) { c.style = s; Panel.again(); await wait(60); } await document.fonts.ready;
-  for (const [id, demo] of [['city', 'drive'], ['far', 'drive'], ['trail', 'trail'], ['charge', 'charge'], ['park', 'park']]) { Live.demo(true, demo); Panel.show(id, 0, true); await wait(450);
-    for (const s of Grid.STYLES) { c.style = s; Panel.again(); Panel.draw(); await wait(30); n++; for (const m of Panel.page().l) { if (m.i.said) m.i.eyes.forEach((e, i) => m.i.said(i, why[i % why.length])); for (const x of fit(m)) out.push([s, id, m.k, x].join(' ')); } } }
+  for (const [id, demo] of [['city', 'drive'], ['far', 'drive'], ['trail', 'trail'], ['charge', 'charge'], ['窄充电', 'charge'], ['宽曲线', 'charge'], ['park', 'park'], ['照片', 'park']]) {
+    if (demo !== last) { Live.fix = HOURS && demo === 'charge' ? Object.assign({}, base, {gear: 'P', soc: 88}) : base; Live.demo(true, demo); }
+    Panel.show(id, 0, true); await wait(demo === last ? 60 : 450); last = demo; for (let i = 0; i < 80 && demo === 'charge' && !D.chg.on; i++) await wait(50); if (demo === 'charge' && !D.chg.on) out.push(id + ' 没在充电，等于没查');
+    for (const s of Grid.STYLES) { c.style = s; Panel.again(); Panel.draw(); await wait(30); n++;
+      if (id === '照片') { const e = document.querySelector('.corner b'); for (let i = 0; i < 100 && !e.textContent; i++) { await wait(50); Panel.draw(); } if (!e.textContent) out.push(s + ' 整屏照片上没有时间'); }
+      for (const m of Panel.page().l) { if (m.i.said) m.i.eyes.forEach((e, i) => m.i.said(i, why[i % why.length])); for (const x of fit(m)) out.push([s, id, m.k, x].join(' ')); } } }
   return [n, out, document.getElementById('e').textContent]; })()'''
 
 
@@ -275,7 +283,7 @@ def fit(t, url):
         for what, fix, why in (('平常', {}, ['']), ('数很大、名字和说明很长', LONG, WHY), ('没给权限、没在放歌', {'title': '', 'artist': ''}, ['先在“影像”里打开“环视摄像头”'])):
             Site.deny = not fix.get('title', 1); t.js('window.old = 1'); t.call('Page.navigate', url=f'{url}/web/panel.html?demo=drive&at=26&dark=1&style=paper&fix={urllib.parse.quote(json.dumps(fix))}' + (f'&rem={rem}' if rem else ''))
             if not t.till("!window.old && document.readyState === 'complete' && typeof Panel === 'object' && !!Panel.page()", 20): raise RuntimeError('页面打不开')
-            t.js(FIT); n, l, e = t.js(LOOK.replace('WHY', json.dumps(why))); bad += len(l) + bool(e); print(('  通过  ' if not l and not e else '  失败  ') + f'{w}×{h}（{where}），{what}：{n} 页' + ''.join('\n          ' + x for x in l[:20]) + e, flush=True)
+            t.js(FIT); n, l, e = t.js(LOOK.replace('WHY', json.dumps(why)).replace('HOURS', 'true' if 'soc' in fix else 'false')); bad += len(l) + bool(e); print(('  通过  ' if not l and not e else '  失败  ') + f'{w}×{h}（{where}），{what}：{n} 页' + ''.join('\n          ' + x for x in l[:20]) + e, flush=True)
     print('字都放得下' if not bad else f'{bad} 处放不下'); return not bad
 
 
