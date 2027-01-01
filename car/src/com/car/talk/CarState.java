@@ -76,6 +76,12 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
     /** 这款车的配置：日志里哪一行是什么 */
     private final CarFile file;
     private final CarLog car;
+    /** 车型配置声明的平台适配只读源与 QNX 信号总线按需只读源，以及多源融合 */
+    private AdpState adpState;
+    private final CanSignalState canState;
+    private VehicleFusion fusion;
+    private volatile QnxCanClient qnxCan;
+    private volatile long powerOffSinceMs;
     /** 这台车的日志里报过哪几种，记着，下次一开机就知道 */
     private final Set<String> known;
     private final ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor();
@@ -106,6 +112,9 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         this.to = to;
         file = Cars.now(c);
         car = new CarLog(file);
+        adpState = new AdpState(file.adp);
+        canState = new CanSignalState(file.fcan);
+        fusion = new VehicleFusion(file, adpState, canState);
         flow = new Journal(new File(c.getFilesDir(), "car-flow"), 1 << 20, 6);
         logic.timing(file.ask, file.flash, file.ajar);
         boot = new BootLog(c);
@@ -143,6 +152,7 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         look();                 // 先记下现在的样子；不然什么都读不到时，第一次熄屏会被当成「初始状态」漏掉
         bind();
         /* 还没适配的车听不到车外日志：系统设置、系统广播有变化就记进流水账，同时启动只读 FDBus 与平台适配服务探路 */
+        startConfiguredSources();
         if (!ChannelConfig.ready()) {
             startAltSources();
             SignalWatch.quiet(app, new SignalWatch.Sink() {
@@ -579,6 +589,46 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         }, 200, TimeUnit.MILLISECONDS);
     }
 
+    /**
+     * 启动车型配置里声明的增强只读源（adp 平台适配 getData + fcan QNX CAN 信号按需订阅）。
+     * 与 startAltSources 的区别：不要求全车已知信号为空；坦克 400 有锁车/转向日志，但依然缺车窗、天窗、机盖和真转速油门，
+     * 靠这两路补上。锁车/防盗/转向仍优先走作者实车校准过的日志规则。
+     */
+    private void startConfiguredSources() {
+        if (!file.adp.isEmpty()) {
+            AdapterSignals.configure(file.adp);
+            AdapterSignals as = AdapterSignals.get(app);
+            this.adpState = as.adpState();          // 与 AdapterSignals 单例共享同一份缓存，保证读到最新轮询值
+            this.fusion = new VehicleFusion(file, this.adpState, canState);
+            AdapterSignals.setListener(this);
+            as.start();
+        }
+        if (!file.fcan.isEmpty()) {
+            QnxCanClient qc = QnxCanClient.createOrGet(canState);
+            qnxCan = qc;
+            qc.setListener(new QnxCanClient.Listener() {
+                @Override public void onCanUpdated() { look(); }
+            });
+            qc.setAwakeSupplier(new QnxCanClient.AwakeSupplier() {
+                @Override public boolean isAwake() { return signalsAwake(); }
+            });
+            qc.start();
+        }
+    }
+
+    /** 电源分层：明确 OFF（ignition==1）后，动力类信号（非 keepOff=true）不再使用旧缓存；ACC/ON/未知由流新鲜度自管 */
+    private boolean signalsAwake() {
+        int ig = ignition();
+        long now = SystemClock.elapsedRealtime();
+        if (ig == 1) {
+            if (powerOffSinceMs == 0) powerOffSinceMs = now;
+            // OFF 后给 10 秒过渡（车门、尾门正在动作），超过 10 秒非安防信号暂停
+            return now - powerOffSinceMs < 10000L;
+        }
+        powerOffSinceMs = 0;
+        return true;
+    }
+
     /** 启动备选只读信号源（平台适配服务 getData + FDBus MCU CAN），仅在无 QNX 日志/标准 VHAL 为样板时兜底 */
     private void startAltSources() {
         if (altStarted) return;
@@ -660,6 +710,8 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         if (v < 0 && car.paced()) v = car.kmh;
         if (v < 0) v = FdbusClient.speedKph();
         if (v < 0) v = AdapterSignals.speedKmh();
+        float cv = canState.speedKmh(SystemClock.elapsedRealtime());
+        if (v < 0 && cv >= 0) v = cv;
         s.kmh = Math.max(0, v >= 0 ? v : car.kmh);
         s.ignition = ignition();
         s.locked = locked();
@@ -706,13 +758,16 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         if (x != null) return x.known(t);
         if (VehicleMonitor.doorOpen() != null) return VehicleMonitor.doorOpen();
         Boolean cd = car.door == null && known.contains("door") ? Boolean.FALSE : car.door;
-        return cd != null ? cd : AdapterSignals.doorOpen();
+        if (cd != null) return cd;
+        Boolean ad = fusion.door(null, SystemClock.elapsedRealtime());
+        return ad != null ? ad : AdapterSignals.doorOpen();
     }
 
-    /** 这一处开没开着，空 = 不知道 */
+    /** 这一处开没开着，空 = 不知道（手动识别 > 日志规则 > 车型 adp 映射 > 车型 CAN 信号） */
     Boolean open(String part, long t) {
         Sig x = sigs.get(part);
-        return x != null ? x.state(t) : car.open(part);
+        if (x != null) return x.state(t);
+        return fusion.openPart(part, car.open(part), SystemClock.elapsedRealtime());
     }
     /** 现在开着的几处，见 {@link SceneLogic.Snap#open} */
     synchronized List<String> open() { return open(System.currentTimeMillis()); }
@@ -721,7 +776,7 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         List<String> l = new ArrayList<String>();
         boolean each = false;
         for (String k : Topic.PARTS) {
-            if (k.startsWith("door")) each |= has(k) || known.contains(k) || file.covers(k);
+            if (k.startsWith("door")) each |= has(k) || known.contains(k) || file.covers(k) || fusion.supported(k);
             if (Boolean.TRUE.equals(open(k, t))) l.add(k);
         }
         if (!each && Boolean.TRUE.equals(door(t))) l.add(0, "door");
@@ -754,10 +809,15 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         Sig x = sigs.get("low");
         if (x != null) return x.now() == null ? -1 : SignalMatch.percent(x.now(), x.scale);
         if (VehicleMonitor.battery() >= 0) return VehicleMonitor.battery();
-        return car.battery >= 0 ? car.battery : AdapterSignals.battery();
+        if (car.battery >= 0) return car.battery;
+        int ab = AdapterSignals.battery();
+        if (ab >= 0) return ab;
+        return fusion.batteryPct(SystemClock.elapsedRealtime(), -1);
     }
 
     int kmh() {
+        float cv = canState.speedKmh(SystemClock.elapsedRealtime());
+        if (cv >= 0) return Math.round(cv);
         float v = VehicleMonitor.speedKmh();
         if (v < 0 && car.paced()) v = car.kmh;
         if (v < 0) v = FdbusClient.speedKph();
@@ -765,20 +825,51 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         return Math.round(v >= 0 ? v : car.kmh);
     }
 
+    /** 高精度实时车速（km/h，保留一位小数用于菜单显示）：CAN 优先，其次 getData 适配车速 */
+    float liveSpeedKmh() {
+        float cv = canState.speedKmh(SystemClock.elapsedRealtime());
+        if (cv >= 0) return cv;
+        float av = AdapterSignals.speedKmh();
+        if (av >= 0) return av;
+        return kmh();
+    }
+
+    /** 实测节气门开度百分比（0~100），读不到返回 -1 */
+    int liveThrottlePlatePct() { return canState.throttlePlatePct(SystemClock.elapsedRealtime()); }
+
+    /** 实测曲轴扭矩（N·m），读不到返回 -999 */
+    double liveTorqueNm() { return canState.torqueNm(SystemClock.elapsedRealtime()); }
+
     /** 实时车速，声浪跟着它走；-1 = 这款车没有。不动的时候不会报，没听到过就是停着 */
     float pace() {
+        // CAN ESP_FD2_VehSpd 高频实时车速优先，保证匀速行驶时声浪也能紧跟而不掉到推算
+        float cv = canState.speedKmh(SystemClock.elapsedRealtime());
+        if (cv >= 0) return cv;
         if (VehicleMonitor.freshSpeed() && !CarLog.recent(car.paceAt, System.currentTimeMillis(), 1200)) return VehicleMonitor.speedKmh();
         if (car.paced()) return roadLive() ? car.pace : 0;
+        float av = AdapterSignals.speedKmh();
+        if (av >= 0) return av;
         float fv = FdbusClient.speedKph();
         if (fv >= 0) return fv;
-        return AdapterSignals.speedKmh();
+        return -1;
+    }
+
+    /** 发动机真实转速（rpm）：CAN 按需订阅 > FdbusClient MCU 0x111 > AdapterSignals getData；-1 表示当前无新鲜读数 */
+    int liveRpm() {
+        return fusion.rpm(SystemClock.elapsedRealtime(), FdbusClient.rpm(), AdapterSignals.rpm());
     }
 
     /** 日志里的车速只在变化时出现，匀速时仍有约每 30 秒一次的状态行。 */
     private boolean logFresh() { return CarLog.recent(car.liveAt, System.currentTimeMillis(), 45000); }
-    boolean roadLive() { return VehicleMonitor.freshSpeed() || car.paced() && speedWithin(45000) || FdbusClient.speedWithin(4000) || AdapterSignals.speedWithin(5000); }
-    boolean speedWithin(long ms) { return CarLog.recent(car.speedAt, System.currentTimeMillis(), ms) || FdbusClient.speedWithin(ms) || AdapterSignals.speedWithin(ms); }
-    int foot() { return logFresh() ? car.foot : -1; }
+    boolean roadLive() { return VehicleMonitor.freshSpeed() || canState.speedKmh(SystemClock.elapsedRealtime()) >= 0 || car.paced() && speedWithin(45000) || FdbusClient.speedWithin(4000) || AdapterSignals.speedWithin(5000); }
+    boolean speedWithin(long ms) { return CarLog.recent(car.speedAt, System.currentTimeMillis(), ms) || canState.speedKmh(SystemClock.elapsedRealtime(), ms) >= 0 || FdbusClient.speedWithin(ms) || AdapterSignals.speedWithin(ms); }
+    int foot() {
+        int cb = canState.brakeSwitch(SystemClock.elapsedRealtime());
+        if (cb >= 0) return cb;
+        if (logFresh() && car.foot >= 0) return car.foot;
+        if (ignition() == 1) return 0;
+        return car.foot;
+    }
     int cog() {
         int g = VehicleMonitor.cog();
         if (g > 0) return g;
@@ -787,8 +878,16 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
     }
     boolean manual() { return VehicleMonitor.manual() || car.manual && logFresh() || AdapterSignals.manual(); }
     int pedal(boolean accelerator) {
+        if (accelerator) {
+            int g = fusion.gasPct(SystemClock.elapsedRealtime());
+            if (g >= 0) return g;
+        }
         int v = VehicleMonitor.pedal(accelerator);
-        return v >= 0 ? v : car.pedal(accelerator, System.currentTimeMillis());
+        if (v >= 0) return v;
+        int cp = car.pedal(accelerator, System.currentTimeMillis());
+        if (cp >= 0) return cp;
+        if (!accelerator) { int f = foot(); if (f >= 0) return f == 1 ? 100 : 0; }
+        return -1;
     }
 
     private Boolean locked() {
@@ -849,16 +948,18 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         a.put(row("车门锁", l == null ? "" : l ? "已锁" : "未锁", known.contains("lock")));
         a.put(row("防盗", car.guard == null ? "" : car.guard ? "已设防" : "未设防", known.contains("guard")));
         a.put(row("电源", ig < 0 ? "" : ig >= 4 ? "通电" : ig == 3 ? "ACC" : "断电", known.contains("power")));
-        a.put(row("挡位", g.equals("-") ? "非 P 非 R" : g.length() > 0 ? g + " 挡" : car.gear.length() > 0 ? "数值 " + car.gear + "，未识别" : "", known.contains("gear")));
-        a.put(row("车速", kmh() < 0 ? "" : kmh() + " km/h", known.contains("speed")));
+        a.put(row("挡位", g.equals("-") ? "非 P 非 R" : g.length() > 0 ? (g.equals("D") && manual() ? "M 挡" : g + " 挡") : car.gear.length() > 0 ? "" : "", known.contains("gear")));
+        float lsp = liveSpeedKmh();
+        String lspStr = lsp < 0 ? "" : (Math.abs(lsp - Math.round(lsp)) < 0.05f ? String.valueOf(Math.round(lsp)) : String.format(java.util.Locale.US, "%.1f", lsp)) + " km/h";
+        a.put(row("车速", lspStr.length() > 0 ? lspStr : kmh() < 0 ? "" : kmh() + " km/h", known.contains("speed")));
         a.put(row("转向灯", Boolean.TRUE.equals(hz) ? "双闪" : turn < 0 ? "" : turn == 0 ? "未打开" : turn == 2 ? "左转" : "右转", known.contains("turn")));
         a.put(row("安全带", b == null ? "" : b ? "已系" : "未系", known.contains("belt")));
         List<String> open = open(t);
         String doors = "", glass = "";
         boolean door = false, win = false;
         for (String k : Topic.PARTS) {
-            if (k.startsWith("door")) door |= open(k, t) != null;
-            if (k.startsWith("win")) win |= open(k, t) != null;
+            if (k.startsWith("door")) door |= open(k, t) != null || fusion.supported(k);
+            if (k.startsWith("win")) win |= open(k, t) != null || fusion.supported(k);
             if (!open.contains(k)) continue;
             String n1 = Topic.of(k).name;
             if (k.startsWith("door")) doors += (doors.length() > 0 ? "、" : "") + n1.substring(0, 2);
@@ -867,8 +968,19 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         a.put(row("车门", door ? doors.length() > 0 ? doors + "打开" : "关闭" : d == null ? "" : d ? "打开" : "关闭", known.contains("door")));
         for (String k : new String[]{"trunk", "hood", "roof"}) if (has(k) || file.has(k) || open(k, t) != null) a.put(row(Topic.of(k).name, open(k, t) == null ? "" : open(k, t) ? "打开" : "关闭", true));
         if (win) a.put(row("车窗", glass.length() > 0 ? glass + "打开" : "关闭", true));
+        // 四个车窗分别显示开/关（支持读取时才显示卡片，与门/机盖/天窗并列直观展示）
+        for (String[] wp : new String[][]{{"winfl", "车窗 左前"}, {"winfr", "车窗 右前"}, {"winrl", "车窗 左后"}, {"winrr", "车窗 右后"}}) {
+            Boolean wo = open(wp[0], t);
+            if (wo != null) a.put(row(wp[1], wo ? "打开" : "关闭", true));
+        }
         a.put(row("充电枪", c == null ? "" : c ? "已插" : "未插", known.contains("charge")));
         a.put(row("电量", n < 0 ? "" : n + "%", known.contains("battery")));
+        int ft = foot();
+        if (ft >= 0) a.put(row("刹车踏板", ft == 1 ? "踩下" : "松开", true));
+        // 已验证的只读映射与按需 CAN 信号读数（引擎盖、天窗、车窗、胎压胎温、水温、转速、油门、油电续航、灯光、手刹等）
+        for (String[] r : fusion.nowExtra(SystemClock.elapsedRealtime(), liveRpm())) {
+            a.put(row(r[0], r[1], true));
+        }
         return a;
     }
     private static JSONArray row(String name, String now, boolean known) {
@@ -936,8 +1048,8 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         for (String s : l) b.append(b.length() > 0 ? "、" : "").append(s);
         return b.toString();
     }
-    /** 这一处读得到：识别过、听到过，或者配置里写了 */
-    private boolean reads(String part) { return has(part) || known.contains(part) || file.has(part); }
+    /** 这一处读得到：识别过、听到过，或者配置里写了（含 adp/fcan 只读源） */
+    private boolean reads(String part) { return has(part) || known.contains(part) || file.has(part) || fusion.supported(part); }
 
     /** 「没关好」那一页：一处一格，open 开着 / shut 关着 / wait 读得到、还没变过 / 空 = 要识别 */
     JSONArray places() throws JSONException {
@@ -953,7 +1065,7 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
     /** 能读但还没有收到，和从来没读到过 */
     private static final String NONE = "暂无数据", NEVER = "未读到";
     /** 想要、但不是每款车都读得到的。配置里写了同名的就用配置的，否则问标准车辆属性 */
-    private static final String[] WANT = {"发动机转速", "能量模式", "能耗", "充电功率", "油量", "续航", "水温", "车外温度", "总里程", "驻车制动", "尾门", "车窗 左前", "主驾有人", "安全带 副驾", "大灯", "远光"};
+    private static final String[] WANT = {"发动机转速", "能量模式", "能耗", "充电功率", "油量", "续航", "水温", "车外温度", "总里程", "驻车制动", "后备箱", "车窗 左前", "主驾有人", "安全带 副驾", "大灯", "远光"};
 
     /** 车上各处现在什么样，一行一项，导出日志时用 */
     synchronized String parts() {
@@ -971,13 +1083,37 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
             l.add(new String[]{(String) o[0], o[1].equals("") ? "" : o[1] + (o[2].equals("") ? "" : " " + o[2]), (Long) o[3] == 0 ? "" : f.format(new Date((Long) o[3]))});
             had.add((String) o[0]);
         }
+        // 原有 now() 或 car.shown() 里出现过的名字可能值还是空的（尚未触发日志），若融合层有对应映射值，先补进空行里
+        long mnow0 = SystemClock.elapsedRealtime();
+        for (int i = 0; i < l.size(); i++) {
+            String[] row = l.get(i);
+            if (row[1].length() == 0) {
+                if ("实时车速".equals(row[0]) || "车速".equals(row[0])) {
+                    float sp = liveSpeedKmh();
+                    if (sp >= 0) l.set(i, new String[]{row[0], String.format(java.util.Locale.US, "%.1f km/h", sp), ""});
+                }
+                String[] fs = fusion.show(row[0], mnow0);
+                if (fs != null && fs[0] != null) l.set(i, new String[]{row[0], fs[0] + (fs[1].length() > 0 ? " " + fs[1] : ""), ""});
+            }
+        }
         for (String n : WANT) if (had.add(n)) {
-            String v = VehicleMonitor.known(n);
+            String v = "";
+            // 1. 车型 adp/fcan 里声明的同名 show 读数（最新鲜）
+            long mnow = SystemClock.elapsedRealtime();
+            String[] fs = fusion.show(n, mnow);
+            if (fs != null && fs[0] != null) v = fs[0] + (fs[1].length() > 0 ? " " + fs[1] : "");
+            // 2. 非样板 VHAL 标准属性
+            if (v.length() == 0) v = VehicleMonitor.known(n);
+            // 3. 发动机转速专用回退
             if (v.length() == 0 && "发动机转速".equals(n)) {
-                int r = FdbusClient.rpm() >= 0 ? FdbusClient.rpm() : AdapterSignals.rpm();
+                int r = liveRpm();
                 if (r >= 0) v = r + " rpm";
             }
             l.add(new String[]{n, v, ""});
+        }
+        // 额外车型映射展示项（如变速箱油温、机油温度、胎温、驾驶模式等）也附在报告里，标上最新变化时间
+        for (String[] row : fusion.extraShown(SystemClock.elapsedRealtime())) {
+            if (had.add(row[0])) l.add(new String[]{row[0], row[1], ""});
         }
         int got = 0;
         StringBuilder yes = new StringBuilder(), no = new StringBuilder();
@@ -993,7 +1129,7 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
     String about() {
         StringBuilder b = new StringBuilder("车辆属性").append(VehicleMonitor.toy() ? "是系统自带的样板数据，没有用\n" : "是真的\n");
         b.append("车外日志：连续听了 ").append(tail == null ? 0 : tail.steadyMs() / 1000).append(" 秒，报得出的 ").append(known).append('\n');
-        b.append("备选信号：FDBus ").append(FdbusClient.brief(app)).append("；平台适配 ").append(AdapterSignals.brief(app)).append('\n');
+        b.append("备选信号：FDBus ").append(FdbusClient.brief(app)).append("；平台适配 ").append(AdapterSignals.brief(app)).append("；QNX信号 ").append(QnxCanClient.brief()).append('\n');
         for (Sig x : sigs.values()) b.append("学会的 ").append(x.topic).append("：").append(x.key).append("，").append(Arrays.toString(x.on)).append(" / ").append(x.off)
                 .append(x.hold > 0 ? "，停了 " + x.hold + " 毫秒算没了" : "").append("，现在 ").append(x.last()).append('\n');
         JSONArray a = now();

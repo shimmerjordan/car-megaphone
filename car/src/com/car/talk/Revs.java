@@ -24,6 +24,14 @@ final class Revs {
     volatile int lever, real, foot = -1;
     /** 踏板百分比。-1 表示没有实测值，foot 只表示刹车开关。 */
     volatile int throttle = -1, brakePct = -1;
+    /** 跟随行车时实测的发动机转速（rpm），-1 = 没有新鲜实测值（退回按车速推算）。
+     *  混动车型发动机停机时实测为 0：此时真转速模式下发动机处于停机状态，声音静下来，不再假造怠速。 */
+    volatile double realRpm = -1;
+    /** 跟随行车时实测的节气门开度（0~100%）与曲轴扭矩（Nm），用于在拿不到原厂涡轮压力广播的车型上推算真实涡轮建压；<0 表示未提供 */
+    volatile double realThrottlePct = -1, realTorqueNm = -999;
+    /** 记录本次加速过程中达到的实测增压峰值，用于收油时的真实泄压阀强度 */
+    private double boostPeak;
+    private long lastBoostFallMs;
     volatile boolean manual;
     private volatile int asked;
     private volatile boolean start, stop;
@@ -76,6 +84,9 @@ final class Revs {
         foot = r.foot;
         throttle = r.throttle;
         brakePct = r.brakePct;
+        realRpm = r.realRpm;
+        realThrottlePct = r.realThrottlePct;
+        realTorqueNm = r.realTorqueNm;
         manual = r.manual;
         if (r.state != ON) return;
         state = ON;
@@ -123,6 +134,7 @@ final class Revs {
         if (state == CRANK) { crank(dt); return; }
 
         double gasNow = Math.max(0, Math.min(1, gas)), brakeNow = Math.max(0, Math.min(1, brake));
+        if (mode == FOLLOW && realRpm >= 0) { stepReal(dt); return; }
         if (mode == FOLLOW) { follow(dt); gasNow = est; brakeNow = 0; }
         box(gasNow, brakeNow);
         cutter();
@@ -296,6 +308,70 @@ final class Revs {
     }
 
     // ---------------------------------------------------------------- 跟着车速
+
+    /**
+     * 跟随实测发动机转速（坦克 400 Hi4-T 从 QNX 信号总线 ECM1 17915648 读到 raw*0.125 rpm）：
+     *  - 实测转速 > 150：发动机运转中，转速平滑跟实测值走；挡位与车速跟车（供仪表显示与声浪齿比音效参考）；
+     *  - 实测转速 ≈ 0（<150 持续超过 0.6 秒，排除换挡/启停瞬间抖动）：混动发动机停机，转速平滑回落到 0，
+     *    Roar 在 rpm < 20 时自动把点火/燃烧幅值降为 0，只留极轻的电机/电流底噪；
+     *  - 油门负荷直接取实测油门踏板百分比（throttle 由 CarState 从 CAN 6317952 喂入，0~100%）。
+     */
+    private void stepReal(double dt) {
+        double target = Math.max(0, Math.min(realRpm, m.cut * 1.02));
+        follow(dt);     // 复用道路车速平滑、实测油门估算与刹车/挡位处理（会更新 kmh 与 est）
+        int realGear = (real >= 1 && real <= m.top.length && lever != 2) ? real : 0;
+        if (lever == 2) gear = realGear > 0 ? realGear : 1;
+        else gear = realGear;
+
+        if (target > 150) {
+            state = ON;
+            spark = true;
+            // 一阶低通平滑（时间常数约 45ms），消除 CAN 量化抖动，同时保留急加速的跟脚感
+            rpm += (target - rpm) * Math.min(1, dt / 0.045);
+            double loadTarget = Math.max(0.08, est);
+            load += (loadTarget - load) * Math.min(1, dt / 0.08);
+        } else {
+            // 发动机停机：慢慢收掉转速，1 秒内平滑静音，避免阶跃爆音
+            rpm = Math.max(0, rpm - Math.max(420, rpm * 2.2) * dt);
+            if (rpm < 5) rpm = 0;
+            load += (0.02 - load) * Math.min(1, dt / 0.2);
+            spark = rpm > 120;
+        }
+        cutter();
+        if (realThrottlePct >= 0) turbineByPlate(dt, target > 150);
+        else turbine(dt, target > 150 ? est : 0);
+        if (target > 150) overrun(est);
+        last = est;
+        // 真转速模式下不需要按虚拟挡位重算转速，这里只做纯展示挡位保持，不调 box() 以免触发模拟换挡
+        shifting = false;
+        launching = false;
+    }
+
+    /**
+     * 用实测进气/增压表压驱动涡轮转速惯性（Roar 用它合成涡轮哨音）与收油泄压阀声（sigh）。
+     * 实测增压比油门推算更真实：带涡轮迟滞、深踩建压快、收油瞬间高压差触发泄压阀。
+     */
+    private void turbineByPlate(double dt, boolean engineOn) {
+        // 真实节气门开度与扭矩比油门踏板更贴近涡轮进气：混动下电机加速时节气门仍关闭，涡轮不会误叫；
+        // 发动机大负荷时节气门全开 + 大扭矩，涡轮才开始建压；收油节气门一关立即泄压。
+        double plate = engineOn ? Math.max(0, Math.min(1, realThrottlePct / 100.0)) : 0;
+        double torqueBoost = realTorqueNm > -200 ? Math.max(0, Math.min(1, (realTorqueNm - 60) / 260.0)) : plate;
+        double want = Math.min(1.0, Math.pow(plate, 1.3) * (0.45 + 0.55 * torqueBoost));
+        double lag = want > boost ? 0.32 / Math.max(0.5, m.spool) : 0.16;
+        double was = boost;
+        boost += (want - boost) * Math.min(1, dt / lag);
+        if (plate > boostPeak) boostPeak = plate;
+        // 收油泄压：刚才节气门开度较高（>0.35），瞬间收小到接近怠速（<0.15）
+        if (boostPeak >= 0.35 && plate < 0.16 && t - lastBoostFallMs > 0.9) {
+            sigh = Math.min(1.1, 0.35 + boostPeak * 0.65);
+            lastBoostFallMs = (long) (t * 1000);
+            boostPeak = 0;
+        }
+        if (est > 0.35 && plate < 0.2) boostPeak = Math.max(boostPeak, plate * 2);
+        // 混合功率里电机驱动时不让涡轮无负荷空啸
+        if (!engineOn) boost *= Math.max(0, 1 - dt * 4);
+        if (was > 0 && boost < 0) boost = 0;
+    }
 
     /** 车外几十毫秒报一次车速，报的是一格一格的：先抹平，再看是在加速还是在滑行，倒推出油门 */
     private void follow(double dt) {

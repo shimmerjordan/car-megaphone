@@ -622,7 +622,7 @@
       ['car', 'look', 'mode', 'eager', 'pipe', 'pops', 'turbo', 'echo', 'vol', 'volOut', 'out'].forEach(function (k) { if (b[k] !== undefined) W[k] = b[k]; });
       if (b.mode === 3) W.out = false;
     }
-    var E = motor(), o = {rev: {car: W.car, look: W.look, mode: W.mode, eager: W.eager, pipe: W.pipe, pops: W.pops, turbo: W.turbo, echo: W.echo, vol: W.vol, volOut: W.volOut, on: W.state > 0, out: W.out, name: E.name, lag: W.out && W.state ? 480 : 0, ready: !W.wait, testing: W.wait === 2, speed: q.get('pace') !== '0', locked: d.locked, reads: {brake: q.get('reads') !== '0', gear: q.get('reads') !== '0', fresh: true, access: q.get('access') || '', gas: W.real.measured === true}}};
+    var E = motor(), o = {rev: {car: W.car, look: W.look, mode: W.mode, eager: W.eager, pipe: W.pipe, pops: W.pops, turbo: W.turbo, echo: W.echo, vol: W.vol, volOut: W.volOut, on: W.state > 0, out: W.out, name: E.name, lag: W.out && W.state ? 480 : 0, ready: !W.wait, testing: W.wait === 2, speed: q.get('pace') !== '0', locked: d.locked, reads: {brake: q.get('reads') !== '0', gear: q.get('reads') !== '0', fresh: true, access: q.get('access') || '', gas: W.real.measured === true, rpm: W.real.rpm === true}}};
     if (b.list) o.cars = CARS;
     return o;
   };
@@ -653,7 +653,7 @@
       if (!W.still) for (var i = 0; i < n; i++) revStep(0.005);
       if (d.jam) return d.jam;
       var own = W.mode !== 3;
-      return [W.state, Math.round(W.rpm), Math.round(W.kmh * 10), W.gear, Math.round(W.load), Math.round(W.boost), (t < W.cut ? 1 : 0) | (d.talk.on ? 16 : 0) | (W.real.measured ? 32 : 0) | (W.real.brakePct != null ? 64 : 0) | (W.real.gear && W.real.lever === 4 ? 128 : 0) | (W.real.manual ? 256 : 0), W.shots, own ? Math.round(W.gas * 100) : W.real.gas || 0, own ? Math.round(W.brake * 100) : q.get('reads') === '0' ? -1 : W.real.brakePct != null ? W.real.brakePct : W.real.brake * 100, own || q.get('reads') === '0' ? 0 : W.real.lever].join('|');
+      return [W.state, Math.round(W.rpm), Math.round(W.kmh * 10), W.gear, Math.round(W.load), Math.round(W.boost), (t < W.cut ? 1 : 0) | (d.talk.on ? 16 : 0) | (W.real.measured ? 32 : 0) | (W.real.brakePct != null ? 64 : 0) | (W.real.gear && W.real.lever === 4 ? 128 : 0) | (W.real.manual ? 256 : 0) | (W.real.rpm === true ? 512 : 0), W.shots, own ? Math.round(W.gas * 100) : W.real.gas || 0, own ? Math.round(W.brake * 100) : q.get('reads') === '0' ? -1 : W.real.brakePct != null ? W.real.brakePct : W.real.brake * 100, own || q.get('reads') === '0' ? 0 : W.real.lever].join('|');
     }
   };
 })();

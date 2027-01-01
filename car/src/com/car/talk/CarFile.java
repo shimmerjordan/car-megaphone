@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -51,6 +52,10 @@ final class CarFile {
     final List<Rule> rules;
     /** 导入以后听到了就用上的信号，和识别出来的是同一种写法 */
     final JSONArray signals;
+    /** 平台适配服务只读 getData 映射（可选）：补上日志里不报的车身/能耗/灯光等状态 */
+    final List<AdpRule> adp;
+    /** QNX fdbus_can_service 只读信号映射（可选）：只订阅这里列出的信号 ID */
+    final List<FcanRule> fcan;
     /** 日志里刷屏的词，识别和记录时跳过 */
     final List<String> noise;
 
@@ -117,6 +122,8 @@ final class CarFile {
         }
         rules = Collections.unmodifiableList(l);
         signals = signals(o.optJSONArray("signals"));
+        adp = adp(o.optJSONArray("adp"));
+        fcan = fcan(o.optJSONArray("fcan"));
 
         Set<String> from = new LinkedHashSet<String>(), more = new LinkedHashSet<String>(), seldom = new LinkedHashSet<String>(), often = new LinkedHashSet<String>();
         for (Rule r : rules) {
@@ -155,7 +162,14 @@ final class CarFile {
             o.put("timing", new JSONObject().put("dark", dark).put("hazard", hazard).put("ask", ask).put("flash", flash).put("ajar", ajar));
             JSONArray a = new JSONArray();
             for (Rule r : rules) a.put(r.json());
-            return o.put("lines", a).put("signals", signals).put("noise", new JSONArray(noise));
+            o.put("lines", a).put("signals", signals);
+            JSONArray ad = new JSONArray();
+            for (AdpRule r : adp) ad.put(r.json());
+            if (ad.length() > 0) o.put("adp", ad);
+            JSONArray fc = new JSONArray();
+            for (FcanRule r : fcan) fc.put(r.json());
+            if (fc.length() > 0) o.put("fcan", fc);
+            return o.put("noise", new JSONArray(noise));
         } catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
@@ -173,6 +187,14 @@ final class CarFile {
             Topic t = Topic.of(signals.optJSONObject(i).optString("topic"));
             if (t != null) l.add(t.name.endsWith("转灯") ? "转向灯" : t.name.endsWith("挡") ? "挡位" : t.name.endsWith("车门") ? "车门" : t.name.endsWith("车窗") ? "车窗" : t.name);
         }
+        // 车型配置里的只读 adp / fcan 映射也算自带信号（主题归一到中文名，展示项直接列名称）
+        for (int pass = 0; pass < 2; pass++) {
+            if (pass == 0) {
+                for (AdpRule r : adp) addKnowLabel(l, r.what, r.show);
+            } else {
+                for (FcanRule r : fcan) addKnowLabel(l, r.what, r.show);
+            }
+        }
         return new ArrayList<String>(l);
     }
 
@@ -180,6 +202,8 @@ final class CarFile {
     boolean covers(String topic) {
         String w = Topic.gear(topic) ? "gear" : "low".equals(topic) ? "battery" : topic;
         for (Rule r : rules) if (r.what.equals(w) && !(w.equals("gear") && r.bare()) || w.equals("hazard") && r.what.equals("left")) return true;
+        for (AdpRule r : adp) if (r.what.equals(w)) return true;
+        for (FcanRule r : fcan) if (r.what.equals(w)) return true;
         return false;
     }
 
@@ -212,14 +236,19 @@ final class CarFile {
     CarFile with(String id, String name, int rev, String model, JSONObject speaker, JSONArray learned) throws IOException, JSONException {
         List<String> mine = new ArrayList<String>();
         for (int i = 0; i < learned.length(); i++) mine.add(learned.getJSONObject(i).getString("topic"));
-        JSONArray lines = new JSONArray(), sigs = new JSONArray();
+        JSONArray lines = new JSONArray(), sigs = new JSONArray(), ad = new JSONArray(), fc = new JSONArray();
         for (Rule r : rules) if (!mine.contains(r.what.equals("gear") ? SignalMatch.REVERSE : r.what.equals("battery") ? "low" : r.what)) lines.put(r.json());
+        for (AdpRule r : adp) if (!mine.contains(r.what.equals("battery") ? "low" : r.what)) ad.put(r.json());
+        for (FcanRule r : fcan) if (!mine.contains(r.what.equals("battery") ? "low" : r.what)) fc.put(r.json());
         for (int i = 0; i < signals.length(); i++) if (!mine.contains(signals.getJSONObject(i).getString("topic"))) sigs.put(signals.getJSONObject(i));
         for (int i = 0; i < learned.length(); i++) sigs.put(learned.getJSONObject(i));
         boolean same = name.equals(this.name);
         model = model.replaceAll("[<>\"&\\p{Cntrl}]+", " ").trim();
-        return read(json().put("id", id).put("name", name).put("short", same ? brief : "").put("rev", rev).put("author", "").put("note", same ? note : "基于「" + this.name + "」").put("models", model.length() == 0 || model.length() > 60 ? new JSONArray() : new JSONArray().put(model))
-                .put("speaker", speaker).put("lines", lines).put("signals", sigs).toString());
+        JSONObject body = json().put("id", id).put("name", name).put("short", same ? brief : "").put("rev", rev).put("author", "").put("note", same ? note : "基于「" + this.name + "」").put("models", model.length() == 0 || model.length() > 60 ? new JSONArray() : new JSONArray().put(model))
+                .put("speaker", speaker).put("lines", lines).put("signals", sigs);
+        if (ad.length() > 0) body.put("adp", ad); else body.remove("adp");
+        if (fc.length() > 0) body.put("fcan", fc); else body.remove("fcan");
+        return read(body.toString());
     }
 
     /** 这种车机用过 */
@@ -530,6 +559,223 @@ final class CarFile {
             } catch (JSONException e) { throw new IOException(at + "格式不对"); }
         }
         return l;
+    }
+
+    // ---------------------------------------------------------------- 平台适配 getData 与 QNX CAN 信号映射（只读）
+
+    /**
+     * 平台适配服务 getData 的一条映射。非日志数据源：读数是适配服务返回的原样字符串（或去掉花括号数组后的第 index 项），
+     * 按 on/off 解释成开/关，或按 live 解释成速度/踏板/挡位，或按 show 显示数值。仅放只读缓存键，绝不写车辆。
+     */
+    static final class AdpRule {
+        final String key, what, show, unit, live, on, off, sep;
+        /** >=0 时从 {a,b,...} 或 {a;b;...} 数组里取第 index 项；<0 表示整个字符串就是读数 */
+        final int index;
+        final long min, max;
+        final int periodMs;
+        /** 读数 → 给人看的中文说明（可选，用于驾驶模式、挡位等展示项），不填则直接显示数值+单位 */
+        final Map<String, String> labels;
+
+        AdpRule(JSONObject o) throws IOException {
+            key = safe(o, "key", "[A-Za-z0-9_.]{4,80}", null, "适配键名");
+            what = o.optString("what", "");
+            show = text(o, "show", 12);
+            unit = text(o, "unit", 8);
+            live = o.optString("live", "");
+            if (!live.matches("|speed|brake|brakePct|gas")) throw new IOException("适配 live 类型不对");
+            if (what.length() == 0 && show.length() == 0 && live.length() == 0) throw new IOException("适配规则要写 what、show 或 live");
+            if ((what.length() > 0 ? 1 : 0) + (show.length() > 0 ? 1 : 0) + (live.length() > 0 ? 1 : 0) > 1) throw new IOException("适配规则不能同时指定多个用途");
+            if (what.length() > 0 && !Arrays.asList(WHAT).contains(what) && !"rpm".equals(what)) throw new IOException("未知适配类型「" + what + "」");
+            on = o.has("on") ? safe(o, "on", "[A-Za-z0-9.,|_+ -]{0,40}", "", "on") : "";
+            off = o.has("off") ? safe(o, "off", "[A-Za-z0-9.,|_+ -]{0,40}", "", "off") : "";
+            if (isBoolTopic(what, live, show) && (on.length() == 0 || off.length() == 0)) throw new IOException("开关型适配规则必须写 on 和 off");
+            index = o.has("index") ? number(o, "index", 0, 31, 0) : -1;
+            sep = o.optString("sep", "").equals(";") ? ";" : ",";
+            long mn = o.has("min") ? o.optLong("min", 0) : -1000000L, mx = o.has("max") ? o.optLong("max", 0) : 1000000L;
+            if (mn > mx || mn < -1000000 || mx > 1000000) throw new IOException("适配取值范围不对");
+            min = mn; max = mx;
+            periodMs = number(o, "period", 300, 60000, 1500);
+            Map<String, String> lb = new LinkedHashMap<String, String>();
+            JSONObject j = o.optJSONObject("labels");
+            if (j != null) {
+                java.util.Iterator<String> it = j.keys();
+                int cnt = 0;
+                while (it.hasNext() && cnt < 64) {
+                    String k = it.next();
+                    if (!k.matches("[A-Za-z0-9.,_-]{1,16}")) throw new IOException("适配 labels 键名格式不对");
+                    String v = text(j, k, 12);
+                    if (v.length() == 0 || v.contains("<") || v.contains(">")) throw new IOException("适配 labels 说明格式不对");
+                    lb.put(k, v);
+                    cnt++;
+                }
+            }
+            labels = Collections.unmodifiableMap(lb);
+        }
+
+        /** 读数对应的语义标签，没有配置返回 null */
+        String labelOf(String tok) { return labels.get(tok); }
+
+        /** 从 getData 原始字符串中提取归一化读数；无法识别返回 null */
+        String extract(String raw) {
+            if (raw == null) return null;
+            String s = raw.trim();
+            if (s.length() == 0 || s.equalsIgnoreCase("null") || s.startsWith("<")) return null;
+            if (index >= 0) {
+                if (!s.startsWith("{") || !s.endsWith("}")) return null;
+                String[] parts = s.substring(1, s.length() - 1).split(sep, -1);
+                if (index >= parts.length) return null;
+                s = parts[index].trim();
+            }
+            if (!s.matches("-?\\d+(\\.\\d+)?")) return null;
+            double d = CarFile.value(s);
+            if (!(d >= min && d <= max)) return null;
+            return s;
+        }
+
+        JSONObject json() throws JSONException {
+            JSONObject o = new JSONObject().put("key", key);
+            if (what.length() > 0) o.put("what", what); else o.put("show", show);
+            if (unit.length() > 0) o.put("unit", unit);
+            if (live.length() > 0) o.put("live", live);
+            if (on.length() > 0) o.put("on", on);
+            if (off.length() > 0) o.put("off", off);
+            if (index >= 0) o.put("index", index);
+            if (!sep.equals(",")) o.put("sep", sep);
+            if (min != -1000000L) o.put("min", min);
+            if (max != 1000000L) o.put("max", max);
+            o.put("period", periodMs);
+            if (!labels.isEmpty()) o.put("labels", new JSONObject(labels));
+            return o;
+        }
+    }
+
+    /**
+     * QNX fdbus_can_service 的一条信号映射。只订阅这里写明的正整数信号 ID，收到广播后把原始值字节当大端无符号整数，
+     * 乘以 scale 加 offset 得到物理值（或开关阈值），供部位开合、油门/转速、实时车速等读取。严格只读，不发任何 CAN 写帧。
+     */
+    static final class FcanRule {
+        final int id;
+        final String what, show, unit, live, on, off;
+        final double scale, offset;
+        final boolean keepOff;
+        /** 超过这么久没收到值就不信，毫秒 */
+        final long staleMs;
+        final int periodMs;
+
+        FcanRule(JSONObject o) throws IOException {
+            long lid = o.optLong("id", -1);
+            if (lid <= 0 || lid > 0x7FFFFFFF) throw new IOException("CAN 信号编号必须是正整数");
+            id = (int) lid;
+            what = o.optString("what", "");
+            show = text(o, "show", 12);
+            unit = text(o, "unit", 8);
+            live = o.optString("live", "");
+            if (!live.matches("|speed|brake|brakePct|gas")) throw new IOException("CAN live 类型不对");
+            if (what.length() == 0 && show.length() == 0 && live.length() == 0) throw new IOException("CAN 信号要写 what、show 或 live");
+            if ((what.length() > 0 ? 1 : 0) + (show.length() > 0 ? 1 : 0) + (live.length() > 0 ? 1 : 0) > 1) throw new IOException("CAN 规则不能同时指定多个用途");
+            if (what.length() > 0 && !Arrays.asList(WHAT).contains(what) && !"rpm".equals(what)) throw new IOException("未知 CAN 映射类型「" + what + "」");
+            scale = o.has("scale") ? o.optDouble("scale", 1) : 1;
+            offset = o.has("offset") ? o.optDouble("offset", 0) : 0;
+            if (!(scale > 0 && scale <= 100000) || Double.isNaN(scale) || Math.abs(offset) > 100000 || Double.isNaN(offset)) throw new IOException("CAN 系数或偏移不对");
+            on = o.has("on") ? safe(o, "on", "[A-Za-z0-9.,|_+ -]{0,40}", "", "on") : "";
+            off = o.has("off") ? safe(o, "off", "[A-Za-z0-9.,|_+ -]{0,40}", "", "off") : "";
+            if (isBoolTopic(what, live, show) && (on.length() == 0 || off.length() == 0)) throw new IOException("CAN 开关规则必须写 on 和 off");
+            // keepOff=true：熄火（OFF）后仍需保留的安防类信号；默认 false 表示断电后暂停使用
+            keepOff = o.optBoolean("keepOff", false);
+            // can_service 对静态保持信号采用“订阅时发初始值，之后仅变化时推送”，因此默认不在线外按超时失效；
+            // 只有显式配置了 stale（>0）的信号才按无广播时间窗口判失效（用于明确要求周期心跳的信号）。
+            staleMs = o.has("stale") ? number(o, "stale", 0, 300000, 0) : 0L;
+            periodMs = number(o, "period", 100, 10000, 250);
+        }
+
+        /** 值字节转物理数值（无符号大端 × scale + offset） */
+        double physical(byte[] val) {
+            long raw = unsignedBe(val);
+            return raw < 0 ? Double.NaN : raw * scale + offset;
+        }
+
+        /** 把物理数值转成与 on/off 一致的字符串（整数去掉小数尾巴） */
+        String token(double physical) {
+            if (Double.isNaN(physical) || Double.isInfinite(physical)) return null;
+            if (Math.abs(physical - Math.round(physical)) < 0.0001) return String.valueOf(Math.round(physical));
+            return java.math.BigDecimal.valueOf(physical).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+        }
+
+        JSONObject json() throws JSONException {
+            JSONObject o = new JSONObject().put("id", id);
+            if (what.length() > 0) o.put("what", what); else o.put("show", show);
+            if (unit.length() > 0) o.put("unit", unit);
+            if (live.length() > 0) o.put("live", live);
+            if (scale != 1) o.put("scale", scale);
+            if (offset != 0) o.put("offset", offset);
+            if (on.length() > 0) o.put("on", on);
+            if (off.length() > 0) o.put("off", off);
+            if (keepOff) o.put("keepOff", true);
+            if (staleMs > 0) o.put("stale", (int) staleMs);
+            o.put("period", periodMs);
+            return o;
+        }
+    }
+
+    /** 判断数值 token 是否匹配 "9|10" 或 "1+" 或 "1,2" 规格（规格由 | 分隔多个 Some） */
+    static boolean matchesSpec(String spec, String tok) {
+        if (spec == null || spec.length() == 0 || tok == null) return false;
+        try {
+            for (String part : spec.split("\\|")) if (new Some(part.trim()).has(tok)) return true;
+        } catch (Exception ignore) { }
+        return false;
+    }
+
+    private static boolean isBoolTopic(String what, String live, String show) {
+        if (what.length() == 0 || live.length() > 0 || show.length() > 0) return false;
+        return !("rpm".equals(what) || "speed".equals(what) || "battery".equals(what) || "gear".equals(what));
+    }
+
+    /** 无符号大端整数（1～4 字节；超过 4 字节不支持换算），空或过长返回 -1 */
+    static long unsignedBe(byte[] b) {
+        if (b == null || b.length == 0 || b.length > 4) return -1;
+        long r = 0;
+        for (byte x : b) r = (r << 8) | (x & 255L);
+        return r;
+    }
+
+    private static List<AdpRule> adp(JSONArray a) throws IOException {
+        List<AdpRule> l = new ArrayList<AdpRule>();
+        Set<String> seen = new HashSet<String>();
+        for (int i = 0; a != null && i < a.length(); i++) {
+            if (i >= 64) throw new IOException("适配映射最多 64 条");
+            JSONObject o = a.optJSONObject(i);
+            if (o == null) throw new IOException("适配映射格式不对");
+            AdpRule r = new AdpRule(o);
+            if (!seen.add(r.key + "|" + r.index + "|" + r.what + "|" + r.show)) continue;
+            l.add(r);
+        }
+        return Collections.unmodifiableList(l);
+    }
+
+    private static List<FcanRule> fcan(JSONArray a) throws IOException {
+        List<FcanRule> l = new ArrayList<FcanRule>();
+        Set<String> seen = new HashSet<String>();
+        for (int i = 0; a != null && i < a.length(); i++) {
+            if (i >= 64) throw new IOException("CAN 映射最多 64 条");
+            JSONObject o = a.optJSONObject(i);
+            if (o == null) throw new IOException("CAN 映射格式不对");
+            FcanRule r = new FcanRule(o);
+            String tag = r.id + "|" + r.what + "|" + r.show;
+            if (!seen.add(tag)) continue;
+            l.add(r);
+        }
+        return Collections.unmodifiableList(l);
+    }
+
+    private static void addKnowLabel(java.util.Set<String> l, String what, String show) {
+        if (show != null && show.length() > 0) { l.add(show); return; }
+        if ("rpm".equals(what)) { l.add("发动机转速"); return; }
+        Topic t = Topic.of(what);
+        if (t != null) {
+            String n = t.name.endsWith("转灯") ? "转向灯" : t.name.endsWith("挡") ? "挡位" : t.name.endsWith("车门") ? "车门" : t.name.endsWith("车窗") ? "车窗" : t.name;
+            l.add(n);
+        }
     }
 
     private static String text(JSONObject o, String k, int most) {

@@ -15,7 +15,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -97,10 +99,22 @@ final class AdapterSignals {
 
     static void setListener(Listener l) { listener = l; }
 
+    private static volatile List<CarFile.AdpRule> configuredRules = new ArrayList<CarFile.AdpRule>();
+
+    /** 由持有车型配置的 CarState 在启动前注入只读映射规则（纯 Java 测试也可直接调用） */
+    static synchronized void configure(List<CarFile.AdpRule> rules) {
+        configuredRules = rules == null ? new ArrayList<CarFile.AdpRule>() : new ArrayList<CarFile.AdpRule>(rules);
+        if (I != null) {
+            I = new AdapterSignals(I.app, new AdpState(configuredRules));
+        }
+    }
+
     static synchronized AdapterSignals get(Context c) {
-        if (I == null) I = new AdapterSignals(c.getApplicationContext());
+        if (I == null) I = new AdapterSignals(c.getApplicationContext(), new AdpState(configuredRules));
         return I;
     }
+
+    AdpState adpState() { return adp; }
 
     static boolean available() { return available; }
     static int ignition() { return fresh() ? ignition : -1; }
@@ -122,6 +136,14 @@ final class AdapterSignals {
 
     private final Context app;
     private final File guardFile;
+    /** 车型配置 adp 声明的只读键映射（始终非空列表） */
+    final AdpState adp;
+    /** 调度：key → 下次到期单调毫秒 */
+    private final Map<String, Long> nextDue = new LinkedHashMap<String, Long>();
+    /** 每秒 Binder 调用预算（保护全车共用的适配服务，默认不超过 120 次/秒） */
+    private static final int MAX_CALLS_PER_SEC = 120;
+    private long budgetWindowMs;
+    private int budgetUsed;
     private final Map<String, String> snapshot = new LinkedHashMap<String, String>();
     private volatile boolean polling;
     private volatile boolean probed;
@@ -129,10 +151,20 @@ final class AdapterSignals {
     private IBinder binder;
     private Thread thread;
 
-    private AdapterSignals(Context c) {
+    private AdapterSignals(Context c, AdpState state) {
         app = c;
         guardFile = new File(c.getFilesDir(), GUARD_FILE);
+        adp = state == null ? new AdpState(new ArrayList<CarFile.AdpRule>()) : state;
     }
+
+    /** 供测试与指定车型配置初始化 */
+    static synchronized AdapterSignals withRules(Context c, List<CarFile.AdpRule> rules) {
+        I = new AdapterSignals(c.getApplicationContext(), new AdpState(rules));
+        return I;
+    }
+
+    /** 给 AdpState 直接喂入模拟值（离线测试用） */
+    void putForTest(String key, String value, long monoMs) { adp.put(key, value, monoMs); }
 
     /** 启动只读轮询（自带持久化防重启保护，重复调用安全） */
     synchronized void start() {
@@ -171,7 +203,7 @@ final class AdapterSignals {
                 binder = null;
                 sleepQuiet(5000);
             }
-            sleepQuiet(1500);
+            sleepQuiet(300L);
         }
     }
 
@@ -227,7 +259,14 @@ final class AdapterSignals {
         int hits = 0;
         boolean changed = false;
         long now = SystemClock.elapsedRealtime();
+        if (now - budgetWindowMs >= 1000L) { budgetWindowMs = now; budgetUsed = 0; }
+
+        // 1. 原有核心 LIVE_KEYS（保持原有语义；周期按到期调度，首次立即轮）
         for (String key : LIVE_KEYS) {
+            Long due = nextDue.get("L:" + key);
+            if (due != null && now < due) continue;
+            if (!consumeBudget(now)) break;
+            nextDue.put("L:" + key, now + 1500L);
             try {
                 String raw = transactGetData(b, pkg, key);
                 if (raw == null) continue;
@@ -236,7 +275,7 @@ final class AdapterSignals {
                     String prev = snapshot.put(key, clean);
                     if (!clean.equals(prev)) changed = true;
                 }
-                if (clean.length() > 0 && !"null".equalsIgnoreCase(clean)) {
+                if (clean.length() > 0 && !"null".equalsIgnoreCase(clean) && !clean.startsWith("<")) {
                     hits++;
                     applyKey(key, clean, now);
                 }
@@ -244,6 +283,36 @@ final class AdapterSignals {
                 if (!isAlive(b)) { binder = null; return false; }
             }
         }
+
+        // 2. 车型 adp 映射里的 getData 键：按 key 去重（多规则共用同一键时只请求一次），共享最小轮询周期
+        Map<String, Long> periods = new LinkedHashMap<String, Long>();
+        for (CarFile.AdpRule r : adpRules()) {
+            Long cur = periods.get(r.key);
+            if (cur == null || r.periodMs < cur) periods.put(r.key, (long) r.periodMs);
+        }
+        boolean budgetOut = false;
+        for (Map.Entry<String, Long> e : periods.entrySet()) {
+            String key = e.getKey();
+            String tag = "A:" + key;
+            Long due = nextDue.get(tag);
+            if (due != null && now < due) continue;
+            if (!consumeBudget(now)) { budgetOut = true; break; }  // 不推进 nextDue，下一轮（300ms 后）优先补采
+            nextDue.put(tag, now + e.getValue());
+            try {
+                String raw = transactGetData(b, pkg, key);
+                if (raw == null) continue;
+                String clean = safeVal(raw);
+                synchronized (snapshot) {
+                    String prev = snapshot.put(key, clean);
+                    if (!clean.equals(prev)) changed = true;
+                }
+                adp.put(key, raw, now);
+                if (clean.length() > 0 && !"null".equalsIgnoreCase(clean) && !clean.startsWith("<")) hits++;
+            } catch (Throwable ex) {
+                if (!isAlive(b)) { binder = null; return false; }
+            }
+        }
+
         if (hits > 0) {
             available = true;
             lastPollAt = now;
@@ -252,6 +321,20 @@ final class AdapterSignals {
                 if (l != null) l.onAdapterUpdated();
             }
         }
+        return true;
+    }
+
+    private List<CarFile.AdpRule> adpRules() {
+        List<CarFile.AdpRule> out = new ArrayList<CarFile.AdpRule>();
+        // 不依赖 getDeclaredRules 反射：AdpState 保存规则列表并提供读取
+        out.addAll(adp.rules());
+        return out;
+    }
+
+    private boolean consumeBudget(long now) {
+        if (now - budgetWindowMs >= 1000L) { budgetWindowMs = now; budgetUsed = 0; }
+        if (budgetUsed >= MAX_CALLS_PER_SEC) return false;
+        budgetUsed++;
         return true;
     }
 

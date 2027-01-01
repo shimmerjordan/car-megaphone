@@ -132,7 +132,7 @@ final class Howl {
         return set().put("on", on()).put("out", out).put("name", title()).put("lag", f == null ? 0 : f.late()).put("ready", f == null || f.talk != null).put("testing", f != null && f.talk == null && MusicEngine.get(app).trying())
                 .put("speed", c.pace() >= 0).put("locked", TalkHost.get(app).driving())
                 .put("reads", new JSONObject().put("brake", c.foot() >= 0 || c.pedal(false) >= 0).put("gear", c.cog() > 0 || lever() > 0)
-                        .put("gas", c.pedal(true) >= 0).put("access", VehicleMonitor.pedalAccess(app)).put("fresh", c.roadLive()));
+                        .put("gas", c.pedal(true) >= 0).put("rpm", c.liveRpm() >= 0).put("access", VehicleMonitor.pedalAccess(app)).put("fresh", c.roadLive()));
     }
     /** 升挡、降挡。空挡、自动时按了就是要自己换，改成手动 */
     private void shift(int d) throws JSONException {
@@ -178,7 +178,10 @@ final class Howl {
                 | (v.real > 0 && v.lever != 1 && v.lever != 2 && v.lever != 3 && r.m.top.length > 1 ? 128 : 0) | (v.manual ? 256 : 0);
         long gasPct = own ? Math.round(v.gas * 100) : v.throttle >= 0 ? v.throttle : Math.round(v.est * 100);
         long brakePct = own ? Math.round(v.brake * 100) : v.brakePct >= 0 ? v.brakePct : v.foot > 0 ? 100 : v.foot;
-        return v.state + "|" + Math.round(v.rpm) + "|" + Math.round(v.kmh * 10) + "|" + v.gear + "|" + Math.round(v.load * 100) + "|" + Math.round(v.boost * 100) + "|" + f + "|" + v.shots
+        // 实测转速可用时，仪表转速直接显示车上真实转速（保留 flag 128 表示有实际挡位）
+        long showRpm = (!own && v.realRpm >= 0) ? Math.round(v.realRpm) : Math.round(v.rpm);
+        long flags = f | (!own && v.realRpm >= 0 ? 512 : 0);
+        return v.state + "|" + showRpm + "|" + Math.round(v.kmh * 10) + "|" + v.gear + "|" + Math.round(v.load * 100) + "|" + Math.round(v.boost * 100) + "|" + flags + "|" + v.shots
                 + "|" + gasPct + "|" + brakePct + "|" + (own ? 0 : v.lever);
     }
 
@@ -361,6 +364,13 @@ final class Howl {
                 v.foot = c.foot();
                 v.brakePct = c.pedal(false);
                 v.throttle = c.pedal(true);
+                // 实测发动机转速（FOLLOW 模式直接跟真实发动机走；没有新鲜实测转速时保持 -1，退回原车模拟）
+                int realRpm = c.liveRpm();
+                v.realRpm = realRpm >= 0 ? realRpm : -1;
+                double tp = c.liveThrottlePlatePct();
+                v.realThrottlePct = tp >= 0 ? tp : -1;
+                double tq = c.liveTorqueNm();
+                v.realTorqueNm = tq > -900 ? tq : -999;
                 v.real = Math.max(0, c.cog());
                 v.manual = c.manual();
                 v.lever = lever();

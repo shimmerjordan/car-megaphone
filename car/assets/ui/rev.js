@@ -45,7 +45,7 @@ var RevPage = {
     $('.pads').className = 'pads' + (follow ? ' see' + (R.reads.brake ? '' : ' one') : lock ? ' no' : '');
     $('.pad.gas b').textContent = follow ? R.reads.gas ? '油门' : '油门估算' : '油门';
     if (!follow) $('.road-sign').textContent = '';
-    put($('.pace'), follow ? '<p>' + (R.reads.fresh === false ? '等待行车信号' : ['车速', R.reads.brake ? '刹车' : '', R.reads.gear ? '挡位' : '', R.reads.gas ? '油门' : ''].filter(Boolean).join('、') + '从车上读取') + '。转速为估算值。</p><p>仅车内响。点红色悬浮球或通知可停。</p>'
+    put($('.pace'), follow ? '<p>' + (R.reads.fresh === false ? '等待行车信号' : ['车速', R.reads.brake ? '刹车' : '', R.reads.gear ? '挡位' : '', R.reads.gas ? '油门' : '', R.reads.rpm ? '转速' : ''].filter(Boolean).join('、') + '从车上读取') + '。' + (R.reads.rpm ? '转速、油门按实车数据驱动。' : '转速为估算值。') + '</p><p>仅车内响。点红色悬浮球或通知可停。</p>'
       + (R.reads.access === 'ask' ? btn('revPedals', '允许读取踏板') : R.reads.access === 'old' ? btn('revPedals', '重装以读取踏板') : '')
       : lock ? '<div class="b">行驶中不能踩</div><p>停车后可以用屏幕上的油门。</p>' + (R.speed ? btn('revFollow:1', '跟随行车', 'hi') : '') : '');
     if (!drag) put($('.rr'), '<button class="big" data-do="revCars"><div><div class="b cut">' + esc(E.name) + '</div><div class="d cut">' + esc(E.brief) + '</div></div>' + svg('swap') + '</button>'

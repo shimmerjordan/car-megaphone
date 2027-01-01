@@ -24,7 +24,7 @@ var WORKS = [
   ['自带的趣味提示音', '来自网络，版权归原作者，请勿商用']
 ];
 /* 给本项目提交过代码的人，和 GitHub 上的名单一样。少了谁 contract_test.js 会说 */
-var PEOPLE = ['shimmerjordan', 'BianLei'];
+var PEOPLE = ['shimmerjordan', 'BianLei', 'idiot0331'];
 
 /** 项目一行一个。row(名字, 说明, 网址) 画一行 */
 function worksRows(row) { return WORKS.map(function (x) { return row(x[0], x[1], x[2]); }).join(''); }
