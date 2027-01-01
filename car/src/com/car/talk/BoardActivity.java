@@ -28,6 +28,7 @@ import com.car.talk.link.AppVersion;
 import com.car.talk.link.Log;
 import com.car.talk.link.Own;
 import com.car.talk.link.Update;
+import com.cockpitlab.car.Gate;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -183,6 +184,15 @@ public class BoardActivity extends Activity {
     /** 座舱起来了、没了 */
     void deckChanged() {
         runOnUiThread(new Runnable() { @Override public void run() { if (web != null && host.deck.up()) eyes.again(); } });
+    }
+
+    /** 座舱说 slot 那一格摄像头怎么样了，空的是有画面 */
+    void eyeSaid(final String slot, final String text) {
+        runOnUiThread(new Runnable() { @Override public void run() {
+            if (web == null) return;
+            if (Gate.ANEW.equals(text)) eyes.anew(slot);
+            web.evaluateJavascript("window.deckEye && deckEye(" + JSONObject.quote(slot) + "," + JSONObject.quote(text) + ")", null);
+        } });
     }
 
     void evalJs(final String js) {

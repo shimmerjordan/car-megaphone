@@ -1,6 +1,7 @@
 package com.car.talk;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.widget.FrameLayout;
@@ -48,6 +49,9 @@ final class EyeLayer extends FrameLayout {
 
     void clear() { set(new JSONArray()); }
 
+    /** 那一格的画布画不上去了（显卡重置过、画的那个线程卡死过），换一块新的 */
+    void anew(String slot) { Eye e = eyes.get(slot); if (e != null) e.anew(); }
+
     /** 座舱重新起来了，那边不记得这几格，再说一遍 */
     void again() { for (Eye e : eyes.values()) e.tell(); }
 
@@ -56,6 +60,7 @@ final class EyeLayer extends FrameLayout {
         private String seat = "", view = "";
         private int w, h;
         private boolean ready;
+        private long newAt = -60000;
 
         Eye(Context c, String slot) {
             super(c);
@@ -78,6 +83,15 @@ final class EyeLayer extends FrameLayout {
             seat = s;
             view = v;
             tell();
+        }
+
+        /** 藏一下再露出来，系统就会换一块新的画布。换得太勤也没用，隔五秒 */
+        void anew() {
+            long now = SystemClock.uptimeMillis();
+            if (now - newAt < 5000) return;
+            newAt = now;
+            setVisibility(GONE);
+            post(new Runnable() { @Override public void run() { setVisibility(VISIBLE); } });
         }
 
         void tell() { if (ready) link.eye(slot, seat, view, getHolder().getSurface(), w, h); }

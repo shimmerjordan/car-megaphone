@@ -138,10 +138,7 @@ public class TalkHost {
         deck = CockpitLink.get(app);
         deck.ear(new CockpitLink.Ear() {
             @Override public void changed() { BoardActivity a = ui; if (a != null) a.deckChanged(); repaint(); }
-            @Override public void eye(String slot, String text) {
-                BoardActivity a = ui;
-                if (a != null) a.evalJs("window.deckEye && deckEye(" + JSONObject.quote(slot) + "," + JSONObject.quote(text) + ")");
-            }
+            @Override public void eye(String slot, String text) { BoardActivity a = ui; if (a != null) a.eyeSaid(slot, text); }
         });
         mind = new Mind(new File(app.getNoBackupFilesDir(), "mind.json"), PhoneLink.get(app).id(), new Mind.Ear() {
             @Override public void changed() { repaint(); }

@@ -22,6 +22,8 @@ public final class Gate {
     static final int HELLO = 1, CALL = 2, PULL = 3, FRONT = 4, LINES = 5, EYE = 6, BLIND = 7, LEAVE = 8;
     /** 座舱 → 鸣野。EYESAY 那一块摄像头为什么没有画面；WANT 要替它读哪些程序的日志，空的是不用 */
     static final int EYESAY = 21, WANT = 22;
+    /** EYESAY 里的这一句不光是给人看的：那一格的画布画不上去了，要换一块新的来 */
+    public static final String ANEW = "画面接不上了，正在重新来";
     /** 再长就走管道：一次 Binder 来回最多 1 MB，还是几个线程合用的 */
     private static final int INLINE = 96 << 10;
 

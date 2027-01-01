@@ -34,7 +34,7 @@ import com.cockpitlab.core.cam.Eyes;
 /** 屏上的一个小窗。都是单独的窗口，本应用不在前面时照样在。 */
 abstract class CamPane {
     /** 说给画面进程听的：这块画布画不上去了，换一块新的来，见 CamSlots。别处就当一句话显示出来 */
-    static final String ANEW = "画面接不上了，正在重新来";
+    static final String ANEW = Gate.ANEW;
     /** 这么久没有新画面，画的那个线程又没说话，界面线程自己先把它遮起来 */
     private static final long STALE = 1500;
     static final Handler UI = new Handler(Looper.getMainLooper());

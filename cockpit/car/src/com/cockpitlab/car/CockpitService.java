@@ -91,7 +91,7 @@ public final class CockpitService extends Service {
         }
     };
 
-    /** 收回画面、停掉摄像头，再结束自己这个进程：内存一点不留。副屏要刷干净再走，不然最后一帧会留在上面 */
+    /** 收回画面、停掉摄像头，再结束自己这个进程：内存一点不留。副屏要刷干净再走，不然最后一帧会留在上面；环视的录像程序一次只停一路，要等它停完 */
     private void finish(String why, boolean again) {
         if (over) return;
         over = true;
@@ -101,13 +101,12 @@ public final class CockpitService extends Service {
         if (p.activity != null) p.activity.finish();
         if (again) c.handOver();
         app.shutdown();
-        final long until = SystemClock.uptimeMillis() + 3000;
+        final long until = SystemClock.uptimeMillis() + 10000;
         h.post(new Runnable() {
             @Override public void run() {
-                if (!p.quiet() && SystemClock.uptimeMillis() < until) { h.postDelayed(this, 50); return; }
+                if ((!p.quiet() || c.cams.closing()) && SystemClock.uptimeMillis() < until) { h.postDelayed(this, 50); return; }
                 stopForeground(true);
                 stopSelf();
-                // 环视那边的录像程序要登录一次才停得掉，给它几秒
                 h.postDelayed(() -> Process.killProcess(Process.myPid()), 300);
             }
         });

@@ -51,8 +51,8 @@ final class CockpitLink implements ServiceConnection {
             "com.cockpitlab.car.ToolsActivity", "com.cockpitlab.car.MediaListener", "com.cockpitlab.car.SteerHeatService");
     /** 平时关着，用到时才打开的：一打开系统就会一直连着它 */
     static final String SONG = "com.cockpitlab.car.MediaListener", HEAT = "com.cockpitlab.car.SteerHeatService";
-    /** 叫它起来最多等多久；让它走最多等多久，还不走就直接结束 */
-    private static final long UP_MS = 9000, LEAVE_MS = 5000;
+    /** 叫它起来最多等多久；让它走时，仪表和 HUD 上的画面、整个座舱各最多等多久，还不走就直接结束。停摄像头要一路一路来，所以后一个长 */
+    private static final long UP_MS = 9000, SCREEN_MS = 3000, LEAVE_MS = 11000;
     /** 换版本以后这么久以内重新起来，才接着投原来那几块屏 */
     private static final long SWAP_MS = 3 * 60000;
 
@@ -235,19 +235,24 @@ final class CockpitLink implements ServiceConnection {
             leaving = true;
             try {
                 Gate.leave(b, why, again);
-                for (long end = SystemClock.elapsedRealtime() + LEAVE_MS; b.isBinderAlive() && SystemClock.elapsedRealtime() < end; ) SystemClock.sleep(40);
+                long from = SystemClock.elapsedRealtime(), t;
+                boolean cut = false;
+                while (b.isBinderAlive() && (t = SystemClock.elapsedRealtime() - from) < LEAVE_MS) {
+                    if (!cut && t > SCREEN_MS) { cut = true; end("cluster|hud"); }
+                    SystemClock.sleep(40);
+                }
             } finally { leaving = false; }
         }
-        end();
+        end("cockpit|cluster|hud");
     }
 
-    /** 座舱的几个进程，还在的都结束掉。系统会收走它们的画面，原车的就回来了 */
-    private void end() {
+    /** 座舱的这几个进程，还在的都结束掉。系统会收走它们的画面，原车的就回来了 */
+    private void end(String which) {
         if (Build.VERSION.SDK_INT < 28) return;
         List<ActivityManager.RunningAppProcessInfo> l = ((ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE)).getRunningAppProcesses();
         if (l == null) return;
         for (ActivityManager.RunningAppProcessInfo p : l)
-            if (p.pid != Process.myPid() && p.processName.matches(java.util.regex.Pattern.quote(app.getPackageName()) + ":(cockpit|cluster|hud)")) {
+            if (p.pid != Process.myPid() && p.processName.matches(java.util.regex.Pattern.quote(app.getPackageName()) + ":(" + which + ")")) {
                 Log.w(TAG, p.processName + " 没有自己退出，结束它");
                 Process.killProcess(p.pid);
             }
