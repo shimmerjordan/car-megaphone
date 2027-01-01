@@ -122,11 +122,20 @@ final class Files {
         return r;
     }
 
-    /** 挑好的都放到 kind 那里去 */
-    synchronized void send(String kind) {
-        for (Job j : picked) { j.kind = kind; jobs.add(j); }
+    /** 挑好的都放到 kind 那里去。disk 是整个车机存储里的一个文件夹：root 哪个盘，path 哪个文件夹，空的是最外面一层 */
+    synchronized void send(String kind, String root, String path) {
+        for (Job j : picked) {
+            j.kind = kind;
+            if ("disk".equals(kind)) j.more = spot(root, (path.length() == 0 ? "" : path + "/") + j.name.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_"));
+            jobs.add(j);
+        }
         picked.clear();
         run();
+    }
+
+    /** 车机存储、U 盘里的一个文件。路径由车机核对 */
+    private static JSONObject spot(String root, String path) {
+        try { return new JSONObject().put("root", root).put("path", path); } catch (JSONException e) { return new JSONObject(); }
     }
 
     /** 刚挑好的第一个，留在手机上自己用。没有返回空 */
@@ -199,8 +208,10 @@ final class Files {
         return true;
     }
 
-    synchronized void get(String kind, String name, String soundId, long size) {
+    /** root、path 只有 disk 用得着：整个车机存储、U 盘里的哪个文件 */
+    synchronized void get(String kind, String name, String soundId, long size, String root, String path) {
         Job j = new Job();
+        if ("disk".equals(kind)) j.more = spot(root, path);
         j.id = ++no;
         j.kind = kind;
         j.name = name;
@@ -333,7 +344,7 @@ final class Files {
     }
 
     /** 车机那边说的原因，连接还是好的 */
-    private static final class Said extends IOException { Said(String s) { super(s); } }
+    static final class Said extends IOException { Said(String s) { super(s); } }
 
     private static JSONObject reply(Wire w) throws IOException, JSONException {
         Wire.Msg m = w.read();
@@ -348,7 +359,7 @@ final class Files {
             if (j.size > 0) {
                 JSONObject r = push(w, j.kind, j.name, in, j.size, j, j.more);
                 j.tap = r.optBoolean("tap", true);
-                j.say = r.optString("text");
+                j.say = "disk".equals(j.kind) ? where(j.more.optString("path")) : r.optString("text");
                 return;
             }
             copy = new File(app.getCacheDir(), "send-" + j.id + ".tmp");        // 有的来源不说多大，先存一份量一量
@@ -359,6 +370,12 @@ final class Files {
             if (j.size == 0) throw new Said("文件是空的");
             try (InputStream c = new FileInputStream(copy)) { push(w, j.kind, j.name, c, j.size, j, j.more); }
         } finally { if (copy != null) copy.delete(); }
+    }
+
+    /** 放进哪个文件夹了，说给人听 */
+    private static String where(String path) {
+        String[] s = path.split("/");
+        return s.length < 2 ? "已放进车机" : "已放进车机的「" + s[s.length - 2] + "」";
     }
 
     /** 打开要传的文件，顺便量准大小：有的来源报的数不对，照着传会少一截 */
@@ -400,10 +417,25 @@ final class Files {
 
     /** 跟车机要一个文件，它先说有多大 */
     private static JSONObject want(Wire w, Job j) throws IOException, JSONException {
-        w.send(Wire.JSON, new JSONObject().put("op", "get").put("kind", j.kind).put("name", j.name).put("id", j.soundId).toString());
+        w.send(Wire.JSON, ("disk".equals(j.kind) ? new JSONObject(j.more.toString()) : new JSONObject()).put("op", "get").put("kind", j.kind).put("name", j.name).put("id", j.soundId).toString());
         JSONObject o = reply(w);
         j.size = o.optLong("size");
         return o;
+    }
+
+    /** 跟车机要一样小东西，整个放在内存里 */
+    static byte[] small(Wire w, JSONObject ask, int most) throws IOException, JSONException {
+        w.send(Wire.JSON, ask.toString());
+        long size = reply(w).optLong("size");
+        if (size <= 0 || size > most) throw new IOException("大小不对");
+        byte[] b = new byte[(int) size];
+        for (int n = 0; n < b.length; ) {
+            Wire.Msg m = w.read();
+            if (m.type != Wire.FILE || m.data.length == 0 || m.data.length > b.length - n) throw new IOException("车机已停止传输");
+            System.arraycopy(m.data, 0, b, n, m.data.length);
+            n += m.data.length;
+        }
+        return b;
     }
 
     private void take(Wire w, Job j, OutputStream out) throws IOException {
@@ -544,25 +576,25 @@ final class Files {
         finally { if (w != null) w.close(); }
     }
 
-    /** 收款码存进相册：自己的屏幕自己扫不了，要到微信里从相册选 */
-    void album(InputStream png, String name) throws IOException {
+    /** 存进相册：收款码（自己的屏幕自己扫不了，要到微信里从相册选）、看摄像头时截的图 */
+    void album(InputStream pic, String name) throws IOException {
         ContentResolver cr = app.getContentResolver();
         byte[] b = new byte[PIECE];
         if (Build.VERSION.SDK_INT < 29) {
             File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), f = new File(dir, name);
             dir.mkdirs();
-            try (OutputStream o = new FileOutputStream(f)) { for (int n; (n = png.read(b)) > 0; ) o.write(b, 0, n); }
+            try (OutputStream o = new FileOutputStream(f)) { for (int n; (n = pic.read(b)) > 0; ) o.write(b, 0, n); }
             android.media.MediaScannerConnection.scanFile(app, new String[]{f.getPath()}, null, null);
             return;
         }
         ContentValues v = new ContentValues();
         v.put(MediaStore.Images.Media.DISPLAY_NAME, name);
-        v.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+        v.put(MediaStore.Images.Media.MIME_TYPE, name.endsWith(".png") ? "image/png" : "image/jpeg");
         v.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/鸣野");
         Uri u = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
         try (OutputStream o = u == null ? null : cr.openOutputStream(u)) {
             if (o == null) throw new IOException("无法保存图片");
-            for (int n; (n = png.read(b)) > 0; ) o.write(b, 0, n);
+            for (int n; (n = pic.read(b)) > 0; ) o.write(b, 0, n);
         }
     }
 

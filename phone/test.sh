@@ -18,7 +18,7 @@ ui() {
   [ -n "${CHROME:-}" ] || { echo "（没给 CHROME，界面检查跳过）"; return; }
   mkdir -p "${SHOTS:=$T/shots}"
   one() { "$NODE" --experimental-websocket --no-warnings test/browser.js "$CHROME" "$(cygpath -m "$SHOTS")" "$1"; }
-  together "${MOST:-3}" 手机界面 one more join,hold open,sound file,setup takes,signal morph,side learn auto mind back jig guide,cars up,size sing,notice
+  together "${MOST:-3}" 手机界面 one more join,hold open,sound file,setup takes,signal morph,side learn auto mind back jig guide,cars deck eye up,size sing,notice
 }
 
 [ $# -gt 0 ] || set -- logic ui

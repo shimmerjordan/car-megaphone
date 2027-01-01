@@ -49,6 +49,8 @@ final class Hub implements CarLink.Ear, Talker.Ear, Singer.Ear, Files.Ear, Twin.
     final Mind mind;
     /** 和车机对一对：信号记忆库、AI 设置 */
     final Twin twin;
+    /** 座舱的主题、模板长什么样，小图从车机取 */
+    final Thumbs thumbs;
     /** 没连车机时填的变声账号。连上就送过去，送到了手机上不留 */
     private final MorphSet morph;
     /** 上次没送成是为什么 */
@@ -81,6 +83,9 @@ final class Hub implements CarLink.Ear, Talker.Ear, Singer.Ear, Files.Ear, Twin.
             @Override public void got(String id, File zip) throws IOException { files.hand(zip, id.equals(voiceWant) ? id : ""); }
         });
         mine.clean();
+        thumbs = new Thumbs(new File(c.getCacheDir(), "thumb"), link, new Thumbs.Ear() {
+            @Override public void got() { MainActivity a = ui; if (a != null) a.js("window.__thumb&&__thumb()"); }
+        });
         back = new Backdrop(c, "bg", true, true, new Backdrop.Ear() {
             @Override public void changed() { MainActivity a = ui; if (a != null) a.look(); Hub.this.changed(); }
             @Override public boolean busy() { return false; }        // 手机放得动；「一直开着」时也不该一直停住
@@ -133,7 +138,8 @@ final class Hub implements CarLink.Ear, Talker.Ear, Singer.Ear, Files.Ear, Twin.
     /** 换上新版要重启一下：等到没在说话、没在传，也没人正在点 */
     final Again.Host swap = new Again.Host() {
         @Override public boolean busy() {
-            return talker.on() || talker.recording() || singer.on() || files.busy() || cars.busy() || shop.busy() || mind.busy() || CarLink.PAIR.equals(link.phase) || SystemClock.elapsedRealtime() - acted < 4000;
+            MainActivity a = ui;
+            return talker.on() || talker.recording() || singer.on() || files.busy() || cars.busy() || shop.busy() || mind.busy() || a != null && a.watching() || CarLink.PAIR.equals(link.phase) || SystemClock.elapsedRealtime() - acted < 4000;
         }
         @Override public Activity ui() { return ui; }
     };
@@ -200,6 +206,8 @@ final class Hub implements CarLink.Ear, Talker.Ear, Singer.Ear, Files.Ear, Twin.
         twin.met();
         files.met();
         morphSend();
+        MainActivity a = ui;
+        if (a != null) a.met();
     }
 
     // ---------------------------------------------------------------- 变声的账号

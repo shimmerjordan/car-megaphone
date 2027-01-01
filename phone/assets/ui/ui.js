@@ -90,7 +90,11 @@ var ICON = {
   find: 'M10 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm0 2.500a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11zM15.200 17l1.800-1.800 5 5-1.800 1.800z',
   again: 'M12 3.500V.800L6.500 5 12 9.200V6.100a6.200 6.200 0 1 1-6.200 6.200H3.200A8.800 8.800 0 1 0 12 3.500z',
   top: 'M3 2.500h18V5H3zM12 7l6.500 6.700-1.800 1.800-3.400-3.500V21.500h-2.600V12l-3.400 3.500-1.800-1.800z',
-  drop: 'M5 9h14l-7 8z'
+  drop: 'M5 9h14l-7 8z',
+  rev: 'M12 3a10.500 10.500 0 0 1 9.100 15.700l-2.200-1.300a8 8 0 1 0-13.800 0l-2.200 1.300A10.500 10.500 0 0 1 12 3zM16.600 7.400l1.500 1.500-4 4.700a2.500 2.500 0 1 1-2-2zM8 18.500h8V21H8z',
+  eye: 'M12 4.500c5 0 9 3.300 11 7.500-2 4.200-6 7.500-11 7.500S3 16.200 1 12c2-4.200 6-7.500 11-7.500zm0 2.400c-3.500 0-6.500 2-8.300 5.100 1.800 3.100 4.800 5.100 8.300 5.100s6.500-2 8.300-5.100C18.500 8.900 15.500 6.900 12 6.900zM12 8.700a3.300 3.300 0 1 1 0 6.600 3.300 3.300 0 0 1 0-6.600z',
+  shot: 'M8.300 3.500h7.400l1.500 2.700H22V20H2V6.200h4.800zM4.400 8.600v9h15.200v-9zM12 9.300a3.800 3.800 0 1 1 0 7.600 3.800 3.800 0 0 1 0-7.600zM12 11.400a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400z',
+  turn: 'M2 9.500h15.500v11H2zM4.400 11.900v6.200h10.700v-6.200zM11 2.800h5.500a5 5 0 0 1 5 5v2.700h2.300l-3.500 4.300-3.500-4.300h2.300V7.800a2.600 2.600 0 0 0-2.600-2.600H11z'
 };
 function svg(name) { return '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="' + ICON[name] + '"/></svg>'; }
 
@@ -146,7 +150,8 @@ function closeSheet() {
   return true;
 }
 window.goBack = function () {
-  if (closeSheet() || guideBack() || jigEnd()) return true;
+  if (closeSheet() || eyeBack() || guideBack() || jigEnd()) return true;
+  if (tab === 'deck' && DK.page) { Do.deckPage(''); return true; }
   if (tab === 'setup' && page) { Do.page(above()); return true; }
   if (tab !== 'talk') { go('talk'); return true; }
   return false;
@@ -369,13 +374,13 @@ function paintOf(c, under) {
   if (under) { v[3] = 1 - (1 - a) * 0.4; for (var i = 0; i < 3; i++) v[i] *= a * 0.4 / v[3]; }
   return '#' + (v[3] === 1 ? [] : [v[3] * 255]).concat(v.slice(0, 3)).map(function (x) { return two(Math.round(x).toString(16)); }).join('');
 }
-/** 状态栏、导航栏跟着页面的颜色。弹层打开时，上面跟着一起变暗，下面接着弹层的颜色。引导开着时上下都是它的底色 */
+/** 状态栏、导航栏跟着页面的颜色。弹层打开时，上面跟着一起变暗，下面接着弹层的颜色。引导开着时上下都是它的底色，看摄像头时上下都是黑的 */
 function skin(top, dark) {
   if (top) face = [top, dark];
   if (!face) return;
-  var g = GD.on ? css('background-color', $('#guide')) : '', bottom = paintOf(g || (sheetPaint ? css('--s1', $('#sheet')) : css('--bg')));
+  var g = EY.on ? '#000000' : GD.on ? css('background-color', $('#guide')) : '', bottom = paintOf(g || (sheetPaint ? css('--s1', $('#sheet')) : css('--bg')));
   top = paintOf(g || face[0], !g && !!sheetPaint);
-  dark = g ? document.body.classList.contains('dark') : face[1] || !!sheetPaint;
+  dark = EY.on || (g ? document.body.classList.contains('dark') : face[1] || !!sheetPaint);
   var k = top + bottom + dark + Q.always + singing();
   if (k === skinned) return;
   skinned = k;
@@ -557,6 +562,10 @@ function ttsSheet() {
   $('#ttsText').focus();
 }
 
+/* ---------- 座舱（deck.js）---------- */
+
+V.deck = DeckView;
+
 /* ---------- 文件 ---------- */
 
 var D = null;
@@ -578,7 +587,7 @@ V.file = {
       + '<div class="note">在其他软件里点「分享」，选「传到车机」也可以。</div>');
   }
 };
-var WHERE = {pack: '车机的「声音」', sound: '车机的音效', song: '车机的歌单', file: '车机的 Download', pic: '悬浮球'};
+var WHERE = {pack: '车机的「声音」', sound: '车机的音效', song: '车机的歌单', file: '车机的 Download', disk: '车机的文件夹', pic: '悬浮球'};
 /** 正在传的、传好的。only = 只看这一种，left = 传完的不列 */
 function jobs(only, left) {
   var list = Q.jobs.filter(function (j) { return (!only || j.kind === only) && !(left && j.state === 'ok'); });
@@ -703,7 +712,7 @@ var P = {
       + '<div class="sub"><span>车机</span></div>'
       + (!c || !U ? '<div class="note">' + (c ? '正在读取' : '连上车机后，可以在这里改车机的设置。') + '</div>'
         : row('音量和音质', '', '喊话 ' + S.vol.talk + (U.hd.way ? '，高清' : ''), 'page:loud') + (SAY.voice ? row('内置音频音色', '方言、拟人和趣味角色', esc(voiceName() || '普通话 女声'), 'voices') : '')
-          + row('场景音效', '锁车、倒车等动作自动响', '', 'page:scene') + row('悬浮球', '', U.ball.on ? '显示' : '不显示', 'page:ball') + (U.model ? row('车型配置', '', esc(U.model.short), 'page:cars') : '') + row('车机通用', '外观、演练模式、放歌和唱歌', '', 'page:look'))
+          + row('场景音效', '锁车、倒车等动作自动响', '', 'page:scene') + row('悬浮球', '', U.ball.on ? '显示' : '不显示', 'page:ball') + (U.model ? row('车型配置', '', esc(U.model.short), 'page:cars') : '') + row('车机通用', '外观、演练模式、放歌和唱歌', '', 'page:look') + deckLine())
       + '<div class="sub"><span>软件</span></div>' + row('AI 助手', '查看使用方法，排查问题', Q.ai ? '已设置' : '未设置', 'page:mind') + row('背景', '手机和车机都能换', '', 'page:bg') + row('软件更新', '', news() ? '有新版 ' + esc(news()) : esc(Q.app), 'page:up')
       + row('常见问题', '喇叭、锁车没声音，先看这里', '', 'page:faq')
       + row('上报问题', Q.tell ? '把问题和日志发给作者' : '把问题和日志打包发给别人', '', 'bug')
@@ -967,7 +976,7 @@ function upSheet() {
 function tellBoth(op) { api('me/up', {op: op, who: 'car'}); return api('me/up', {op: op, who: 'phone'}).then(pull); }
 /** 手上没事的时候才弹 */
 function popUp() {
-  if (GD.on || sheetPaint || press || drag || Q.always || singing() || Q.busy || S && (S.now || S.talk.on) || Date.now() - touchAt < 1200) return;
+  if (GD.on || sheetPaint || press || drag || EY.on || Q.always || singing() || Q.busy || S && (S.now || S.talk.on) || Date.now() - touchAt < 1200) return;
   if (Q.up.phone.ask || Q.up.car.ask && on() && !Q.up.phone.state) upSheet();
   else if (Q.up.phone.move && !(S && (S.song || S.inside || S.rev && S.rev.on))) moveSheet();
 }
@@ -1428,7 +1437,7 @@ function morphCar() { return !!on(); }
 function morphWay() { return Q.defer ? null : ['边说边播', 'defer:1', '改为说完再播']; }
 function morphNote() { return on() ? '' : '现在没连车机，先存在手机上，连上自动发到车机。' + (Q.morph.has && Q.morph.why ? '上次没有发成：' + esc(Q.morph.why) : ''); }
 function morphWeb() { return btn('web:' + MORPH_SITE, '打开控制台', 'hi'); }
-Object.assign(Do, MindDo, AutoDo, SongDo, VoiceDo, GuardDo, MorphDo);
+Object.assign(Do, MindDo, AutoDo, SongDo, VoiceDo, GuardDo, MorphDo, DeckDo);
 
 // ------------------------------------------------------------------ 自动播放，手机这一头。共用的在 auto.js
 
@@ -1636,10 +1645,12 @@ function pull() {
     if (on() && !wasOn) {        // 刚连上，或者换了一台车
       wasOn = true;
       SAY = {list: [], who: 'f', voice: null}; U = C = D = BK = CS = AU = songs = M = null;
+      deckFresh();
       V[tab].open();
       if (/^(voice|packs)$/.test(sheetKind)) pullSay().then(function () { if (sheetKind === 'voice' && on() && !SAY.voice) { closeSheet(); toast('车机端更新到 1.10.5 后才能换音色'); } });
     }
     if (on() && S.say !== saying) { saying = S.say; if (SAY.list.length) pullSay(); }          // 车机上换了音色，或者刚收下
+    if (on() && deckHas() !== Q.deck) api('me/set', {deck: Q.deck = deckHas()}, true);
     paint();
     if (more) { more = false; return pull(); }
   });
@@ -1648,8 +1659,10 @@ window.__me = pull;
 
 function paint() {
   if (!Q) return;
-  [['talk', '喊话', 'mic'], ['sound', '声音', 'sound'], ['file', '文件', 'file'], ['setup', '设置', 'setup']].forEach(function (x) {
+  if (tab === 'deck' && !deckHas()) { eyeClose(); tab = 'talk'; V.talk.open(); }          // 车机上关掉了
+  [['talk', '喊话', 'mic'], ['sound', '声音', 'sound'], ['deck', '座舱', 'rev'], ['file', '文件', 'file'], ['setup', '设置', 'setup']].forEach(function (x) {
     var b = $('[data-tab=' + x[0] + ']');
+    if (x[0] === 'deck') b.style.display = deckHas() ? '' : 'none';
     b.className = x[0] === tab ? 'cur' : '';
     put(b, svg(x[2]) + x[1] + (x[0] === 'setup' && news() ? '<em class="new">新</em>' : ''));
   });
@@ -1658,7 +1671,7 @@ function paint() {
   if (!on() && /^(takes|hd|autoset|autopick|pick|guard)$/.test(sheetKind)) closeSheet();          // 这几个离了车机就没内容
   V[tab].paint();
   /* 先看使用声明，再是引导，最后才问更新 */
-  if (!noticeFirst(Q.noticed !== false, press || drag || Q.always || singing() || Q.busy || S && (S.now || S.talk.on))) {
+  if (!noticeFirst(Q.noticed !== false, press || drag || EY.on || Q.always || singing() || Q.busy || S && (S.now || S.talk.on))) {
     if (Q.guided === false && !GD.on && !guided) guideOpen(); else guideDraw();
     popUp();
   }

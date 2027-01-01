@@ -3,6 +3,7 @@ package com.car.talk.phone;
 import android.content.SharedPreferences;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.os.SystemClock;
 import android.webkit.JavascriptInterface;
 
@@ -20,10 +21,15 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.text.SimpleDateFormat;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -49,6 +55,20 @@ final class Host {
     private static final List<String> POLL = Arrays.asList("me/state", "me/bar", "me/buzz", "me/ls", "me/bg", "car/state", "car/setup", "car/scene", "car/music", "car/say", "car/takes", "car/bg", "me/at"),
             /* 打的字、密钥在里面，只记是哪一种操作；光是来看看的不记 */
             SHY = Arrays.asList("me/tts", "me/mind", "me/morph", "me/shop", "car/book", "car/cars", "car/morph", "me/logs");
+    /** 看看座舱的状态、文件夹里有什么、画面挪了地方，也算来看看的 */
+    private static boolean look(String path, JSONObject b) {
+        String op = b.optString("op");
+        return POLL.contains(path) || op.equals("shown") || op.length() == 0 && path.matches("me/mind|me/morph|car/book|car/cars|car/morph")
+                || path.equals("car/deck") && (b.optString("act").matches("state|looks|job") || b.optString("do").matches("list|count")) || path.equals("me/eye") && op.matches("place|watch");
+    }
+    /** 记下来的那几个字。文件名、写的字不记 */
+    private static String brief(String path, JSONObject b) {
+        if (b.has("path") && path.matches("me/(get|send)")) return b.optString("kind") + " " + b.optString("root");
+        if (!path.equals("car/deck")) return SHY.contains(path) ? b.optString("op") : null;
+        StringBuilder s = new StringBuilder(b.optString("act"));
+        for (String k : new String[]{"do", "out", "on", "set"}) if (b.has(k)) s.append(' ').append(b.opt(k));
+        return s.toString();
+    }
 
     @JavascriptInterface public String call(String s) {
         try {
@@ -57,10 +77,10 @@ final class Host {
             final String path = r.optString("path");
             JSONObject b0 = r.optJSONObject("body");
             final JSONObject b = b0 == null ? new JSONObject() : b0;
-            String op = b.optString("op"), more = " " + (SHY.contains(path) ? op : b);
-            if (!POLL.contains(path) && !op.equals("shown") && !(op.length() == 0 && path.matches("me/mind|me/morph|car/book|car/cars|car/morph"))) {
+            if (!look(path, b)) {
+                String few = brief(path, b), more = " " + (few == null ? b : few);
                 Log.i("点了", path + (more.length() > 400 ? more.substring(0, 400) + "…" : more));
-                Log.did("手机", path + (SHY.contains(path) ? " " + op : Log.brief(b)));
+                Log.did("手机", path + (few == null ? Log.brief(b) : " " + few));
                 if (!path.equals("me/up")) hub.acted = SystemClock.elapsedRealtime();
             }
             if (path.startsWith("car/")) {
@@ -124,7 +144,7 @@ final class Host {
             }
             case "me/set": {
                 SharedPreferences.Editor e = sp.edit();
-                for (String k : new String[]{"defer", "nr", "awake", "opened", "guided", "said_mic", "said_song"}) if (b.has(k)) e.putBoolean(k, b.optBoolean(k));
+                for (String k : new String[]{"defer", "nr", "awake", "opened", "guided", "deck", "said_mic", "said_song"}) if (b.has(k)) e.putBoolean(k, b.optBoolean(k));
                 if (b.optBoolean("noticed")) e.putInt("noticed", AppVersion.CODE);
                 if (b.has("sense")) e.putInt("sense", Math.max(0, Math.min(2, b.optInt("sense"))));
                 if (b.has("mode")) e.putString("mode", "open".equals(b.optString("mode")) ? "open" : "hold");
@@ -141,10 +161,10 @@ final class Host {
             case "me/mic": ui.askMic(); return ok();
             case "me/wifi": return done(ui.view(new android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)));
             case "me/pick": ui.pick(b.optString("type", "*/*")); return ok();
-            case "me/send": hub.files.send(b.optString("kind")); return ok();
+            case "me/send": hub.files.send(b.optString("kind"), b.optString("root"), b.optString("path")); return ok();
             case "me/get": {
                 if (!ui.canSave()) return CarLink.err("请允许存储权限后重试");
-                hub.files.get(b.optString("kind"), b.optString("name"), b.optString("id"), b.optLong("size"));
+                hub.files.get(b.optString("kind"), b.optString("name"), b.optString("id"), b.optLong("size"), b.optString("root"), b.optString("path"));
                 return ok();
             }
             case "me/drop": hub.files.cancel(b.optInt("id")); return ok();
@@ -189,6 +209,15 @@ final class Host {
                 String url = b.optString("url");
                 return url.startsWith("https://") ? done(ui.view(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))) : CarLink.err("网页打不开");
             }
+            /* 看车上的摄像头。open 开始看：list 是四个位置各看哪一路，空的不看，位置不能串；at 是各画在哪，x、y、宽、高，w 是网页多宽 /
+               watch 换看哪几路 / tap 点了一下，没画面的马上再试 / place 挪地方 / turn 横过来、竖回来 / shot 存进相册，only 是只要第几个位置，name 是哪一路 / close 不看了。
+               画面怎么样了由 __eye 告诉界面 */
+            case "me/eye":
+                if (b.optString("op").equals("shot")) return ui.canSave() ? null : CarLink.err("请允许存储权限后重试");
+                ui.eye(b);
+                return ok();
+            /* 座舱主题、模板的小图：names 要哪几张，have 是已经有的，没有的去车机取，取到了 __thumb 说一声 */
+            case "me/thumb": return ok().put("have", hub.thumbs.need(b.optJSONArray("names")));
             case "me/buzz": ui.buzz(); return ok();
             case "me/bar": ui.bar(b.optString("top"), b.optString("bottom"), b.optBoolean("dark")); return ok();
             default: return null;
@@ -222,6 +251,15 @@ final class Host {
                 if (f == null) return CarLink.err("请重新选择");
                 if (!hub.link.on()) return CarLink.err("请先连接车机");
                 hub.files.back(f, b.optString("name"), b);
+                return ok();
+            }
+            case "me/eye": {
+                Bitmap m = ui.shot(b.optInt("only", -1));
+                if (m == null) return CarLink.err("现在没有画面，截不了");
+                ByteArrayOutputStream o = new ByteArrayOutputStream();
+                m.compress(Bitmap.CompressFormat.JPEG, 92, o);
+                m.recycle();
+                hub.files.album(new ByteArrayInputStream(o.toByteArray()), new SimpleDateFormat("'车外 'yyyyMMdd_HHmmss", Locale.US).format(new Date()) + (b.optString("name").matches("[\\u4e00-\\u9fa5\\w ]{1,20}") ? " " + b.optString("name") : "") + ".jpg");
                 return ok();
             }
             case "me/thanks": {
@@ -306,7 +344,7 @@ final class Host {
                 .put("mode", sp.getString("mode", "hold")).put("to", sp.getString("to", "out")).put("opened", sp.getBoolean("opened", false)).put("always", hub.talker.always()).put("sing", hub.singer.json())
                 .put("ms", hub.singer.on() ? System.currentTimeMillis() - hub.singer.since() : hub.talker.on() || hub.talker.recording() ? System.currentTimeMillis() - hub.talker.since() : 0)
                 .put("defer", sp.getBoolean("defer", false)).put("sense", sp.getInt("sense", 1)).put("nr", sp.getBoolean("nr", true)).put("awake", sp.getBoolean("awake", true))
-                .put("noticed", sp.getInt("noticed", 0) >= AppVersion.CODE).put("guided", sp.getBoolean("guided", false)).put("wrong", onCar())
+                .put("noticed", sp.getInt("noticed", 0) >= AppVersion.CODE).put("guided", sp.getBoolean("guided", false)).put("deck", sp.getBoolean("deck", false)).put("wrong", onCar())
                 .put("said", new JSONObject().put("mic", sp.getBoolean("said_mic", false)).put("song", sp.getBoolean("said_song", false)))
                 .put("shop", hub.shop.json(hub.voiceWant)).put("bg", hub.back.brief()).put("mic", hub.talker.allowed()).put("jobs", hub.files.json()).put("app", AppVersion.TEXT).put("ai", hub.mind.on()).put("morph", hub.morphJson()).put("tell", Tell.on())
                 .put("up", new JSONObject().put("phone", hub.mine.json(AppVersion.NAME)).put("car", hub.cars.json(l.version)))

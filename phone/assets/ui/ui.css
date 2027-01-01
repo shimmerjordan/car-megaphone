@@ -463,6 +463,57 @@ body.light .job.bad .d{color:#B8340F}
 .tell svg{flex:none;width:.26rem;height:.26rem;margin-right:.12rem}
 .tell p{font-size:.14rem;line-height:1.55}
 
+/* ---------------------------------------------------------------- 座舱（deck.js） */
+.eyes{display:flex;align-items:center;width:100%;min-height:.94rem;margin:.04rem 0 .06rem;padding:.14rem .16rem;border-radius:.16rem;background:var(--s1);text-align:left}
+.eyes>svg{flex:none;width:.16rem;height:.16rem;color:var(--t3)}
+.eyes>svg:first-child{width:.42rem;height:.42rem;margin-right:.16rem;color:var(--t1)}
+.eyes>div{flex:1;min-width:0;padding-right:.1rem}
+.eyes .b{font-size:.2rem;line-height:1.4}
+.eyes .d{font-size:.14rem;line-height:1.45;color:var(--t2)}
+.eyes.no>svg:first-child,.eyes.no .b{color:var(--t3)}
+.eyes:active:not(.no),.looks button:active{opacity:.6}
+/* 一块屏两行：投着没有，现在的样子 */
+.cast .row:first-child{border-bottom:0;padding-bottom:.02rem}
+.im{background:#000;overflow:hidden}
+.im img{display:block;width:100%;height:100%;object-fit:cover}
+.im.hud img{object-fit:contain}
+.row>.im{flex:none;width:1.28rem;height:.48rem;margin-right:.14rem;padding:0;border-radius:.08rem}
+.looks{display:grid;grid-template-columns:1fr 1fr;grid-gap:.1rem}
+.looks button{min-width:0;border-radius:.12rem;overflow:hidden;background:var(--s1);text-align:left}
+.looks .im{position:relative;padding-top:37.5%}
+.looks .im.hud{padding-top:50%}
+.looks img{position:absolute;left:0;top:0}
+.looks .t{height:.44rem;padding:0 .12rem;line-height:.44rem}
+.looks .cur{background:var(--on);color:var(--onT);font-family:H,sans-serif;font-weight:700;box-shadow:0 0 0 .025rem var(--on)}
+
+/* 看摄像头：画面是原生画在网页下面的。这一页是透明的，只写名字、没有画面的原因，放几个按钮。不管深浅都是黑底 */
+#eye{display:none;position:fixed;z-index:3;left:0;top:0;right:0;bottom:0;color:#F2F3F5}
+[data-eye] #eye{display:block}
+body[data-eye]{background:none}
+[data-eye] #view,[data-eye] #tabs{visibility:hidden}
+#eye header{position:absolute;left:0;top:0;right:0;height:.66rem;display:flex;align-items:center;padding:0 .2rem}
+#eye h1{font-size:.22rem}
+#eye .back{width:.52rem}
+#eye .ey{position:absolute;background:#15181B}
+#eye .ey.seen{background:none}
+#eye .ey b{position:absolute;left:.06rem;top:.06rem;padding:0 .08rem;border-radius:.06rem;background:rgba(0,0,0,.55);font:700 .14rem/.26rem H,sans-serif}
+#eye .ey.big b{left:.1rem;top:.1rem;font-size:.17rem;line-height:.32rem}
+#eye .ey span{position:absolute;left:.1rem;right:.1rem;top:50%;transform:translateY(-50%);font-size:.13rem;line-height:1.45;color:#C9CED6}
+#eye .ey.big span{font-size:.16rem}
+#eye footer{position:absolute;left:.2rem;right:.2rem;bottom:.2rem}
+#eye footer p{margin-bottom:.1rem;text-align:center;font-size:.13rem;color:#A3A9B2}
+#eye footer div{display:flex}
+#eye .btn{flex:1;background:#2A2F35}
+#eye .btn+.btn{margin-left:.1rem}
+/* 横着：按钮靠右竖着排，画面占满高 */
+#eye.flat header{right:auto;padding:0 0 0 .14rem}
+#eye.flat h1,#eye.flat footer p{display:none}
+#eye.flat footer{left:auto;right:.08rem;top:0;bottom:0;width:.72rem;display:flex;align-items:center}
+#eye.flat footer div{flex-direction:column;width:100%}
+#eye.flat .btn{flex:none;width:100%;height:.72rem;padding:0;flex-direction:column;font-size:.13rem}
+#eye.flat .btn svg{margin:0 0 .05rem}
+#eye.flat .btn+.btn{margin:.1rem 0 0}
+
 /* ---------------------------------------------------------------- 第一次打开的引导（guide.js） */
 #guide{display:none;position:fixed;z-index:4;left:0;top:0;right:0;bottom:0;flex-direction:column;padding:.3rem .2rem .2rem}
 #guide.show{display:flex}

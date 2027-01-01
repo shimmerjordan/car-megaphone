@@ -25,7 +25,7 @@
   };
   /* 仪表盘。?deck=1 开着、again 要重新安装、os 系统太旧；?side=1 上次在座舱那一边；?lack=mic,overlay 缺的权限 */
   var dk = q.get('deck') || '', lack = (q.get('lack') || '').split(',').filter(Boolean), deck = {want: dk === '1' || dk === 'again', can: dk === 'os' || dk === 'again' ? dk : '', read: dk === '1', side: q.has('side'), old: q.has('old'), ver: 1, full: false, eyes: [], calls: []};
-  function deckJson() { var on = deck.want && !deck.can; return {on: on, want: deck.want, can: deck.can, up: on && !deck.dead, worn: !!deck.worn, read: deck.read, side: deck.side, old: deck.old, ver: deck.ver}; }
+  function deckJson() { var on = deck.want && !deck.can; return {on: on, want: deck.want, can: deck.can, up: on && !deck.dead, worn: !!deck.worn, read: deck.read, side: deck.side, old: deck.old, ver: deck.ver, phone: 1}; }
   /* 接着仿真器时，数据从它那里来，攒着等网页来拿 */
   var stream = null, mail = [];
   function pull(after) {

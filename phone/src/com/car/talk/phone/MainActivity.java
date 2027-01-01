@@ -6,8 +6,10 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -31,7 +33,12 @@ import android.widget.FrameLayout;
 import com.car.talk.link.Log;
 import com.car.talk.link.Own;
 import com.car.talk.link.Update;
+import com.car.talk.link.Wire;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -41,6 +48,9 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private View under;
+    private FrameLayout all;
+    /** 正在看车上的摄像头：画面垫在网页下面。没在看是空的。只在界面线程上换 */
+    private volatile EyeView eye;
     private Hub hub;
     private boolean ready, sent;
     private final List<String> later = new ArrayList<String>();
@@ -66,6 +76,7 @@ public class MainActivity extends Activity {
                 String u = r.getUrl().toString();
                 WebResourceResponse x = hub.back.serve(u);
                 if (x == null) x = hub.carBack.serve(u);
+                if (x == null) x = hub.thumbs.serve(u);
                 return x == null ? Own.serve(u) : x;
             }
             /* 只显示自带的界面，链接一律交给浏览器 */
@@ -80,7 +91,7 @@ public class MainActivity extends Activity {
             }
         });
         /* 换了背景时，背景铺到状态栏、导航栏底下，网页自己让开；没换时系统已经让开了，这里收到的都是 0 */
-        FrameLayout all = new FrameLayout(this);
+        all = new FrameLayout(this);
         hub.back.dark(night());
         all.addView(under = hub.back.view(this));
         all.addView(web);
@@ -99,27 +110,109 @@ public class MainActivity extends Activity {
     }
 
     /** 每次打开都查一次有没有新版。自己带用户去了别的页（选文件、系统设置），回来不算重新打开 */
-    @Override protected void onStart() { super.onStart(); hub.attach(this, !sent); sent = false; hub.changed(); hub.back.seen(true); }
-    @Override protected void onResume() { super.onResume(); hub.back.seen(true); }
+    @Override protected void onStart() {
+        super.onStart();
+        hub.attach(this, !sent);
+        sent = false;
+        hub.changed();
+        if (eye != null) eye.rest(false); else hub.back.seen(true);
+    }
+    @Override protected void onResume() { super.onResume(); hub.back.seen(eye == null); }
     @Override public void startActivityForResult(Intent i, int code, Bundle o) { sent = true; super.startActivityForResult(i, code, o); }
-    @Override protected void onStop() { hub.back.seen(false); hub.detach(this); super.onStop(); }
-    @Override protected void onDestroy() { hub.back.drop(under); web.destroy(); super.onDestroy(); }
+    @Override protected void onStop() {
+        if (eye != null) eye.rest(true);        // 锁屏、切到后台，车机那边也停
+        hub.back.seen(false);
+        hub.detach(this);
+        super.onStop();
+    }
+    @Override protected void onDestroy() { if (eye != null) eye.quit(); hub.back.drop(under); web.destroy(); super.onDestroy(); }
     @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); look(); hub.changed(); }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); shared(i); }
 
     private boolean night() { return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES; }
 
-    /** 有背景时网页是透明的，画面一直铺到屏幕边上 */
+    /** 有背景、看摄像头时网页是透明的，画面一直铺到屏幕边上；看摄像头时横过来，状态栏也收起来 */
     void look() {
         runOnUiThread(new Runnable() { @Override public void run() {
-            boolean on = hub.back.on();
+            boolean on = hub.back.on() || eye != null, full = eye != null && flat();
             hub.back.dark(night());
             web.setBackgroundColor(on ? 0 : night() ? 0xFF101214 : 0xFFE9EBEE);
-            int edge = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+            int edge = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION, still = View.SYSTEM_UI_FLAG_LAYOUT_STABLE,
+                    hide = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
             View d = getWindow().getDecorView();
-            d.setSystemUiVisibility(on ? d.getSystemUiVisibility() | edge : d.getSystemUiVisibility() & ~edge);
+            d.setSystemUiVisibility(d.getSystemUiVisibility() & ~(edge | still | hide) | (on ? edge : 0) | (full ? hide : on ? still : 0));
             if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(!on);
         } });
+    }
+
+    private boolean flat() { return getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE; }
+
+    // ---------------------------------------------------------------- 看车上的摄像头
+
+    /** op：open 开始看 / watch 换看哪几路 / tap 点了一下，没画面的马上再试 / place 画在哪 / turn 横过来、竖回来 / close 不看了。参数见 Host */
+    void eye(final JSONObject b) {
+        runOnUiThread(new Runnable() { @Override public void run() {
+            String op = b.optString("op");
+            if (op.equals("close")) { shut(); return; }
+            if (op.equals("open") && eye == null) {
+                eye = new EyeView(MainActivity.this, new EyeLink.Road() {
+                    @Override public Wire open() throws IOException { return hub.link.second("eye"); }
+                }, new EyeView.Ear() {
+                    @Override public void eye(JSONObject o) { js("window.__eye&&__eye(" + o + ")"); }
+                });
+                all.addView(eye, 1, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+                hub.back.seen(false);
+                look();
+                awake();
+            }
+            if (eye == null) return;
+            if (b.has("at")) place(b);
+            if (op.equals("open") || op.equals("watch") || op.equals("tap")) {
+                JSONArray a = b.optJSONArray("list");
+                String[] ids = new String[EyeLink.MOST];
+                for (int i = 0; i < ids.length; i++) ids[i] = a == null ? "" : a.optString(i);
+                eye.watch(ids, !op.equals("watch"));
+            }
+            if (op.equals("turn")) setRequestedOrientation(flat() ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        } });
+    }
+
+    /** 网页里的尺寸换成屏幕上的像素。w 是网页多宽；网页四周可能让开了状态栏 */
+    private void place(JSONObject b) {
+        JSONArray a = b.optJSONArray("at");
+        double k = web.getWidth() / Math.max(1, b.optDouble("w", 1));
+        int[][] at = new int[EyeLink.MOST][4];
+        for (int i = 0; a != null && i < at.length && i < a.length(); i++) {
+            JSONArray r = a.optJSONArray(i);
+            if (r == null || r.length() < 4) continue;
+            int x = (int) Math.round(r.optDouble(0) * k), y = (int) Math.round(r.optDouble(1) * k);
+            at[i] = new int[]{web.getLeft() + x, web.getTop() + y, (int) Math.round((r.optDouble(0) + r.optDouble(2)) * k) - x, (int) Math.round((r.optDouble(1) + r.optDouble(3)) * k) - y};
+        }
+        eye.place(at);
+    }
+
+    private void shut() {
+        if (eye == null) return;
+        eye.quit();
+        all.removeView(eye);
+        eye = null;
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        hub.back.seen(true);
+        look();
+        awake();
+    }
+
+    boolean watching() { return eye != null; }
+    /** 刚连上车机 */
+    void met() { EyeView e = eye; if (e != null) e.again(); }
+    /** 会等，不能在界面线程上。没有画面返回 null */
+    Bitmap shot(int only) throws IOException { EyeView e = eye; return e == null ? null : e.shot(only); }
+
+    /** 话筒一直开着、看摄像头时屏幕不自己熄。在界面线程上 */
+    private void awake() {
+        if (eye != null || (hub.talker.always() || hub.singer.on()) && getSharedPreferences("phone", 0).getBoolean("awake", true)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     void js(final String s) {
@@ -252,8 +345,7 @@ public class MainActivity extends Activity {
             if (!dark) f |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             if (!night()) f |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             w.getDecorView().setSystemUiVisibility(f);
-            if ((hub.talker.always() || hub.singer.on()) && getSharedPreferences("phone", 0).getBoolean("awake", true)) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            awake();
         } });
     }
 }

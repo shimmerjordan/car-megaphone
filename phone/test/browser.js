@@ -19,7 +19,7 @@ const wait = {};
 const send = (method, params) => new Promise((ok, no) => { wait[++id] = [ok, no]; ws.send(JSON.stringify({id, method, params: params || {}})); });
 async function js(code) {
   const r = await send('Runtime.evaluate', {expression: code, awaitPromise: true, returnByValue: true});
-  if (r.exceptionDetails) throw new Error(code.slice(0, 80) + ' → ' + JSON.stringify(r.exceptionDetails.exception || r.exceptionDetails).slice(0, 400));
+  if (r.exceptionDetails) { const x = r.exceptionDetails.exception; throw new Error(code.slice(0, 80) + ' → ' + (x && x.description || JSON.stringify(x || r.exceptionDetails)).slice(0, 400)); }
   return r.result.value;
 }
 /** 打开一个网址，等到页面真的装好、sel 出来了再往下走。电脑忙的时候，固定等一两秒不一定够 */
@@ -62,6 +62,8 @@ const doing = d => `[data-do="${d}"]`, h1 = () => js(`document.querySelector('#s
 const open = async q => { await go('http://127.0.0.1:' + HTTP + '/' + (q || ''), '#stage'); await sleep(500); await js('document.fonts.ready.then(function(){return 1})'); };
 /** 上半屏的字和音波不碰到；放不下时音波不画，也算 */
 const APART = `(function(){var w=document.querySelector('#stage .wv');return getComputedStyle(w).visibility==='hidden'||document.querySelector('#stage .txt').getBoundingClientRect().bottom<=w.getBoundingClientRect().top})()`;
+/** 手机横过来、竖回来 */
+const turn = (w, h) => send('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 2, mobile: true});
 const key = () => at('#stage .key'), text = sel => js(`(document.querySelector(${JSON.stringify(sel)})||{textContent:''}).textContent`), QUICK = '.quick .chip';
 const two = async (type, p) => { if (p.length) await still(); return send('Input.dispatchTouchEvent', {type, touchPoints: p.map((q, i) => ({x: q[0], y: q[1], id: i + 1}))}); };
 
@@ -277,6 +279,95 @@ const STEPS = {
     await js(`__picked([{id:11,name:'公路向西.mp4',size:9e7,type:'video/mp4'}])`); check((await ways()).startsWith('歌曲，可以跟唱,取出声音，存为音效'), 'MV 能放进歌单'); await shot('sheet-film'); await tap(doing('close'));
     await js(`__picked([{id:12,name:'公路向西.mpg',size:9e7,type:''},{id:13,name:'公路向西.lrc',size:900,type:'application/octet-stream'}])`); check(await ways() === '歌单。MV 有画面，歌词会显示,只存到车机的 Download', '歌和歌词能一起传'); await shot('sheet-films'); await tap(doing('send:song')); check(await till('Q.jobs.length===4&&!sheetPaint'), '传进歌单');
     await open('?oldcar=1.10.1'); await js(`__picked([{id:14,name:'公路向西.lrc',size:900,type:''}])`); check(await till('Q.jobs.length===1') && !await js('sheetPaint'), '车机端是 1.10.1：不认识歌词，放进 Download');
+  },
+  /* 座舱：标签什么时候有，投屏、换样子、方向盘加热 */
+  async deck() {
+    const tabs = () => js(`[].filter.call(document.querySelectorAll('#tabs button'),function(b){return b.offsetWidth}).map(function(b){return b.textContent}).join()`), body = () => text('.scroll'), say = n => js(`document.querySelectorAll('.cast')[${n}].querySelector('.d').textContent`);
+    const cabin = code => js(`(function(s,c){${code}})(__phone.deck.s,__phone.deck);__phone.deck.asked.length`), last = () => js('JSON.stringify(__phone.deck.asked[__phone.deck.asked.length-1]||0)');
+    check(await tabs() === '喊话,声音,文件,设置', '车机上没打开仪表盘：不多出标签');
+    await tap('[data-tab=setup]'); await till(`/车机通用/.test(document.querySelector('.scroll').textContent)`);
+    check(/座舱看摄像头、投屏、方向盘加热、管理车机文件。在车机「设置 → 仪表盘」里打开「启用仪表盘功能」没打开/.test(await body()), '设置里有一行，写着在车机的哪里打开');
+    await js(`[].filter.call(document.querySelectorAll('.row .t'),function(e){return e.textContent==='座舱'})[0].scrollIntoView({block:'center'})`); await shot('deck-off');
+    for (const [q, re, what] of [['?deck=again', /还差一步：在车机「设置 → 仪表盘」里点「重新安装」/, '打开了、还差重新安装：说差哪一步'], ['?deck=os', /这台车机用不了，要安卓 9 或更高的系统/, '车机系统太旧：说用不了'], ['?oldcar=1.9.0', /车机端更新以后才有/, '旧的车机端：说要更新']]) {
+      await open(q); await tap('[data-tab=setup]'); await till(`/座舱/.test(document.querySelector('.scroll').textContent)`);
+      check(re.test(await body()) && await tabs() === '喊话,声音,文件,设置', what + '，没有标签');
+    }
+    await open('?deck=1&phase=find'); check(await tabs() === '喊话,声音,座舱,文件,设置', '上次连的车打开着：还没连上，标签就在，不会一会儿多一个');
+    await tap('[data-tab=deck]'); check(/连上车机才能用座舱/.test(await body()) && await js(`!!document.querySelector('[data-do=goTalk]')`), '没连着：说要先连接'); await shot('deck-none');
+    await open('?deck=1'); await tap('[data-tab=deck]'); check(await till(`document.querySelectorAll('.cast').length===2&&document.querySelectorAll('.cast img').length===2`), '打开着：两块屏，各有现在样子的小图');
+    check(!/正在读取/.test(await body()) && await js(`[].every.call(document.querySelectorAll('.cast img'),function(i){return i.complete&&i.naturalWidth>100})`), '小图从车机取来了'); await shot('deck');
+    check(!/座舱看摄像头/.test((await tap('[data-tab=setup]'), await till(`/车机通用/.test(document.querySelector('.scroll').textContent)`), await body())), '打开着就不用在设置里再写一行'); await tap('[data-tab=deck]');
+
+    /* 投屏 */
+    await tap(doing('castOn:cluster')); check(await last() === '{"act":"project","out":"cluster"}' && await till(`document.querySelectorAll('.cast')[0].querySelector('.d').textContent==='画面正在出来'`), '投上去：画面还没出来时写着正在出来，没有倒计时'); await shot('deck-wait');
+    check(await till(`document.querySelectorAll('.cast')[0].querySelector('.d').textContent==='正在显示'`), '出来了：正在显示'); await shot('deck-on');
+    await tap(doing('castOff:cluster')); check(await till(`document.querySelectorAll('.cast')[0].querySelector('.d').textContent==='没有投'`) && await last() === '{"act":"stop","out":"cluster"}', '收回');
+    await cabin(`s.outs[1].sure=false`); await js('deckPull()'); check(await till(`/第一次要停好车、挂 P 挡，在车机「座舱 → HUD」里投/.test(document.querySelectorAll('.cast')[1].textContent)`) && !await js(`!!document.querySelector('[data-do="castOn:hud"]')`), '没在车上确认过的屏：说要在车机上投，手机上没有按钮');
+    await cabin(`s.outs[1].state='trial';s.outs[1].left=12`); await js('deckPull()'); check(await till(`/还有 12 秒/.test(document.querySelectorAll('.cast')[1].textContent)`) && await js(`!!document.querySelector('[data-do="castOff:hud"]')`), '车机上正在试：看得到还有几秒，能收回');
+    await cabin(`s.outs[1].state='locked';s.outs[1].lock='上次投上去以后车机重启了'`); await js('deckPull()'); check(await till(`/已经停用：上次投上去以后车机重启了。要在车机上重新启用/.test(document.querySelectorAll('.cast')[1].textContent)`), '停用了：写原因，去车机上启用');
+    await cabin(`s.outs[1].state='off';s.outs[1].has=false;s.safe=true`); await js('deckPull()'); check(await till(`/安全模式/.test(document.querySelectorAll('.cast')[0].textContent)`) && !await js(`!!document.querySelector('[data-do^="castOn"]')`), '安全模式：都不能投'); await shot('deck-safe');
+    await cabin(`s.outs[1].has=s.outs[1].sure=true;s.safe=false`); await js('deckPull()');
+
+    /* 换样子 */
+    await tap(doing('deckPage:cluster')); check(await text('.head h1') === '仪表的样子' && await till(`document.querySelectorAll('.looks img').length===21`), '主题 13 套，模板 8 种，都有小图'); await shot('deck-look');
+    await tap(doing('deckLook:theme:coast')); check(await last() === '{"act":"web","set":{"theme":"coast","cluster":""}}' && await till(`document.querySelector('.looks .cur').textContent==='海岸'`), '换主题：同时不再用模板');
+    await tap(doing('deckLook:cluster:trail')); check(await last() === '{"act":"web","set":{"cluster":"trail"}}' && await till(`document.querySelectorAll('.looks .cur').length===1&&document.querySelector('.looks .cur').textContent==='越野数据'`), '换模板：主题那边不再亮着'); await shot('deck-look-end');
+    check(!/自己拼的|只用主题/.test(await body()), '没有自己拼过的，就不列'); await cabin(`s.set.own.cluster=true`); await js('deckPull()'); check(await till(`/自己拼的/.test(document.querySelector('.scroll').textContent)`), '车机上拼过的，手机上能换');
+    await js('goBack()'); check(await text('.head h1') === '座舱' && /越野数据/.test(await body()), '返回键回到上一层，名字跟着变了');
+    await tap(doing('deckPage:hud')); await cabin(`s.set.mid=true`); await js('deckPull()'); check(await till(`document.querySelectorAll('.looks img[src*="-mid.webp"]').length===9`) && await text('.head h1') === 'HUD 的样子', 'HUD 的小图跟着原厂显示什么换'); await shot('deck-hud');
+    await tap('[data-tab=deck]'); check(await text('.head h1') === '座舱', '再点一下标签也回来');
+
+    /* 方向盘加热 */
+    const heat = () => js(`[].filter.call(document.querySelectorAll('.scroll>.row'),function(e){return e.querySelector('.t').textContent==='方向盘加热'})[0].textContent`);
+    check(/关着/.test(await heat()) && await js(`document.querySelectorAll('[data-do^="heat:"]').length`) === 1, '关着：只有「打开」'); await tap(doing('heat:1'));
+    check(await last() === '{"act":"steerHeat","on":true}' && await till(`/正在切换/.test(document.querySelector('.scroll').textContent)&&!document.querySelector('[data-do^="heat:"]')`), '正在切换时不能再点'); check(await till(`/开着。已打开/.test(document.querySelector('.scroll').textContent)`) && await js(`!!document.querySelector('[data-do="heat:0"]')`), '开了，能关'); await shot('deck-heat');
+    await js('__phone.deck.stuck=true'); await tap(doing('heat:0')); check(await till(`/开着。空调画面里没找到加热按钮/.test(document.querySelector('.scroll').textContent)`) && await js(`!!document.querySelector('[data-do=heatDump]')`), '没成：写原因，能记下来给作者看'); await shot('deck-heat-bad');
+    await tap(doing('heatDump')); check(await last() === '{"act":"steerHeatDump"}' && await till(`!document.querySelector('[data-do=heatDump]')`), '记下来以后，这一行收起来');
+    await cabin(`s.heat.on=null;s.heat.msg=''`); await js('deckPull()'); check(await till(`/不知道开没开。点一下就知道了/.test(document.querySelector('.scroll').textContent)`) && await js(`document.querySelectorAll('[data-do^="heat:"]').length`) === 2, '不知道开没开：两个都给');
+    await cabin(`s.parked=false`); await js('deckPull()'); check(await till(`/停稳、挂 P 挡时能用/.test(document.querySelector('.scroll').textContent)`) && await js(`document.querySelectorAll('[data-do^="heat:"]').length`) === 0, '车在开：不能点');
+    await cabin(`s.parked=true;s.heat.linked=false`); await js('deckPull()'); check(await till(`/实车数据没连上/.test(document.querySelector('.scroll').textContent)`), '数据没连上：说明白');
+    await cabin(`s.heat.linked=true;s.heat.service=false`); await js('deckPull()'); check(await till(`/先在车机上打开“无障碍”：座舱 → 设置 → 方向盘加热 → 去打开/.test(document.querySelector('.scroll').textContent)`), '没给权限：说在车机的哪里给');
+
+    /* 座舱起不来、半路没了、车机上关掉了 */
+    await js(`__phone.deck.down='座舱刚才断开了，再试一次'`); await js('deckPull()'); check(await js(`document.querySelectorAll('.cast').length`) === 2, '偶尔一次没问到，先留着上次的'); await js('deckPull().then(deckPull)');
+    check(await till(`/座舱刚才断开了/.test(document.querySelector('.scroll').textContent)&&!document.querySelector('.cast')`), '一直问不到：写原因'); await shot('deck-down');
+    await js(`__phone.deck.down=''`); await tap(doing('deckAgain')); check(await till(`document.querySelectorAll('.cast').length===2`), '再试一次就好了');
+    await js('__mock.deck.want=false;__me()'); check(await till(`tab==='talk'`) && await tabs() === '喊话,声音,文件,设置' && await js('__phone.d.deck') === false, '车机上关掉了：回到喊话，标签收起来');
+  },
+  /* 看摄像头：四路一起看、放大、横过来、没有画面、截图、退出来 */
+  async eye() {
+    const opened = async q => { await open(q || '?deck=1'); await tap('[data-tab=deck]'); await till(`!!document.querySelector('.eyes')`); };
+    const seen = () => js(`[].filter.call(document.querySelectorAll('#eye .ey'),function(e){return e.classList.contains('seen')}).length`), at4 = () => js('__phone.eye.at'), ops = () => js('__phone.eye.ops.join()'), ey = n => '#eye .ey:nth-of-type(' + (n + 1) + ')';
+    /** 四格：都在屏幕里，是 4 比 3，互相不压，也不压到按钮 */
+    const neat = () => js(`(function(){var o=[],a=[].map.call(document.querySelectorAll('#eye .ey,#eye header,#eye footer div'),function(e){var r=e.getBoundingClientRect();return [r.left,r.top,r.right,r.bottom,e.className||e.tagName]}).filter(function(r){return r[2]-r[0]>0});
+      a.forEach(function(r,i){if(r[0]<-1||r[1]<-1||r[2]>innerWidth+1||r[3]>innerHeight+1)o.push('出屏 '+r[4]);if(/ey/.test(r[4])&&Math.abs((r[2]-r[0])/(r[3]-r[1])-4/3)>.02)o.push('变形 '+i);
+      a.slice(i+1).forEach(function(q){if(r[0]<q[2]-1&&q[0]<r[2]-1&&r[1]<q[3]-1&&q[1]<r[3]-1)o.push('压住 '+r[4]+' '+q[4])})});
+      var n=__phone.eye.at.filter(function(r){return r[2]}).length;if(n!==a.filter(function(r){return /ey/.test(r[4])}).length)o.push('原生画的和网页摆的不一样多');return o.join()})()`);
+    await opened(); await tap('.eyes'); check(await js('EY.on') && /正在连接|正在打开/.test(await text('#eye')), '打开：还没有画面时，每一格都写着在做什么'); await shot('eye-wait');
+    check(await till(`document.querySelectorAll('#eye .ey.seen').length===4`) && await text('#eye').then(t => /前/.test(t) && /右/.test(t)), '四路一路一路地出来'); await shot('eye'); const bar = await js('JSON.stringify(__phone.d.bar)'); check(bar === '{"top":"#000000","bottom":"#000000","dark":true}', '上下两条系统栏也是黑的 ' + bar);
+    let bad = [await neat()]; check(await js(`getComputedStyle(document.querySelector('#view')).visibility==='hidden'&&getComputedStyle(document.body).backgroundColor`) === 'rgba(0, 0, 0, 0)', '网页是透明的，看得见下面的画面');
+    await tap(ey(1)); bad.push(await neat()); const one = await at4(); check(one[1][2] > 380 && one[0][2] > 100 && one[0][2] < 140, '点「后」：放大，另外三路在下面还在动'); await shot('eye-big');
+    await turn(844, 390); await till('innerWidth===844&&document.querySelector("#eye").className==="flat"'); await sleep(200); bad.push(await neat()); await shot('eye-flat-big'); check((await at4())[1][3] > 330, '横过来，大的那一路差不多占满高');
+    await tap(ey(1)); bad.push(await neat()); await shot('eye-flat'); check((await at4())[1][3] > 180, '再点一下缩回去，四路占满高');
+    await turn(1180, 820); await sleep(300); bad.push(await neat()); await turn(W, HH); await till(`innerWidth===${W}`); await sleep(200); bad.push(await neat()); check(!bad.filter(Boolean).length, '竖着、横着、平板：四格都不变形、不出屏、不压住按钮 ' + bad.filter(Boolean).join('；'));
+    await tap(doing('eyeTurn')); check(/turn$/.test(await ops()), '「横过来」交给原生转');
+    await tap(doing('eyeShot')); check(await till(`/已存到手机相册/.test(document.querySelector('#toast').textContent)`) && await js('__phone.eye.shots.join()') === '一起看', '截图：四路拼在一起存进相册'); await tap(ey(2)); await tap(doing('eyeShot')); check(await till(`__phone.eye.shots.join()==='一起看,左'`), '放大时只截这一路');
+    await js('goBack()'); check(await js('EY.on&&EY.big===-1'), '返回键先缩回去');
+    /* 一路没有画面 */
+    await js(`__phone.eye.why[3]='右边的摄像头打不开，还在试';__phone.eyeSay()`); check(await seen() === 3 && /右边的摄像头打不开，还在试/.test(await text(ey(3))), '一路坏了：那一格写原因，别的照看'); await shot('eye-bad');
+    await tap(ey(3)); check(/tap$/.test(await ops()) && await js('EY.big') === -1 && await till(`document.querySelectorAll('#eye .ey.seen').length===4`), '点没有画面的那一格：马上再试，不放大');
+    await js(`__phone.eye.end='车机上关掉了远程看';__phone.eyeSay()`); check(await seen() === 0 && /车机上关掉了远程看点一下再试/.test(await text(ey(0))), '车机上关掉了：每一格写原因，点一下才再试'); await shot('eye-end');
+    await tap(doing('eyeShot')); check(await till(`/现在没有画面，截不了/.test(document.querySelector('#toast').textContent)`), '没有画面不存空图');
+    /* 断线：画面停在原生那边处理，这一页不关；连上的车换成没打开座舱的，就退出来 */
+    await js(`__phone.d.phase='find';__me()`); await sleep(300); check(await js('EY.on'), '临时断线：这一页留着，等它连回来'); await js(`__phone.d.phase='on';__me()`); await sleep(300);
+    await js('goBack()'); check(!await js('EY.on') && /close$/.test(await ops()) && await js(`getComputedStyle(document.querySelector('#view')).visibility`) === 'visible', '返回键退出来：告诉原生停掉');
+    await tap('.eyes'); await sleep(300); await js('__mock.deck.want=false;__me()'); check(await till(`!EY.on&&tab==='talk'`) && /close$/.test(await ops()), '车机上把仪表盘关了：自己退出来'); await js('__mock.deck.want=true');
+    /* 不能看的时候不让进，写清楚在车机的哪里打开 */
+    for (const [code, re, what] of [['s.cams.list=[];s.cams.hold="先在“影像”里打开“环视摄像头”"', /在车机「座舱 → 影像」里打开「环视摄像头」才能看/, '环视没打开'], ['s.cams.remote=false', /车机上不让远程看。在车机「座舱 → 影像」里打开「手机远程看」/, '不让远程看'], ['s.cams.hold="第一次打开摄像头，先停好车、挂 P 挡"', /第一次打开摄像头，先停好车、挂 P 挡/, '第一次要停好车']]) {
+      await open('?deck=1'); await js(`(function(s){${code}})(__phone.deck.s)`); await tap('[data-tab=deck]'); await till(`!!document.querySelector('.eyes')`); check(re.test(await text('.eyes')) && !await js(`!!document.querySelector('[data-do=eyeOpen]')`), what + '：写在按钮上，点不进去'); if (/不让/.test(what)) await shot('eye-no');
+    }
+    await open('?deck=1'); await js(`__phone.deck.s.cams.list.splice(1,3)`); await tap('[data-tab=deck]'); await tap('.eyes'); check(await till(`document.querySelectorAll('#eye .ey.seen').length>0`) && (await at4())[0][2] > 380 && !await neat(), '只有一路：直接放大');
+    await js('goBack()'); check(!await js('EY.on'), '只有一路时，返回键直接退出来');
   },
   /* 打开软件时有新版 */
   async up() {

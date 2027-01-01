@@ -6,7 +6,7 @@
   var car = window.__mock, now = Date.now, q = new URLSearchParams(location.search), t0 = 0;
   var d = {phase: q.get('phase') || 'on', why: q.get('why') || '', code: '4821', car: '坦克 400', host: '192.168.43.1', version: q.get('oldcar') || '1.8.0',
     found: [], cars: q.get('first') ? [] : [{id: 'c1', name: '坦克 400', host: '192.168.43.1'}], lan: q.get('lan') !== '0',
-    busy: false, own: false, air: false, song: false, mode: 'hold', opened: false, always: false, defer: false, to: q.get('to') || 'out', sense: 1, nr: true, awake: true, mic: q.get('mic') !== '0', jobs: [], app: '1.8.0', tell: q.get('tell') === '1', noticed: !q.get('notice'), guided: !q.get('guide'), said: {mic: false, song: false}, wrong: q.get('wrong') === '1', dark: q.get('theme') !== 'light'};
+    busy: false, own: false, air: false, song: false, mode: 'hold', opened: false, always: false, defer: false, to: q.get('to') || 'out', sense: 1, nr: true, awake: true, mic: q.get('mic') !== '0', jobs: [], app: '1.8.0', tell: q.get('tell') === '1', noticed: !q.get('notice'), guided: !q.get('guide'), deck: q.get('deck') === '1', said: {mic: false, song: false}, wrong: q.get('wrong') === '1', dark: q.get('theme') !== 'light'};
   /** 地址里写了 ?oldcar=，而且比 1.n 还早。没写的，不管版本号写着几，功能都是全的 */
   function old(n) { return !!q.get('oldcar') && +d.version.split('.')[1] < n; }
   /** 1.10.2 以前：车外放歌是车里车外一起响，不能点歌、去原唱 */
@@ -129,7 +129,82 @@
   }
   setInterval(function () { if (d.phase === 'on') d.jobs.forEach(function (j) { if (j.state === 'hold') { d.jobs = d.jobs.filter(function (x) { return x !== j; }); j.state = 'run'; run(j, j.then); } }); }, 300);
 
+  /*
+   * 座舱：车机那头能给手机的，规矩和 PhoneSide.java 一样。?deck=1 车机上打开了；window.__phone.deck.s 是它现在的情况，检查时直接改。
+   * down = 座舱没起来，怎么问都是这一句
+   */
+  var THEMES = ['titan', '出击', 'rouge', '红夜', 'rider', '夜骑', 'coast', '海岸', 'suit', '机甲舱', 'grim', '黑堂', 'kart', '卡丁', 'block', '方块', 'photo', '自选背景', 'offroad', '越野', 'race', '赛道', 'cat', '萌猫', 'jade', '国风'],
+    BOARDS = ['', '只用主题', 'video', '中间放视频', 'navi', '导航', 'music', '音乐歌词', 'cams', '两侧影像', 'trail', '越野数据', 'scene', '大表盘', 'cinema', '全屏视频', 'bare', '只留车速', 'own', '自己拼的'],
+    HUDS = ['clean', '清晰', 'mini', '极简', 'navi', '导航', 'lyric', '歌词', 'trail', '越野', 'race', '赛道', 'mecha', '机甲', 'cat', '萌猫', 'jade', '国风', 'own', '自己拼的'];
+  function named(a) { var l = []; for (var i = 0; i < a.length; i += 2) l.push({id: a[i], name: a[i + 1]}); return l; }
+  function screenOf(id, name) { return {id: id, name: name, state: 'off', left: -1, wait: false, lock: '', has: true, sure: true}; }
+  var cabin = {
+    down: '', asked: [],
+    s: {outs: [screenOf('cluster', '仪表'), screenOf('hud', 'HUD')], set: {theme: 'titan', cluster: '', hud: 'clean', mid: false, own: {cluster: false, hud: false}}, parked: true, safe: false,
+      heat: {on: false, linked: true, service: true, busy: false, ok: true, msg: ''}, job: null,
+      cams: {list: [['q4', '前', 'front'], ['q5', '后', 'rear'], ['q6', '左', 'left'], ['q7', '右', 'right']].map(function (x) { return {id: x[0], name: '环视 ' + x[1], seat: x[2], bad: null}; }), hold: null, remote: true}}
+  };
+  function refuse(text, why) { return {ok: false, error: text, why: why}; }
+  function deckAsk(b) {
+    var s = cabin.s, o = s.outs.filter(function (x) { return x.id === b.out; })[0], h = s.heat, k;
+    if (!/^(state|looks|job)$/.test(b.act)) cabin.asked.push(JSON.parse(JSON.stringify(b)));
+    if (cabin.down) return refuse(cabin.down);
+    if (b.act === 'state') return s;
+    if (b.act === 'looks') return {theme: named(THEMES), cluster: named(BOARDS), hud: named(HUDS)};
+    if (b.act === 'job') return {job: s.job};
+    if (b.act === 'project') { if (!o.sure) return refuse('第一次投要停好车，在车机上投，看清楚画面正常', 'first'); o.state = 'on'; o.wait = true; setTimeout(function () { o.wait = false; }, 900); return {}; }
+    if (b.act === 'stop') { o.state = 'off'; o.wait = false; return {}; }
+    if (b.act === 'web') { for (k in b.set) s.set[k] = b.set[k]; return {set: s.set}; }
+    if (b.act === 'steerHeat') {
+      if (!h.service) return refuse('要先在车机上打开“无障碍”', 'a11y');
+      h.busy = true; h.msg = b.on ? '正在打开' : '正在关掉';
+      setTimeout(function () { h.busy = false; h.ok = !cabin.stuck; if (h.ok) h.on = b.on; h.msg = h.ok ? b.on ? '已打开' : '已关掉' : '空调画面里没找到加热按钮'; }, 1200);
+      return {msg: h.msg};
+    }
+    if (b.act === 'steerHeatDump') { h.msg = '记下来了'; h.ok = true; return {msg: h.msg}; }
+    return refuse('手机上不能做这个');
+  }
+  /* 座舱样子的小图：第一次要时没有，过一会儿从车机取到了再说一声。?thumb=0 一直取不到 */
+  var thumbs = {};
+  /*
+   * 看摄像头：原生在网页下面画。这里照着 me/eye 给的位置摆几块画，一路一路地出来，和车机一样。
+   * eye.why[i] 写了字，那一路就没有画面；eye.end 写了字，就是车机不让看
+   */
+  var eye = {on: false, ids: [], at: [], live: [], why: ['', '', '', ''], end: '', ops: [], shots: []}, film = null;
+  function eyeSay() {
+    if (!eye.on || !window.__eye) return;
+    window.__eye({say: eye.ids.map(function (id, i) { return !id ? '' : eye.end || (eye.why[i] || (eye.live[i] ? '' : '正在打开')); }), end: !!eye.end});
+    eyeDraw();
+  }
+  function eyeRun() { eye.live = [false, false, false, false]; eyeSay(); [0, 1, 2, 3].forEach(function (i) { setTimeout(function () { eye.live[i] = true; eyeSay(); }, 150 + i * 150); }); }
+  function eyeDraw() {
+    if (!window.document || !document.body) return;
+    if (!film) { film = document.createElement('div'); film.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;z-index:-1;background:#000'; document.body.appendChild(film); }
+    film.style.display = eye.on ? '' : 'none';
+    film.innerHTML = eye.at.map(function (r, i) {
+      if (!r[2] || !eye.live[i] || eye.why[i] || eye.end) return '';
+      var sky = ['#8fb3cf,#dfe9ee', '#6f8fa8,#c9d6dc', '#a9b7a0,#dfe3d6', '#b5a98f,#e6dfcf'][i];
+      return '<div style="position:absolute;left:' + r[0] + 'px;top:' + r[1] + 'px;width:' + r[2] + 'px;height:' + r[3] + 'px;overflow:hidden;background:linear-gradient(' + sky + ' 46%,#6a6f70 46%,#3c4042)">'
+        + '<i style="position:absolute;left:46%;top:46%;width:8%;height:60%;background:#d9dcd6;transform:perspective(60px) rotateX(38deg);transform-origin:50% 0"></i><i style="position:absolute;left:' + (12 + i * 17) + '%;top:34%;width:16%;height:18%;border-radius:12% 12% 0 0;background:#2e4a63"></i></div>';
+    }).join('');
+  }
+
   var api = {
+    'me/thumb': function (b) {
+      var had = b.names.filter(function (n) { return thumbs[n]; });
+      if (had.length < b.names.length && q.get('thumb') !== '0') setTimeout(function () { b.names.forEach(function (n) { thumbs[n] = true; }); if (window.__thumb) window.__thumb(); }, 250);
+      return {have: had};
+    },
+    'me/eye': function (b) {
+      eye.ops.push(b.op);
+      if (b.at) eye.at = b.at;
+      if (b.list) eye.ids = b.list;
+      if (b.op === 'open') { eye.on = true; eyeRun(); }
+      if (b.op === 'tap') { eye.end = ''; eye.why = ['', '', '', '']; eyeRun(); }
+      if (b.op === 'close') eye.on = false;
+      if (b.op === 'shot') { if (!eye.live.some(function (x, i) { return x && !eye.why[i] && !eye.end && (b.only < 0 || b.only === i); })) return {ok: false, error: '现在没有画面，截不了'}; eye.shots.push(b.name); }
+      eyeDraw();
+    },
     'me/voice': function (b) { if (b.op === 'get') { if (b.use) voiceWant = b.id; shop.get(b.id); } if (b.op === 'cancel') { voiceWant = ''; shop.cancel(); } return {list: window.__VOICES || []}; },
     'me/state': function () { busyNow(); return Object.assign({shop: shop.json(voiceWant), ms: hold || rec || d.always || d.sing.on ? now() - t0 : 0, bg: brief(), ai: mind.m.on, morph: Object.assign(outbox.brief(), {why: outWhy})}, d); },
     'me/morph': function (b) { return Object.assign(outbox.op(b), {why: outWhy}); },
@@ -223,10 +298,10 @@
     d.jobs.push(j);
     var t = setInterval(function () { j.done = Math.min(j.size, j.done + j.size / 12); if (j.done >= j.size) { j.state = 'ok'; clearInterval(t); if (then) then(); } me(); }, 120);
   }
-  window.__phone = {d: d, api: api, sent: sent, mind: mind, cut: function () { gone = true; }};
+  window.__phone = {d: d, api: api, sent: sent, mind: mind, deck: cabin, deckAsk: deckAsk, eye: eye, eyeSay: eyeSay, cut: function () { gone = true; }};
   window.PhoneHost = {
     call: function (s) {
-      var r = JSON.parse(s), f = r.path.indexOf('car/') ? api[r.path] : car.api[r.path.slice(4)];
+      var r = JSON.parse(s), f = r.path === 'car/deck' ? deckAsk : r.path.indexOf('car/') ? api[r.path] : car.api[r.path.slice(4)];
       if (!f) throw new Error('没有这个接口 ' + r.path);
       var out = Object.assign({ok: true}, f(r.body) || {});
       /* 老的车机端：1.6 以前没有放歌的开关，歌一直能放；1.7 以前没有最近说过的、换背景、车辆信号；1.8 以前只能识别三种，没有 AI 和记忆库 */
@@ -234,6 +309,7 @@
       if (r.path === 'car/state' && plain()) delete out.say;
       if (r.path === 'car/state' && q.get('oldcar')) delete out.morph;          // 1.10.10 以前没有变声
       if (r.path === 'car/state' && q.get('oldcar')) delete out.guard;          // 1.10.10 以前没有播放时长上限，停止键也停不了车里的
+      if (r.path === 'car/state' && q.get('oldcar')) delete out.deck;          // 2.0.0 以前没有座舱
       if (r.path === 'car/say' && plain()) delete out.voice;
       if (r.path === 'car/voice' && plain()) out = {ok: false, error: '车机端版本太低，不支持'};
       if (r.path === 'car/state' && both()) delete out.ktv;
@@ -259,7 +335,7 @@
         out.scene.list.forEach(function (x) { delete x.learn; if (/^(reverse|drive|park|neutral)$/.test(x.key)) x.teach = 'reverse'; });
         ['n', 'ai', 'say'].forEach(function (k) { if (out.scene.learn) delete out.scene.learn[k]; });
       }
-      if (r.path.indexOf('car/') && !/me\/(ls|rm|tts|rec|cars|bg\/.*|thanks)$/.test(r.path) && !/^(look|give)$/.test(r.path === 'me/mind' && r.body.op)) return JSON.stringify({sync: true, data: out});
+      if (r.path.indexOf('car/') && !/me\/(ls|rm|tts|rec|cars|bg\/.*|thanks)$/.test(r.path) && !/^(look|give|shot)$/.test(/^me\/(mind|eye)$/.test(r.path) && r.body.op)) return JSON.stringify({sync: true, data: out});
       setTimeout(function () { window.__res(r.id, JSON.parse(JSON.stringify(out))); if (/play|stop|toggle/.test(r.path)) setTimeout(me, 60); }, 15);
       return JSON.stringify({sync: false});
     },
