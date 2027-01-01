@@ -12,7 +12,7 @@ const Skins = (function () {
   }
   /* 有棱有角的山 */
   function peaks(W, H, base, top, n, seed) { const f = rnd(seed); let d = 'M0,' + H, l = ''; const pts = []; for (let i = 0; i <= n * 2; i++) pts.push([r0(W * (i + (f() - .5) * .7) / (n * 2)), r0(i % 2 ? top + (base - top) * f() * .55 : base - (base - top) * f() * .3)]); pts[0][0] = -20; pts[n * 2][0] = W + 20; for (const p of pts) d += 'L' + p; for (let i = 1; i < n * 2; i += 2) { const a = pts[i], b = pts[i + 1], m = [r0(a[0] + (b[0] - a[0]) * .18), r0(a[1] + (H - a[1]) * .52)]; l += `M${a}L${b}L${[b[0], H]}L${[r0(a[0] - (b[0] - a[0]) * .1), H]}L${m}z`; } return [`${d}L${W + 20},${H}z`, l]; }
-  /* 等高线：几个小山包加起来的高度，按格子找出一样高的线，连起来 */
+  /* 等高线：几个小山包加起来，找出一样高的线，连起来 */
   function contour(W, H, n, hills) {
     const C = 46, L = Math.max(8, Math.round(C * H / W)), a = H / W, v = [];
     for (let y = 0; y <= L; y++) for (let x = 0; x <= C; x++) { const u = x / C, w = y / L; v.push(hills.reduce((s, q) => { const dx = u - q[0], dy = (w - q[1]) * a; return s + q[3] * Math.exp(-(dx * dx + dy * dy) / (q[2] * q[2] * .5)); }, 0)); }
@@ -63,13 +63,13 @@ const Skins = (function () {
       park(W, H) { return dot('sun', W * .2, H * .3, H * .25); }
     }
   };
-  /* 歌没有封面时画一张，照着歌名来，同一首总是同一张。k 是宽是高的几倍 */
+  /* 歌没有封面时照着歌名画一张，同一首总是同一张。k 是宽是高的几倍 */
   me.cover = (style, text, k) => {
     let h = 7; for (const c of text) h = h * 31 + c.charCodeAt(0) | 0; const f = rnd(h), W = r0(400 * (k || 1)), H = 400; let s = '';
     if (style === 'stone') { const n = Math.max(2, Math.round(W / 200)), z = W / n; for (let y = 0; y < 2; y++) for (let x = 0; x < n; x++) { const q = Math.floor(f() * 4), X = x * z, Y = y * 200, cx = X + (q & 1 ? z : 0), cy = Y + (q & 2 ? 200 : 0), a = [X + z, X][q & 1], b = [Y + 200, Y][q >> 1]; s += box('v' + Math.floor(f() * 2), X, Y, z + 1, 201) + P(`v${2 + Math.floor(f() * 2)}`, `M${cx},${cy}H${a}A${z} 200 0 0 ${q === 0 || q === 3 ? 1 : 0} ${cx},${b}z`); } }
     if (style === 'draft') { const x = W / 2; for (let i = 1; i < 9; i++) s += dot(`vl${i % 3 ? '' : ' v2'}`, x, 200, i * 21); s += P('vl dash', `M0,200H${W}M${x},0V400`) + P('vl', `M0,400L${x - 119},319M${W},0L${x + 119},81`) + dot('v3', x, 200, 7); }
     if (style === 'sand') s = box('v0', 0, 0, W, H) + dot('v3', W * (.3 + f() * .4), 150, 78) + P('v1', ridge(W, H, 220, 90, h)) + P('v2', ridge(W, H, 300, 70, h + 5)) + P('v4', ridge(W, H, 370, 50, h + 9));
-    if (style === 'paper') { const x = W * (.36 + f() * .28), y = 160 + f() * 80; s = dot('v3', x, y, 118) + dot('vl', x + (f() - .5) * 90, y + 60 * f(), 118) + P('vl', `M0,${r0(y + 90)}H` + W); }
+    if (style === 'paper') { const x = W * (.38 + f() * .16), y = 160 + f() * 80; s = dot('v3', x, y, 118) + dot('vl', x + (f() - .5) * 60, y + 60 * f(), 118) + P('vl', `M0,${r0(y + 90)}H` + W); }
     return `<svg class=cvr viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice">${s}</svg>`;
   };
   /* 摆着自己那台车的底：一个圆、一条地平线。K 是宽是高的几倍 */

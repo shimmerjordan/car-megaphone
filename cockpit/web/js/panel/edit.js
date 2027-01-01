@@ -1,5 +1,5 @@
-/* 拼面板：长按进来，拖着换位置，拖边上的竖条改大小，点叉去掉，点“加一块”添上。手势和说法跟鸣野首页排卡片一样（car/assets/ui/home.js）。
-   整页缩小一点，上面空出一条放按钮。每改一下都已经是能用的样子，点“完成”或者点空白就是排完了。 */
+/* 拼面板。手势和说法跟鸣野首页排卡片一样（car/assets/ui/home.js）。
+   整页缩小一点，上面空出一条放按钮；每改一下都已经是能用的样子。 */
 'use strict';
 const Edit = (function () {
   const me = {}, $ = s => document.querySelector(s), body = document.body, on = () => body.classList.contains('ed'); let drag = null, knob = null, wait = 0, aim = 0, was = null, gap = [0, 0];
@@ -12,8 +12,8 @@ const Edit = (function () {
   function veil(m) {
     const v = document.createElement('div'); v.className = 'veil'; v.innerHTML = `<div class=grab>${K.icon('move')}<span>${Grid.KINDS[m.k][0]}</span></div>${HAS[m.k] ? `<button class="ex swp" data-do=opt>${K.icon('mode')}</button>` : ''}<button class="ex del" data-do=del>${K.icon('x')}</button>`; m.e.appendChild(v); m.v = v; bars(m);
   }
-  /* 哪几条边能拖：靠里的都行，贴着屏幕边的不用 */
-  function bars(m) { const o = items()[mods().indexOf(m)]; for (const b of [].slice.call(m.v.querySelectorAll('.knob'))) b.remove(); for (const s of [o.x + o.w < Grid.COLS ? 'r' : o.x > 0 ? 'l' : '', o.y + o.h < Grid.ROWS ? 'b' : o.y > 0 ? 't' : '']) if (s) { const k = document.createElement('div'); k.className = 'knob ' + s; k.dataset.side = s; k.innerHTML = '<i></i>'; m.v.appendChild(k); } }
+  /* 哪几条边能拖：一条边界只画一根，归左边、上面那一块。贴着屏幕边的不用 */
+  function bars(m) { const l = items(), o = l[mods().indexOf(m)], L = !l.some(q => q.x + q.w === o.x && q.y < o.y + o.h && o.y < q.y + q.h), T = !l.some(q => q.y + q.h === o.y && q.x < o.x + o.w && o.x < q.x + q.w); for (const b of [].slice.call(m.v.querySelectorAll('.knob'))) b.remove(); for (const s of [o.x + o.w < Grid.COLS ? 'r' : o.x > 0 && L ? 'l' : '', o.y + o.h < Grid.ROWS ? 'b' : o.y > 0 && T ? 't' : '']) if (s) { const k = document.createElement('div'); k.className = 'knob ' + s; k.dataset.side = s; k.innerHTML = '<i></i>'; m.v.appendChild(k); } }
   me.begin = function (t) {
     if (on()) return; Panel.eyes.off(); body.classList.add('ed'); page().e.classList.add('edit'); was = JSON.stringify(items()); mods().forEach(veil); const m = t && mod(t); if (m) lift(m); else Panel.G.mode = 'dead'; title();
   };
@@ -26,11 +26,11 @@ const Edit = (function () {
   const spot = $('#spot');
   function lift(m) { const r = m.e.getBoundingClientRect(), k = scale(), G = Panel.G; drag = {m, i: mods().indexOf(m), from: items().map(o => Object.assign({}, o)), now: items(), x: -1, y: -1, go: false}; gap = [(G.x - r.left) / k, (G.y - r.top) / k]; G.mode = 'lift'; m.e.classList.add('up'); page().up.appendChild(spot); spot.className = 'on'; Panel.put(spot, items()[drag.i]); follow(); }
   function follow() { const m = drag.m, k = scale(), p = page().e.getBoundingClientRect(), rem = Panel.rem(), o = drag.now[drag.i], s = Panel.rect(o), x = ((Panel.G.nx - p.left) / k - gap[0]) / rem, y = ((Panel.G.ny - p.top) / k - gap[1]) / rem; m.e.style.transform = `translate3d(${(x - s.x).toFixed(3)}rem,${(y - s.y).toFixed(3)}rem,0)`; return [x, y]; }
-  /* 停在一个新格子上一小会儿，别人才让开，免得一路扫过去全在动 */
+  /* 停一小会儿别人才让开，免得一路扫过去全在动 */
   function target(x, y) { const c = Panel.cell(), o = drag.now[drag.i], gx = Math.max(0, Math.min(Grid.COLS - o.w, Math.round((x - c.PAD) / (c.U + c.GAP)))), gy = Math.max(0, Math.min(Grid.ROWS - o.h, Math.round((y - c.PAD) / (c.V + c.GAP)))); if (gx === drag.x && gy === drag.y) return; drag.x = gx; drag.y = gy; clearTimeout(aim); aim = setTimeout(() => { if (!drag) return; const l = Grid.place(drag.from, drag.i, gx, gy); if (!l) return; lay(l, drag.i); Panel.put(spot, l[drag.i]); follow(); }, 90); }
   function lay(l, skip) { const old = drag ? drag.now : items(); page().s.items = l; if (drag) drag.now = l; l.forEach((o, i) => { const m = mods()[i], a = old[i]; if (!m) return; if (!same(a, o)) { m.e.classList.toggle('glide', i !== skip); Panel.put(m.e, o); m.stale = m.stale || a.w !== o.w || a.h !== o.h; } }); }
   /* 大小变了的，里面重画 */
-  function fresh() { const l = mods(); l.forEach((m, i) => { if (!m.stale) return; const n = Panel.make(items()[i], page().up); page().up.insertBefore(n.e, m.e); if (m.i.off) m.i.off(); m.e.remove(); l[i] = n; if (on()) veil(n); }); Panel.draw(); }
+  function fresh() { const l = mods(); l.forEach((m, i) => { if (!m.stale) return; const n = Panel.make(items()[i], page().up); page().up.insertBefore(n.e, m.e); if (m.i.off) m.i.off(); m.e.remove(); l[i] = n; if (on()) veil(n); }); if (on()) l.forEach(bars); Panel.draw(); }
 
   me.down = function (e) {
     const b = e.target.closest('.knob'), m = mod(e.target); if (b && m) { Panel.G.mode = 'knob'; knob = {m, i: mods().indexOf(m), side: b.dataset.side, from: items().map(o => Object.assign({}, o)), el: b, to: null}; b.classList.add('held'); return; }
@@ -45,11 +45,11 @@ const Edit = (function () {
   function cancel() { clearTimeout(wait); clearTimeout(aim); wait = 0; if (drag) { drag.m.e.classList.remove('up'); drag.m.e.style.transform = ''; spot.className = ''; $('#stage').appendChild(spot); drag = null; } if (knob) { knob.el.classList.remove('held'); knob = null; } }
   me.up = function () {
     if (!on()) return false; if (drag) { const m = drag.m; cancel(); m.e.classList.add('glide'); setTimeout(() => m.e.classList.remove('glide'), 200); setTimeout(fresh, 210); Panel.G.ate = performance.now() + 80; return true; }
-    if (knob) { const m = knob.m; cancel(); setTimeout(() => { fresh(); mods().forEach(bars); }, 190); Panel.G.ate = performance.now() + 80; return true; } cancel(); return true;
+    if (knob) { const m = knob.m; cancel(); setTimeout(fresh, 190); Panel.G.ate = performance.now() + 80; return true; } cancel(); return true;
   };
   me.tap = function (e) {
     const b = e.target.closest('[data-do]'), m = mod(e.target); if (!m) return me.end(); if (!b) return; const i = mods().indexOf(m); if (b.dataset.do === 'opt') return option(m, i);
-    if (b.dataset.do === 'del') { const l = Grid.drop(items(), i); if (m.i.off) m.i.off(); m.e.remove(); mods().splice(i, 1); const old = items().slice(); old.splice(i, 1); page().s.items = l; l.forEach((o, n) => { const a = old[n], z = mods()[n]; if (!same(a, o)) { z.e.classList.add('glide'); Panel.put(z.e, o); z.stale = true; } }); setTimeout(() => { fresh(); mods().forEach(bars); }, 190); }
+    if (b.dataset.do === 'del') { const l = Grid.drop(items(), i); if (m.i.off) m.i.off(); m.e.remove(); mods().splice(i, 1); const old = items().slice(); old.splice(i, 1); page().s.items = l; l.forEach((o, n) => { const a = old[n], z = mods()[n]; if (!same(a, o)) { z.e.classList.add('glide'); Panel.put(z.e, o); z.stale = true; } }); setTimeout(fresh, 190); }
   };
 
   /* ---- 加一块 */

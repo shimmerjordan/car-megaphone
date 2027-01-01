@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """中控面板：在 Chromium 66（和车机一个内核）里打开，像手指一样去滑、去拼，再量它费不费。不用车机，不联网。
 
-  CHROME=…/chrome.exe python cockpit/test/panel_run.py play           操作对不对，约四十秒
+  CHROME=…/chrome.exe python cockpit/test/panel_run.py play           操作对不对，约八十秒
+  CHROME=…/chrome.exe python cockpit/test/panel_run.py fit            四种窗口大小、四套风格、每一页：字有没有切掉、压着、跑出框
   CHROME=…/chrome.exe python cockpit/test/panel_run.py perf [秒数]    放着演示数据量 60 秒：脚本耗时、重画几次、节点和内存涨没涨
   加 --shot 文件夹，play 每走一步留一张图
 
@@ -38,9 +39,24 @@ HELP = '''window.T = (() => { const w = frames[0], d = w.document, x = w.eval('(
 }); })(); 1'''
 
 
+# 一页里的毛病。字按真的笔画量，不按行高：切掉了的、跑出这一块的、压着别的字、图标和全屏按钮的。只为省地方写省略号的（歌名、歌词）不算
+FIT = r'''window.fit = (() => {
+  const cv = document.createElement('canvas').getContext('2d'), box = e => e.getBoundingClientRect(), up = (e, top, f) => { for (; e && e !== top; e = e.parentElement) { const r = f(e, getComputedStyle(e)); if (r !== undefined) return r; } };
+  const seen = e => !(getComputedStyle(e).visibility === 'hidden' || up(e, document.body, (x, c) => c.display === 'none' || +c.opacity === 0 || undefined)), hit = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1;
+  const ink = n => { const s = n.nodeValue.replace(/\s+/g, ' ').trim(), p = n.parentElement, g = document.createRange(); if (!s || !seen(p) || p.closest('.tape')) return null; g.selectNodeContents(n); const q = g.getClientRects(), all = g.getBoundingClientRect(), c = getComputedStyle(p); if (!q.length || !all.width) return null;
+    cv.font = [c.fontStyle, c.fontWeight, c.fontSize, c.fontFamily].join(' '); const m = cv.measureText(s), h = parseFloat(c.fontSize); let k = q.length - 1; if (c.webkitLineClamp !== 'none') while (k && q[k].top + q[k].height / 2 > box(p).bottom) k--; return {s, p, l: all.left, r: all.right, t: q[0].top + q[0].height / 2 - h * .4, b: q[k].top + q[k].height / 2 + h * (/[gjpqy]/.test(s) ? .5 : .4)}; };
+  return m => { const out = [], b = box(m.e), w = document.createTreeWalker(m.e, NodeFilter.SHOW_TEXT), l = [], svg = box(document.querySelector('#full svg')); let x; while (w.nextNode()) if (x = ink(w.currentNode)) l.push(x);
+    const hard = [].filter.call(m.e.querySelectorAll('.limit,.ic,.bar,.kn,.keys button,.lvl,.disc,.tag'), seen).map(e => { const r = box(e); return {e, l: r.left, r: r.right, t: r.top, b: r.bottom}; }); if (!m.e.querySelector('.cv,.eye,.ph')) hard.push({e: svg, l: svg.left, r: svg.right, t: svg.top, b: svg.bottom});
+    for (const a of l) { if (up(a.p, m.e, (e, c) => { const r = box(e); return c.overflowX !== 'visible' && (a.b < r.top + 2 || a.t > r.bottom - 2) || undefined; })) continue; if (a.l < b.left - 3 || a.r > b.right + 3 && !a.p.closest('.ti,.ar,.ly,.lys,.by') || a.t < b.top - 3 || a.b > b.bottom + 3) out.push('出框 ' + a.s);
+      up(a.p, m.e, (e, c) => { if (c.overflowX === 'visible') return; const r = box(e); if (a.b > r.bottom + 3 || a.t < r.top - 3 || a.r > r.right + 2 && !a.p.closest('.ti,.ar,.ly,.lys,.by')) out.push('切掉 ' + a.s); a.r = Math.min(a.r, r.right); });
+      for (const k of l) if (k !== a && l.indexOf(k) > l.indexOf(a) && hit(a, k)) out.push('压着 ' + a.s + ' ' + k.s); for (const h of hard) if (!(h.e.contains && h.e.contains(a.p)) && hit(a, h)) out.push('压着图标 ' + a.s); }
+    return out; };
+})(); 1'''
+
+
 class Site(http.server.SimpleHTTPRequestHandler):
     """/web/ 是座舱的网页，/assets/ui/ 是鸣野的（要它的字体），/host 是假的鸣野，/call 是假的座舱"""
-    kept, asked = None, []
+    kept, asked, deny = None, [], False  # deny：没给读取通知的权限
 
     def translate_path(self, p):
         p = urllib.parse.unquote(p.split('?')[0]).lstrip('/')
@@ -59,6 +75,7 @@ class Site(http.server.SimpleHTTPRequestHandler):
         if act == 'panel' and do == 'get': r = {'v': Site.kept}
         elif act == 'panel': Site.kept = o['v']; r = {'ok': True}
         elif act == 'music': r = {'ok': True}
+        elif act == 'state': r = {'sources': [{'name': '歌', 'state': '要允许“读取通知”' if Site.deny else '在读'}]}
         elif act == 'photos': r = {'list': [{'name': '山路.webp', 'kind': 'img'}, {'name': '路口.webp', 'kind': 'img'}], 'ver': 1}
         self.say('application/json', json.dumps(r).encode())
 
@@ -163,7 +180,7 @@ def play(t, url, shots):
     t.js("T.Live.demo(true, 'charge')"); check(t.till(page + " === 'charge'", 7), '插上枪，自己换到“充电”', t.js(page)); quiet()
     t.js("T.Live.demo(true, 'drive')"); check(t.till(page + " === 'city'", 7), '开走，回到上次开着时看的那一页', t.js(page)); quiet()
 
-    time.sleep(.6); check(t.js("T.text('#warn')") == '水温 ' + t.js('T.Live.D.temps[0].t'), '这一页没放水温，最下面也看得到', t.js("T.text('#warn')"))
+    time.sleep(.6); check(t.js("T.text('#warn')") == '水温' + t.js('T.Live.D.temps[0].t'), '这一页没放水温，最下面也看得到', t.js("T.text('#warn')"))
 
     print('按模块上的东西')
     t.js('did.length = 0; 1'); check(t.till("!!T.d.querySelector('.m-say [data-do]')"), '喊话键出来了')
@@ -211,12 +228,38 @@ def play(t, url, shots):
     hole = t.js("(() => { const r = T.one('cam').querySelector('.eye').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })()"); first = e[-1][0][0] if e and e[-1][0] else {}
     check([first.get(k) for k in ('slot', 'x', 'y', 'w', 'h')] == ['a'] + hole and len(e[-1][0]) == 4, '停稳了才要画面，四路，位置对得上', [e, hole])
     t.js("T.w.eyeSaid('a', ''); 1"); check('polygon' in t.js("getComputedStyle(T.Panel.page().e.querySelector('.hole')).clipPath"), '有画面的那一格，背景挖空了')
+    t.js("'abcd'.split('').forEach(s => T.w.eyeSaid(s, '先在“影像”里打开“环视摄像头”')); did.length = 0; 1"); a = t.js("[].filter.call(T.one('cam').querySelectorAll('.pl span'), e => T.w.getComputedStyle(e).visibility === 'visible' && e.offsetWidth).map(e => e.textContent)"); t.press(t.part('cam')); check(a == ['先在“影像”里打开“环视摄像头”'] and did('go') == [['eyes']], '四格打不开的原因一样，只说一遍；点一下去“影像”', [a, did('go')]); t.js("did.push(['eyes', T.Panel.page().l.filter(m => m.k === 'cam')[0].i.eyes]); 1")
     t.touch('touchStart', R); t.touch('touchMove', (R[0] - 120, 560)); time.sleep(.05); check(did('eyes')[-1] == [[]], '一划就先不要画面'); t.touch('touchEnd'); quiet(); check(t.till('did.filter(x => x[0] === "eyes").pop()[1].length === 4', 2), '弹回来再要')
     t.js("T.Panel.page().s.items[1] = {k: 'talk', x: 0, y: 6, w: 8, h: 2, p: {}}; T.Panel.again()"); quiet(); p = t.part('talk'); t.js('did.length = 0; 1'); t.touch('touchStart', p); time.sleep(.3); check(did('hold') == [[True]], '按下就喊', did('hold')); t.touch('touchMove', (p[0] + 500, p[1])); time.sleep(.6); check(t.js(page) == 'trail' and not t.js('T.ed()') and did('hold') == [[True]], '按着挪开一点，还在喊，不翻页', did('hold')); t.touch('touchEnd'); time.sleep(.1); check(did('hold') == [[True], [False]], '松手就停', did('hold'))
+    Site.deny = True; t.js("T.Live.fix = {title: '', artist: ''}; T.Panel.show('city', 0, true); did.length = 0; 1"); quiet(); check(t.till("T.text('.m-song .ti') === '看不到歌名'", 4) and not t.js("T.d.querySelector('.m-song .ct').offsetHeight"), '没给读通知的权限：说看不到歌名，切歌的键换成“允许读歌名”', t.js("T.text('.m-song .ti')"))
+    t.tap('.m-song .ask'); check(did('perm') == [['song']], '点它去给权限', did('perm')); Site.deny = False; t.js("T.Live.fix = {gear: 'P', speed: 0}; T.Panel.show('trail', 0, true); 1"); quiet()
     t.js('T.frames = 0; T.was = T.Live.frame; T.Live.frame = function () { T.frames++; return T.was.apply(this, arguments); }; T.w.panelHold(true); 1'); time.sleep(.7); check(t.js('T.frames') == 0 and did('eyes')[-1] == [[]], '不看它的时候，一次都不取数，也不占摄像头', t.js('T.frames'))
     t.js('T.w.panelHold(false); 1'); time.sleep(.5); check(t.js('T.frames') > 1 and t.till('did.filter(x => x[0] === "eyes").pop()[1].length === 4', 2), '回来接着动', t.js('T.frames'))
     check(t.js("T.text('#e')") == '' and not did('log'), '从头到尾没有脚本出错', [t.js("T.text('#e')"), did('log')])
     print('全部通过' if not bad else f'{len(bad)} 处不对：' + '；'.join(bad)); return not bad
+
+
+# ================================================================ 字放不放得下
+SIZES = ((2880, 948, 0, '整屏，留着状态栏'), (2736, 980, 0, '整屏'), (2496, 980, 100, '左边有鸣野的侧栏'), (2880, 1080, 0, '无边整屏'))
+LONG = {'soc': 100, 'fuel': 100, 'ev': 105, 'dte': 912, 'odo': 123456, 'tripKm': 1234.5, 'tripMin': 754, 'tripFuel': 12.5, 'fuelAvg': 11.8, 'speedAvg': 103, 'coolant': 118, 'gearOil': 127, 'navDist': 12800, 'navRoad': '某某高速公路辅路', 'navLeft': 1234000, 'navTime': 45000,
+        'outTemp': -14, 'gear': 'D10', 'altitude': 4846, 'limit': 120, 'wFL': 1, 'wFR': 1, 'dFL': 1, 'dRR': 1, 'lock': 0, 'tt0': 118, 'tt1': 118, 'title': 'Yesterday Once More (Symphony Version)', 'artist': 'Young guys playing together'}
+WHY = ['第一次打开环视，要先知道车停着。到“设置”页连上实车数据，挂 P 挡再打开', '先在打开的页面里允许“显示在其他应用上层”，再回来打开', '解码器卡住了，等它缓过来', '画面停了']
+LOOK = '''(async () => { const c = Panel.get(), out = [], why = WHY, wait = ms => new Promise(r => setTimeout(r, ms)); c.auto = false; let n = 0;
+  for (const s of Grid.STYLES) { c.style = s; Panel.again(); await wait(60); } await document.fonts.ready;
+  for (const [id, demo] of [['city', 'drive'], ['far', 'drive'], ['trail', 'trail'], ['charge', 'charge'], ['park', 'park']]) { Live.demo(true, demo); Panel.show(id, 0, true); await wait(450);
+    for (const s of Grid.STYLES) { c.style = s; Panel.again(); Panel.draw(); await wait(30); n++; for (const m of Panel.page().l) { if (m.i.said) m.i.eyes.forEach((e, i) => m.i.said(i, why[i % why.length])); for (const x of fit(m)) out.push([s, id, m.k, x].join(' ')); } } }
+  return [n, out, document.getElementById('e').textContent]; })()'''
+
+
+def fit(t, url):
+    bad = 0
+    for w, h, rem, where in SIZES:
+        t.call('Emulation.setDeviceMetricsOverride', width=w, height=h, deviceScaleFactor=1, mobile=False)
+        for what, fix, why in (('平常', {}, ['']), ('数很大、名字和说明很长', LONG, WHY), ('没给权限、没在放歌', {'title': '', 'artist': ''}, ['先在“影像”里打开“环视摄像头”'])):
+            Site.deny = not fix.get('title', 1); t.js('window.old = 1'); t.call('Page.navigate', url=f'{url}/web/panel.html?demo=drive&at=26&dark=1&style=paper&fix={urllib.parse.quote(json.dumps(fix))}' + (f'&rem={rem}' if rem else ''))
+            if not t.till("!window.old && document.readyState === 'complete' && typeof Panel === 'object' && !!Panel.page()", 20): raise RuntimeError('页面打不开')
+            t.js(FIT); n, l, e = t.js(LOOK.replace('WHY', json.dumps(why))); bad += len(l) + bool(e); print(('  通过  ' if not l and not e else '  失败  ') + f'{w}×{h}（{where}），{what}：{n} 页' + ''.join('\n          ' + x for x in l[:20]) + e, flush=True)
+    print('字都放得下' if not bad else f'{bad} 处放不下'); return not bad
 
 
 # ================================================================ 费不费
@@ -246,11 +289,11 @@ def perf(t, url, seconds):
     show('city'); a = settle(); rows = []; t0 = time.time()
     for i in ids:
         show(i); m = now(); time.sleep(each - 1.8); n = now(); s = n['Timestamp'] - m['Timestamp']
-        rows.append([i, *((n[k] - m[k]) * 1000 / s for k in ('ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration', 'TaskDuration')), (n['LayoutCount'] - m['LayoutCount']) / s])
+        rows.append([i, *((n[k] - m[k]) * 1000 / s for k in ('ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration')), (n['LayoutCount'] - m['LayoutCount']) / s])
     show('city'); took = time.time() - t0; b = settle()
-    print(f'放演示数据 {took:.0f} 秒，每页 {each:.0f} 秒。毫秒都是每秒里用掉的\n场景    脚本  排版  算样式  主线程一共  排版几次  画几帧  上色几块  图层')
+    print(f'放演示数据 {took:.0f} 秒，每页 {each:.0f} 秒。毫秒都是每秒里用掉的\n场景    脚本  排版  算样式  排版几次  画几帧  上色几块  图层')
     for r in rows:
-        show(r[0]); f, k = traced(t, 3); mb, n = layers(t); print(f'{NAMES[r[0]]}  {r[1]:5.1f} {r[2]:5.1f} {r[3]:6.1f} {r[4]:10.1f} {r[5]:8.1f} {f:8.1f} {k:8.1f}   {n} 层 {mb:.0f} MB')
+        show(r[0]); f, k = traced(t, 3); mb, n = layers(t); print(f'{NAMES[r[0]]}  {r[1]:5.1f} {r[2]:5.1f} {r[3]:6.1f} {r[4]:8.1f} {f:8.1f} {k:8.1f}   {n} 层 {mb:.0f} MB')
     show('city'); t.js('T.Live.at = 26; 1'); time.sleep(3); m = now(); f, k = traced(t, 5); n = now(); s = n['Timestamp'] - m['Timestamp']
     print(f"数都不变时：每秒画 {f:.1f} 帧、上色 {k:.1f} 块，脚本每秒 {(n['ScriptDuration'] - m['ScriptDuration']) * 1000 / s:.1f} 毫秒")
     t.js('T.w.panelHold(true); 1'); time.sleep(.5); m = now(); f, k = traced(t, 3); n = now(); print(f"不看它时：每秒画 {f:.1f} 帧，脚本一共 {(n['ScriptDuration'] - m['ScriptDuration']) * 1000:.1f} 毫秒"); t.js('T.w.panelHold(false); T.Live.at = null; 1')
@@ -267,9 +310,9 @@ def perf(t, url, seconds):
 
 def main():
     a = sys.argv[1:]; shots = None
-    if '--shot' in a: i = a.index('--shot'); shots = Path(a[i + 1]); del a[i:i + 2]; shutil.rmtree(shots, ignore_errors=True) if shots.is_dir() and not any(x.suffix != '.png' for x in shots.iterdir()) else None; shots.mkdir(parents=True, exist_ok=True)
+    if '--shot' in a: i = a.index('--shot'); shots = Path(a[i + 1]); del a[i:i + 2]; shots.mkdir(parents=True, exist_ok=True)
     chrome = os.environ.get('CHROME')
-    if not a or a[0] not in ('play', 'perf') or not chrome: sys.exit(__doc__)
+    if not a or a[0] not in ('play', 'fit', 'perf') or not chrome: sys.exit(__doc__)
 
     def free():
         for p in range(2820, 2890):
@@ -284,7 +327,7 @@ def main():
             try: tab = [x for x in json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/json', timeout=5)) if x['type'] == 'page'][0]; break
             except (OSError, IndexError): time.sleep(.1)
         t = Page(tab['webSocketDebuggerUrl']); t.call('Page.enable'); t.call('Emulation.setDeviceMetricsOverride', width=W, height=H, deviceScaleFactor=1, mobile=False); t.call('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
-        url = f'http://127.0.0.1:{srv.server_address[1]}'; ok = play(t, url, shots) if a[0] == 'play' else perf(t, url, float(a[1]) if len(a) > 1 else 60)
+        url = f'http://127.0.0.1:{srv.server_address[1]}'; ok = play(t, url, shots) if a[0] == 'play' else fit(t, url) if a[0] == 'fit' else perf(t, url, float(a[1]) if len(a) > 1 else 60)
     finally:
         pr.kill(); pr.wait(); srv.shutdown(); time.sleep(.3); shutil.rmtree(home, ignore_errors=True)
     sys.exit(0 if ok else 1)

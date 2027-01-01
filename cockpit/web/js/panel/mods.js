@@ -3,7 +3,7 @@
    一种模块有大小几种画法，看地方多大自己挑；四套风格的差别写在 panel.css，这里只在画法真的不同时才分。 */
 'use strict';
 const Mods = (function () {
-  const {min, max, round, floor, abs} = Math, me = {}, n = K.n, one = K.one, size = me.size = (m, v) => { m.e.style.fontSize = round(v * 100) / 100 + 'rem'; }, cls = me.cls = (m, ...l) => l.forEach(c => c && m.e.classList.add(c)), lim = me.lim = (v, a, b) => max(a, min(b, v));
+  const {min, max, round, floor, abs} = Math, me = {}, {n, one, vl, RE} = K, size = me.size = (m, v) => { m.e.style.fontSize = round(v * 100) / 100 + 'rem'; }, cls = me.cls = (m, ...l) => l.forEach(c => c && m.e.classList.add(c)), lim = me.lim = (v, a, b) => max(a, min(b, v));
   const level = (r, lv) => r.on('bad', lv === 'bad').on('warn', lv === 'warn').on('cold', lv === 'cold');
   const pic = (m, v, c) => `<div class="car ${c || ''}" style="background-image:url(art/panel/${m.set}-${v}.webp)"`;
 
@@ -19,22 +19,22 @@ const Mods = (function () {
 
   /* ---- 动力：小的只有一个数一根条，大的画出电往哪走 */
   me.power = m => {
-    const big = m.w > 6 && m.h > 2.5; cls(m, big ? 'big' : 'small'); size(m, big ? min(1.25, m.h * .3, m.w * .13) : min(m.h * .42, m.w * .3));
+    const big = m.w > 6 && m.h > 2.5, more = big && m.h > 4; cls(m, big ? 'big' : 'small', more ? 'more' : ''); m.q.css('--n', m.w > 8 ? 4 : 3); size(m, big ? min(1.25, m.h * .3, m.w * .13) : min(m.h * .42, m.w * .3));
     const bip = '<div class=bip><u><i data-r=ne></i></u><u><i data-r=po></i></u></div>';
-    const r = K.fill(m.e, big ? `<div class=flow><div class=nd data-r=nb>${K.icon('bolt')}${one('电池', 'kw', 'kW')}</div><div class=wire data-r=wb><i></i></div><div class="nd hub">${K.icon('wheel')}${one('能量输出', 'ot', '%')}</div><div class="wire back" data-r=we><i></i></div><div class=nd data-r=ne2>${K.icon('rev')}${one('发动机', 'rp', 'rpm')}</div></div>` + bip : '<div class=lb data-r=name>动力</div><div class=vl><b class=nu data-r=v>--</b><i class=un data-r=u>kW</i></div>' + bip);
+    const r = K.fill(m.e, big ? `<div class=flow><div class=nd data-r=nb>${K.icon('bolt')}${one('电池', 'kw', 'kW')}</div><div class=wire data-r=wb><i></i></div><div class="nd hub">${K.icon('wheel')}${one('能量输出', 'ot', '%')}</div><div class="wire back" data-r=we><i></i></div><div class=nd data-r=ne2>${K.icon('rev')}${one('发动机', 'rp', 'rpm')}</div></div>${bip}${more ? `<div class=cells>${one('油门', 'pe', '%')}${one('扭矩', 'to', 'N·m')}${one('电压', 'vo', 'V')}${m.w > 8 ? one('电流', 'am', 'A') : ''}</div>` : ''}` : '<div class=lb data-r=name>动力</div>' + vl('v', 'kW', 'u') + bip);
     return {f(D) {
       const M = big ? D.el : D.pw, k = big ? (D.el.on ? D.el.k : 0) : M.on ? M.k : 0; r.po.bar(k > 0 ? k : 0); r.ne.mv(`translateX(${round(100 - max(0, -k) * 100)}%)`);
       if (!big) { r.name.set(M.name || '动力'); r.v.set(M.text); r.u.set(M.u); return; }
       r.kw.set(D.el.text); r.ot.set(D.ot.text); r.rp.set(D.rp.text); const w = D.live ? Live.get('flow') : null; r.wb.on('on', w === 'ev').on('rev', w === 'back'); r.we.on('on', w === 'engine'); r.nb.on('act', w === 'ev').on('good', w === 'back' || w === 'charge'); r.ne2.on('act', w === 'engine' || w === 'idle');
-    }};
+    }, s(D) { if (!more) return; r.pe.set(n(D.pedal)); r.to.set(n(D.torque)); r.vo.set(n(D.volt)); if (r.am) r.am.set(n(D.amp)); }};
   };
 
   /* ---- 电量油量：高的画成两桶，整桶就是刻度 */
   me.energy = m => {
-    const tall = m.h > 3.6 && m.h > m.w * .8, mini = !tall && m.w < 4.6; cls(m, tall ? 'tall' : mini ? 'mini' : 'flat', tall && m.w < 3.6 ? 'slim' : ''); size(m, tall ? min(m.w * .27, m.h * .2, 1.6) : min(m.h * .3, m.w * .22, 1.3));
-    const t = (c, a, b, ic, name) => `<div class="tank ${c}" data-r=${c}><div class=lv><i data-r=${a}L></i></div><div class=tx>${K.icon(ic)}<div class=vl><b class=nu data-r=${a}>--</b><i class=un>%</i></div><div class=sub><span class=lb>${name}</span><span><b data-r=${b}>--</b> 公里</span></div></div></div>`;
-    const q = (c, a, b, ic, name) => `<div class="rw ${c}" data-r=${c}>${K.icon(ic)}<span class=lb>${name}</span><div class=vl><b class=nu data-r=${a}>--</b><i class=un>%</i></div>${mini ? '' : K.bar(a + 'B')}${m.w > 3.4 ? `<span class=far><b data-r=${b}>--</b> 公里</span>` : ''}</div>`;
-    const r = K.fill(m.e, tall ? `${m.h > 4.6 ? '<div class=sum><span class=lb>一共能跑</span><div class=vl><b class=nu data-r=all>--</b><i class=un>公里</i></div></div>' : ''}<div class=tanks>${t('el', 'soc', 'ev', 'bolt', '电')}${t('fu', 'fuel', 'dte', 'fuel', '油')}</div>` : q('el', 'soc', 'ev', 'bolt', '电量') + q('fu', 'fuel', 'dte', 'fuel', '油量'));
+    const tall = m.h > 3.6 && m.h > m.w * .8, mini = !tall && m.c < 4; cls(m, tall ? 'tall' : mini ? 'mini' : 'flat', tall && m.w < 3.6 ? 'slim' : ''); size(m, tall ? min(m.w * .27, m.h * .2, 1.6) : min(m.h * .3, m.w * .22, 1.3));
+    const t = (c, a, b, ic, name) => `<div class="tank ${c}" data-r=${c}><div class=lv><i data-r=${a}L></i></div><div class=tx>${K.icon(ic)}${vl(a, '%')}<div class=sub><span class=lb>${name}</span><span><b data-r=${b}>--</b> 公里</span></div></div></div>`;
+    const q = (c, a, b, ic, name) => `<div class="rw ${c}" data-r=${c}>${K.icon(ic)}<span class=lb>${name}</span>${vl(a, '%')}${mini ? '' : K.bar(a + 'B')}${m.w > 3.4 ? `<span class=far><b data-r=${b}>--</b> 公里</span>` : ''}</div>`;
+    const r = K.fill(m.e, tall ? `${m.h > 4.6 ? `<div class=sum><span class=lb>一共能跑</span>${vl('all', '公里')}</div>` : ''}<div class=tanks>${t('el', 'soc', 'ev', 'bolt', '电')}${t('fu', 'fuel', 'dte', 'fuel', '油')}</div>` : q('el', 'soc', 'ev', 'bolt', '电量') + q('fu', 'fuel', 'dte', 'fuel', '油量'));
     return {s(D) {
       for (const k of ['soc', 'fuel']) { const v = D[k]; r[k].set(n(v)).on('full', v > 99.4); if (r[k + 'L']) r[k + 'L'].up((v || 0) / 100); if (r[k + 'B']) r[k + 'B'].bar((v || 0) / 100); r[k === 'soc' ? 'el' : 'fu'].on('warn', v != null && v <= 15); } if (r.ev) { r.ev.set(n(D.ev)); r.dte.set(n(D.dte)); } if (r.all) r.all.set(D.ev == null || D.dte == null ? '--' : n(D.range));
     }};
@@ -42,8 +42,8 @@ const Mods = (function () {
 
   /* ---- 本次行程：地方有多大就写几项，排在前面的先写 */
   me.trip = m => {
-    const col = lim(floor((m.w - .3) / 2.7), 1, 4), row = lim(floor((m.h - .2) / 1.4), 1, 4), l = [['本次', 'km', '公里'], ['用时', 't', ''], ['平均', 'v', 'km/h'], ['百公里油耗', 'f', 'L'], ['百公里电耗', 'e', 'kWh'], ['长期油耗', 'fa', 'L'], ['总里程', 'odo', ''], ['长期平均', 'va', 'km/h']].slice(0, col * row), r = K.fill(m.e, `<div class=cells>${l.map(q => one(q[0], q[1], q[2])).join('')}</div>`);
-    m.e.style.setProperty('--n', Math.ceil(l.length / min(row, Math.ceil(l.length / col)))); size(m, min(1.15, (m.h - .3) / row * .46, (m.w - .3) / col * .27));
+    const col = lim(round(m.c / 1.8), 1, 4), row = lim(floor((m.h - .2) / 1.4), 1, 4), l = [['本次', 'km', '公里'], ['用时', 't', ''], ['平均', 'v', 'km/h'], ['百公里油耗', 'f', 'L'], ['百公里电耗', 'e', 'kWh'], ['长期油耗', 'fa', 'L'], ['总里程', 'odo', ''], ['长期平均', 'va', 'km/h']].slice(0, col * row), r = K.fill(m.e, `<div class=cells>${l.map(q => one(q[0], q[1], q[2])).join('')}</div>`);
+    m.q.css('--n', Math.ceil(l.length / min(row, Math.ceil(l.length / col)))); size(m, min(1.15, (m.h - .3) / row * .46, (m.w - .3) / col * .25));
     const put = (k, v) => { if (r[k]) r[k].set(v); }; return {s(D) { put('km', n(D.trip, D.trip < 1000 ? 1 : 0)); put('t', D.tripT == null ? '--' : K.ms(floor(D.tripT / 60))); put('v', n(D.tripV)); put('f', n(D.tripFuel, 1)); put('e', D.us.kind === 'drive' && D.us.per || '--'); put('fa', n(D.fuelAvg, 1)); put('odo', n(D.odo)); put('va', n(D.speedAvg)); }};
   };
 
@@ -51,7 +51,7 @@ const Mods = (function () {
   me.curve = m => {
     const big = m.h > 4 && m.w > 8, f = big ? min(m.h * .3, m.w * .15, 2) : min(m.h * .3, m.w * .16, 1.2); cls(m, big ? 'big' : 'small'); size(m, f); const W = round(m.w * 100), H = round(m.h * 100), bars = m.style === 'stone', num = m.style === 'sand' ? 46 : bars ? 60 : 90, sink = m.style === 'sand' ? .55 : 1.1, room = H - f * 100 - (big ? 50 : 30), h2 = round(room * .3), y1 = round(H - h2 * sink), h1 = round(room - h2 * sink); let seq = -1, at = -1e9, kind = '';
     const r = K.fill(m.e, `<svg class=ch viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path class=c-alt data-r=alt d=""/><g transform="translate(0,${round(y1 - h1)})"><path class=c-spd data-r=spd d=""/><path class=c-top data-r=top d=""/></g><path class=c-base d="M0,${y1}H${W}${m.style === 'sand' ? `V${H}H0z` : ''}"/><g transform="translate(0,${round(H - h2)})"><path class=c-use data-r=use d=""/><path class=c-utop data-r=utop d=""/></g></svg>`
-      + '<div class=over><div class=vl><b class=nu data-r=v>--</b><i class=un>km/h</i></div><div class=key><span class=k-spd data-r=ms>车速</span><span class=k-use data-r=ku>油耗</span><span class=k-alt data-r=ka>海拔</span><span class=k-t data-r=t></span></div></div>');
+      + `<div class=over>${vl('v', 'km/h')}<div class=key><span class=k-spd data-r=ms>车速</span><span class=k-use data-r=ku>油耗</span><span class=k-alt data-r=ka>海拔</span><span class=k-t data-r=t></span></div></div>`);
     /* 两秒最多画一次，没有新的一格就不画 */
     function draw(D) {
       const L = Hist.way, s = L.take('spd', num, 24), a = L.take('alt', num, 24), oil = L.a.use.some(v => v > 0), e = L.take(oil ? 'use' : 'kw', num, 24), top = max(60, ...s), lo = min(...a.filter(v => v != null)), hi = max(...a.filter(v => v != null)), et = max(oil ? 8 : 20, ...e), ks = s.map(v => v == null ? null : v / top), ke = e.map(v => v == null ? null : max(0, v) / et), ka = a.map(v => v == null ? null : hi - lo < 15 ? .3 : .15 + (v - lo) / (hi - lo) * .85); let now = s.length; while (now >= 0 && s[now] == null) now--;
@@ -64,11 +64,11 @@ const Mods = (function () {
   /* ---- 水温、变速箱油温。高低怎么算在 live.js，这里照着变色 */
   me.temp = m => {
     const tall = m.h > 3.5 && m.h > m.w * .75, thin = !tall && m.w < 3.6; cls(m, tall ? 'tall' : thin ? 'thin' : 'flat', tall && m.w < 4.2 ? 'slim' : ''); size(m, tall ? min(m.w * .24, 1.3) : thin ? m.h * .3 : min(m.h * .44, m.w * .2, 1.5));
-    const q = i => `<div class=tp data-r=q${i}><div class=hd><span class=lb>${i ? '变速箱' : '水温'}</span><span class=say data-r=s${i}></span></div><div class=vl><b class=nu data-r=t${i}>--</b></div>${tall ? `<div class=lv><i data-r=k${i}></i></div>` : thin ? '' : `<div class="bar th"><i data-r=k${i}></i></div>`}</div>`, r = K.fill(m.e, q(0) + q(1)), WORD = {bad: '过热', warn: '偏高', cold: '还没热', '': ''};
-    return {s(d) { const D = {temps: d.temps.slice(0, 2)}; D.temps.forEach((v, i) => { r['t' + i].set(v.t); level(r['q' + i], v.lv); r['s' + i].set(v.v == null ? '' : WORD[v.lv] || '正常'); const k = r['k' + i]; if (k) tall ? k.up(v.k) : k.bar(v.k); }); m.q.on('bad', D.temps.some(v => v.lv === 'bad')); }};
+    const q = i => `<div class=tp data-r=q${i}><div class=hd><span class=lb>${i ? '变速箱' : '水温'}</span><span class=say data-r=s${i}></span></div>${vl(`t${i}`)}${tall ? `<div class=lv><i data-r=k${i}></i></div>` : thin ? '' : `<div class="bar th"><i data-r=k${i}></i></div>`}</div>`, r = K.fill(m.e, q(0) + q(1)), WORD = {bad: '过热', warn: '偏高', cold: '还没热', '': ''};
+    return {s(D) { D.temps.slice(0, 2).forEach((v, i) => { r['t' + i].set(v.t); level(r['q' + i], v.lv); r['s' + i].set(v.v == null ? '' : WORD[v.lv] || '正常'); const k = r['k' + i]; if (k) tall ? k.up(v.k) : k.bar(v.k); }); }};
   };
 
-  /* ---- 从上面看的车。开着的门换上另一张图，原来那一块挖掉 */
+  /* ---- 从上面看的车。开着的门换一张图，原来那块挖掉 */
   const PART = {doorFL: [-78, 203, 142, 142], doorFR: [236, 203, 142, 142], doorRL: [-74, 338, 139, 130], doorRR: [235, 338, 139, 130], hood: [52, 42, 196, 156], tail: [70, 568, 207, 177]};
   const top = (m, h, side) => `<div class="top${side ? ' side' : ''}" style="width:${(h * 300 / 640).toFixed(3)}rem;height:${h.toFixed(3)}rem">${pic(m, 'top', 'base')} data-r=base></div>${Object.keys(PART).map(k => { const q = PART[k]; return `${pic(m, k, 'pt no')} data-r=${k} data-at="${k}"></div>`; }).join('')}<i class="bm no" data-r=beam></i><i class="bl l f no" data-r=b0></i><i class="bl r f no" data-r=b1></i><i class="bl l k no" data-r=b2></i><i class="bl r k no" data-r=b3></i></div>`;
   function topInit(m) { for (const e of m.e.querySelectorAll('.pt')) { const q = PART[e.dataset.at]; e.style.cssText += `;left:${q[0] / 3}%;top:${q[1] / 6.4}%;width:${q[2] / 3}%;height:${q[3] / 6.4}%`; } }
@@ -88,7 +88,7 @@ const Mods = (function () {
   /* ---- 车门车窗车灯 */
   me.body = m => {
     /* 没地方画车就只写字；竖长的里面，车横着大就横着放 */
-    const bare = m.w < 5 && m.h < 3.1, wide = !bare && m.w > m.h * 1.25, n = bare ? max(2, min(4, floor(m.h / .66))) : wide ? m.h < 2.6 ? 2 : m.h > 2.9 ? 4 : 3 : m.h > 5 ? 4 : 3, rest = m.h - n * .66 - .5, side = wide || !bare && min(rest / .56, m.w * .94) > min(rest, m.w * 1.5), h = wide ? min(m.w * .52, (m.h - .3) / .62) : side ? min(m.w * .94, rest / .56) : min(m.w * 1.5, rest); cls(m, bare ? 'bare' : wide ? 'wide' : 'tall', wide && n < 3 ? 'few' : '', side ? 'sd' : ''); size(m, .5); m.e.style.setProperty('--pl', rest.toFixed(2) + 'rem');
+    const bare = m.w < 5 && m.h < 3.1, wide = !bare && m.w > m.h * 1.25, n = bare ? max(2, min(4, floor(m.h / .66))) : wide ? m.h < 2.5 ? 2 : m.h > 2.9 ? 4 : 3 : m.h > 5 ? 4 : 3, rest = m.h - n * .66 - .5, side = wide || !bare && min(rest / .56, m.w * .94) > min(rest, m.w * 1.5), h = wide ? min(m.w * .52, (m.h - .3) / .62) : side ? min(m.w * .94, rest / .56) : min(m.w * 1.5, rest); cls(m, bare ? 'bare' : wide ? 'wide' : 'tall', wide && n < 3 ? 'few' : '', side ? 'sd' : ''); size(m, .5); m.q.css('--pl', RE(rest));
     const tw = (wide ? m.w * .45 : m.w) - .96, row = (ic, k) => `<div class=ro data-r=${k}R>${K.icon(ic)}<span class=tx data-r=${k}>--</span></div>`, r = K.fill(m.e, `${bare ? '' : `<div class=pl>${top(m, h, side)}</div>`}<div class=rows>${[['lock', 'lock'], ['car', 'door'], ['swap', 'win'], ['lamp', 'lamp']].slice(0, n).map(q => row(q[0], q[1])).join('')}</div>`); if (!bare) topInit(m);
     const NM = {doorFL: '左前门', doorFR: '右前门', doorRL: '左后门', doorRR: '右后门', tail: '尾门', hood: '机盖'}, few = (l, u) => `${l.length > 2 || l.length > 1 && K.em(l.join()) + 2 > tw / .36 ? l.length + u : l.join('、')}开着`, say = (q, t) => q.fit(t, tw, min(.4, tw / 5.1), .26); let know = 0; const key = new K.Ref(r.lockR.e.querySelector('use'));
     return {f(D) { if (!bare && (D.turnL || D.turnR || know)) { know = D.turnL || D.turnR; topSet(r, D, true); } }, s(D) {
@@ -116,21 +116,21 @@ const Mods = (function () {
   /* ---- 方向、海拔 */
   me.head = m => {
     const big = m.w > 5.6; cls(m, big ? 'big' : 'small'); size(m, big ? min(m.h * .42, m.w * .13, 1.3) : min(m.h * .34, m.w * .26)); const U = .05, tape = () => { let s = ''; for (let d = -180; d <= 540; d += 15) { const h = (d + 360) % 360, w = h % 45 === 0; s += `<i class="${w ? 'w' : ''}" style="left:${((d + 180) * U).toFixed(2)}rem">${w ? K.WIND(h) : ''}</i>`; } return `<div class=tape><div class=mv data-r=tp style="width:${720 * U}rem">${s}</div><u></u></div>`; };
-    const r = K.fill(m.e, big ? `<div class=hd><div class=vl><b class=nu data-r=h>--</b></div><div class=lb data-r=w>方向</div></div>${tape()}<div class=al><div class=vl><b class=nu data-r=a>--</b><i class=un>米</i></div><div class=lb>海拔</div></div>` : one('方向', 'w', '') + one('海拔', 'a', '米'));
+    const r = K.fill(m.e, big ? `<div class=hd>${vl('h')}<div class=lb data-r=w>方向</div></div>${tape()}<div class=al>${vl('a', '米')}<div class=lb>海拔</div></div>` : one('方向', 'w', '') + one('海拔', 'a', '米'));
     return {f(D) { const h = D.heading; r.w.set(K.WIND(h)); r.a.set(n(D.alt)); if (!big) return; r.h.set(h == null ? '--' : round(h) % 360 + '°'); r.tp.mv(`translateX(${(-(180 + (h || 0)) * U).toFixed(2)}rem)`).on('no', h == null); }};
   };
 
   /* ---- 驾驶模式、四驱、差速锁 */
   me.mode = m => {
-    const slim = m.h < 1.3, k = lim(floor(m.w / (slim ? 3.3 : 2.1)), 1, 4); cls(m, slim ? 'slim' : ''); size(m, slim ? .46 : min(.72, m.h * .36, m.w / k * .22)); const r = K.fill(m.e, `<div class=cells>${[['模式', 'mo'], ['四驱', 'fo'], ['差速锁', 'lk'], ['车身稳定', 'es']].slice(0, k).map(q => one(q[0], q[1], '')).join('')}</div>`); m.e.style.setProperty('--n', k);
+    const slim = m.h < 1.3, k = lim(floor(m.w / (slim ? 3.3 : 2.1)), 1, 4); cls(m, slim ? 'slim' : ''); size(m, slim ? .46 : min(.72, m.h * .36, m.w / k * .22)); const r = K.fill(m.e, `<div class=cells>${[['模式', 'mo'], ['四驱', 'fo'], ['差速锁', 'lk'], ['车身稳定', 'es']].slice(0, k).map(q => one(q[0], q[1], '')).join('')}</div>`); m.q.css('--n', k);
     return {s(D) { r.mo.set(D.mode || '--'); if (r.fo) r.fo.set(D.four || '--'); if (r.lk) { const l = D.locks.filter(q => q[1]).map(q => q[0][0]); r.lk.set(!D.locks.length ? '--' : l.length > 1 ? '都锁着' : l.length ? l[0] + '桥锁着' : '没锁').on('act', l.length); } if (r.es) r.es.set(D.espOff == null ? '--' : D.espOff ? '关了' : '开着').on('warn', D.espOff); }};
   };
 
   /* ---- 充电 */
   me.charge = m => {
-    const big = m.w > 7 && m.h > 4.4; cls(m, big ? 'big' : 'small'); size(m, big ? min(m.h * .29, m.w * .19) : min(m.h * .44, m.w * .27)); const cw = min(m.w * .9, (m.h - m.h * .2 - 1.8) * 2);
-    const r = K.fill(m.e, big ? `<div class=cell><i data-r=lv></i></div><div class=soc><b class=nu data-r=soc>--</b><div class=su><span class=st data-r=st></span><i class=un>%</i></div></div>${pic(m, 'hero', 'hero')}></div><div class=facts>${one('充电功率', 'kw', 'kW')}<div class=one><div class=lb data-r=to>充满还要</div><div class=vl><b class=nu data-r=left>--</b></div></div>${m.w > 8.4 ? one('充进', 'sum', 'kWh') : ''}${m.w > 11 ? one('充了', 'time', '') : ''}</div>` : `<div class=lb data-r=st>充电</div><div class=vl><b class=nu data-r=soc>--</b><i class=un>%</i></div>${K.bar('lb')}<div class=two><span><b data-r=kw>--</b> kW</span><span data-r=left></span></div>`);
-    const h = m.e.querySelector('.hero'); if (h) { h.style.width = cw.toFixed(2) + 'rem'; h.style.height = (cw / 2).toFixed(2) + 'rem'; }
+    const big = m.w > 7 && m.r > 4; cls(m, big ? 'big' : 'small'); size(m, big ? min(m.h * .29, m.w * .19) : min(m.h * .44, m.w * .27)); const cw = min(m.w * .9, (m.h * .785 - 1.8) * 2);
+    const r = K.fill(m.e, big ? `<div class=cell><i data-r=lv></i></div><div class=soc><b class=nu data-r=soc>--</b><div class=su><span class=st data-r=st></span><i class=un>%</i></div></div>${pic(m, 'hero', 'hero')}></div><div class=facts>${one('充电功率', 'kw', 'kW')}<div class=one><div class=lb data-r=to>充满还要</div>${vl('left')}</div>${m.w > 8.4 ? one('充进', 'sum', 'kWh') : ''}${m.w > 11 ? one('充了', 'time', '') : ''}</div>` : `<div class=lb data-r=st>充电</div>${vl('soc', '%')}${K.bar('lb')}<div class=two><span><b data-r=kw>--</b> kW</span><span data-r=left></span></div>`);
+    const h = m.e.querySelector('.hero'); if (h) { h.style.width = RE(cw); h.style.height = RE(cw / 2); }
     return {s(D) {
       const C = D.chg, on = C.on, t = on && C.left ? (C.about ? '约 ' : '') + C.left : ''; r.soc.set(n(D.soc)); m.q.on('full', D.soc > 99.4); r.kw.set(on ? C.kw : '--'); r.left.mix(t || (big ? '--' : '')); r.st.set(on ? C.say : D.live ? '没在充电' : '--').on('good', on && C.flow); m.q.on('chg', on && C.flow);
       if (big) { r.lv.bar((D.soc || 0) / 100); r.to.set(on && /^到/.test(C.name) ? C.name + ' 还要' : '充满还要'); if (r.sum) r.sum.set(on ? D.us.sum : '--'); if (r.time) r.time.mix(on ? D.us.time || '--' : '--'); } else r.lb.bar((D.soc || 0) / 100);
@@ -141,12 +141,12 @@ const Mods = (function () {
     const r = K.fill(m.e, `<div class=hdr>${one('充电功率', 'kw', 'kW')}${one('电量', 'soc', '%')}</div><svg class=ch viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path class=c-spd data-r=a d=""/><path class=c-top data-r=b d=""/><path class=c-soc data-r=c d=""/></svg><div class=key><span data-r=t></span></div>`);
     return {s(D) {
       r.kw.set(D.chg.on ? D.chg.kw : '--'); r.soc.set(n(D.soc)); const t = performance.now(), L = Hist.fill; if (L.seq === seq || t - at < 2000) return; seq = L.seq; at = t; const k = L.take('kw', bars ? 48 : 90, 30), s = L.take('soc', bars ? 48 : 90, 30), top = max(3, ...k) * 1.15, kk = k.map(v => v == null ? null : max(0, v) / top);
-      r.a.attr('d', bars ? Hist.bars(kk, W, H, .22) : Hist.wave(kk, W, H, true)); r.b.attr('d', bars ? '' : Hist.wave(kk, W, H)); r.c.attr('d', Hist.wave(s.map(v => v == null ? null : v / 100), W, H)); r.t.set(L.n ? `最近 ${K.span(L.secs)}，上面那条线是电量` : '插上枪就有曲线');
+      r.a.attr('d', bars ? Hist.bars(kk, W, H, .22) : Hist.wave(kk, W, H, true)); r.b.attr('d', bars ? '' : Hist.wave(kk, W, H)); r.c.attr('d', Hist.wave(s.map(v => v == null ? null : v / 100), W, H)); r.t.set(L.n ? `最近 ${K.span(L.secs)}，虚线是电量` : '插上枪就有曲线');
     }};
   };
   /* 停着的时候用掉的电 */
   me.used = m => {
-    const big = m.h > 2.4 && m.w > 3.6; cls(m, big ? 'big' : 'small'); size(m, min(1.3, m.h * (big ? .34 : .4), m.w * .22)); const r = K.fill(m.e, `<div class=main><div class=lb data-r=name>这次停车用了</div><div class=vl><b class=nu data-r=sum>--</b><i class=un>kWh</i></div></div>${big ? `<div class=cells>${one('现在', 'now', 'kW')}${m.w > 5 ? one('空调', 'ac', 'kW') : ''}${one('还能用', 'left', '')}</div>` : ''}`); m.e.style.setProperty('--n', m.w > 5 ? 3 : 2);
+    const big = m.h > 2.4 && m.w > 3.6; cls(m, big ? 'big' : 'small'); size(m, min(1.3, m.h * (big ? .34 : .4), m.w * .22)); const r = K.fill(m.e, `<div class=main><div class=lb data-r=name>这次停车用了</div>${vl('sum', 'kWh')}</div>${big ? `<div class=cells>${one('现在', 'now', 'kW')}${m.w > 5 ? one('空调', 'ac', 'kW') : ''}${one('还能用', 'left', '')}</div>` : ''}`); m.q.css('--n', m.w > 5 ? 3 : 2);
     return {s(D) { const u = D.us; r.name.set(u.kind === 'charge' ? `${u.time ? u.time : '这次'}充进` : (u.name || '这次停车') + (u.time ? ` ${u.time}，` : '') + '用了'); r.sum.set(u.sum || '--'); if (big) { r.now.set(u.now || '--'); if (r.ac) r.ac.set(u.ac || '--'); r.left.mix(u.left || '--'); } }};
   };
   return me;

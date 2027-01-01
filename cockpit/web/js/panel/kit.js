@@ -1,20 +1,21 @@
-/* 中控面板的零件。规矩只有一条：值没变就什么都不碰，网页就一帧都不用重画。 */
+/* 中控面板的零件。规矩：值没变就什么都不碰，一帧都不重画。 */
 'use strict';
 const K = (function () {
   const me = {};
-  /* 图标都写在 panel.html 里，24×24，和鸣野界面里的是一套画法：实心、直角 */
+  /* 图标在 panel.html 里，和鸣野的一套画法：实心、直角 */
   me.icon = (n, c) => `<svg class="ic${c ? ' ' + c : ''}"><use href="#i-${n}"/></svg>`;
   /* 每种模块用哪个图标 */
   me.OF = {nav: 'nav', speed: 'rev', power: 'bolt', energy: 'fuel', road: 'road', trip: 'mode', curve: 'curve', temp: 'temp', tyre: 'tyre', body: 'car', tilt: 'tilt', head: 'head', mode: 'mode', charge: 'plug', fill: 'curve', used: 'bolt', cam: 'eye', song: 'song', lyric: 'lyric', clock: 'clock', photo: 'pic', say: 'horn', talk: 'mic', rev: 'sound', apps: 'apps', heat: 'wheel'};
   const esc = me.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 
-  /* 一个会变的元素。写字、换样子、挪位置，都先看看和上次是不是一样 */
+  /* 一个会变的元素。动它之前都先看看和上次是不是一样 */
   const part = k => Math.round(Math.max(0, Math.min(1, k || 0)) * 200) / 2;
+  me.RE = v => v.toFixed(2) + 'rem';
   class Ref {
     constructor(e) { this.e = e; this.c = {}; }
     set(v) { v = v == null ? '' : '' + v; if (v !== this.v) { this.on('na', v === '--'); this.v = v; if (!this.n) { this.e.textContent = ''; this.e.appendChild(this.n = document.createTextNode(v)); } else this.n.nodeValue = v; } return this; }
-    /* 写不下就小一点：w 是有多宽，a 是最大的字，b 是最小的 */
-    fit(v, w, a, b) { v = v == null ? '' : '' + v; if (v !== this.v) this.set(v).css('font-size', Math.max(b, Math.min(a, w / (me.em(v) + .1))).toFixed(2) + 'rem'); return this; }
+    /* 写不下就小一点：w 是宽，a b 是最大最小的字 */
+    fit(v, w, a, b) { v = v == null ? '' : '' + v; if (v !== this.v) this.set(v).css('font-size', me.RE(Math.max(b, Math.min(a, w / (me.em(v) + .1))))); return this; }
     html(v) { if (v !== this.h) { this.h = v; this.e.innerHTML = v; } return this; }
     /* 数字照常写，夹着的字小一号 */
     mix(v) { v = v == null ? '' : '' + v; if (v !== this.v) { this.on('na', v === '--'); this.v = v; this.n = null; this.e.innerHTML = v.split(/([\d.:]+)/).map((s, i) => i % 2 ? s : s.trim() ? `<small>${esc(s.trim())}</small>` : '').join(''); } return this; }
@@ -30,7 +31,7 @@ const K = (function () {
   }
   me.Ref = Ref;
   /* 一段字大约有多宽，一个汉字算 1 */
-  me.em = s => { let w = 0; for (const c of String(s)) w += c > '⺀' ? 1 : c === ' ' ? .28 : /[.:°\-1]/.test(c) ? .36 : .58; return w; };
+  me.em = s => { let w = 0; for (const c of String(s)) w += c > '⺀' ? 1 : c === ' ' ? .28 : /[.:°\-1]/.test(c) ? .36 : c > '9' ? .62 : .58; return w; };
   /* 放一段网页进去，把带 data-r 的都取出来 */
   me.fill = (e, html) => { e.innerHTML = html; const r = {}; for (const x of e.querySelectorAll('[data-r]')) r[x.dataset.r] = new Ref(x); return r; };
 
@@ -43,10 +44,11 @@ const K = (function () {
   me.WIND = h => h == null ? '--' : ['北', '东北', '东', '东南', '南', '西南', '西', '西北'][Math.round(h / 45) % 8];
 
   /* 一个数：小字、大字、单位 */
-  me.one = (name, ref, unit, cls) => `<div class="one${cls ? ' ' + cls : ''}"><div class=lb>${name}</div><div class=vl><b class=nu data-r=${ref}>--</b>${unit ? `<i class=un>${unit}</i>` : ''}</div></div>`;
+  me.one = (name, ref, unit, cls) => `<div class="one${cls ? ' ' + cls : ''}"><div class=lb>${name}</div>${me.vl(ref, unit)}</div>`;
+  me.vl = (ref, unit, u) => `<div class=vl><b class=nu data-r=${ref}>--</b>${unit ? `<i class=un${u ? ' data-r=' + u : ''}>${unit}</i>` : ''}</div>`;
   me.bar = (ref, cls) => `<div class="bar${cls ? ' ' + cls : ''}"><i data-r=${ref}></i></div>`;
 
-  /* ---- 路口的图。路是从下往上开，r 是要走的路，s 是别的路，h 是箭头 [x, y, 朝哪边]。编号是高德的 */
+  /* ---- 路口的图，编号是高德的。r 是要走的路，s 是别的路，h 是箭头 [x, y, 朝哪边] */
   const R = (r, s, h, ring) => ({r, s, h, ring}), flip = q => { const f = d => d && d.replace(/(-?[\d.]+),(-?[\d.]+)/g, (a, x, y) => 200 - x + ',' + y).replace(/A([\d.]+) ([\d.]+) 0 (\d) (\d)/g, (a, x, y, l, s) => `A${x} ${y} 0 ${l} ${1 - s}`); return {r: f(q.r), s: f(q.s), h: [200 - q.h[0], q.h[1], -q.h[2]], ring: q.ring}; };
   const O = 'M-14,100 L50,100 M150,100 L214,100 M100,50 L100,-14', T = {
     go: R('M100,214 L100,30', 'M-14,104 L214,104 M100,60 L100,-14', [100, 16, 0]), left: R('M100,214 L100,118 Q100,100 82,100 L30,100', 'M100,120 L100,-14 M-14,100 L214,100', [16, 100, -90]),
@@ -67,7 +69,7 @@ const K = (function () {
   };
   /* 一条往远处去的直路，没在导航时放着 */
   me.road = () => { let s = ''; for (let i = 0; i < 6; i++) { const y = k => 210 - 204 * (1 - Math.pow(.62, k)) / (1 - Math.pow(.62, 6)), a = y(i + .12), b = y(i + .62), w = v => 1 + 4.4 * (v + 8) / 216; s += `M${[100 - w(a), a].map(Math.round)}L${[100 + w(a), a].map(Math.round)}L${[100 + w(b), b].map(Math.round)}L${[100 - w(b), b].map(Math.round)}z`; } return `<svg class="jn big str" viewBox="-8 -8 216 216"><path class=rf d="M6,208L78,-8H122L194,208z"/><path class=re d="M6,208L78,-8M194,208L122,-8"/><path class=rm d="${s}"/></svg>`; };
-  /* 车道：d 是能往哪走（l s r 连写），ok 是该走的，h 是现在该往哪 */
+  /* 车道：d 是能往哪走（l s r），ok 是该走的，h 是现在该往哪 */
   const LANE = {l: 'M12 21V12H6', s: 'M12 21V5', r: 'M12 21V12h6'}, HEAD = {l: 'M1.500 12L8 7.500v9z', s: 'M12 1l4.500 6.500h-9z', r: 'M22.500 12L16 7.500v9z'};
   me.lane = q => { const d = String(q.d || 's').split('').filter(c => LANE[c]), f = c => !!q.ok && (!q.h || q.h === c || d.length === 1); return `<svg class="ln${q.ok ? ' ok' : ''}" viewBox="0 0 24 24">${(d.length ? d : ['s']).sort((a, b) => f(a) - f(b)).map(c => `<path class="${f(c) ? 'y' : ''}" d="${LANE[c]}"/><path class="hd${f(c) ? ' y' : ''}" d="${HEAD[c]}"/>`).join('')}</svg>`; };
 

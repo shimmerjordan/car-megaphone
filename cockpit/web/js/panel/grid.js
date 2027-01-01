@@ -15,7 +15,7 @@ const Grid = (function () {
   };
   const min = k => KINDS[k][2], def = k => KINDS[k][3];
 
-  /* ---- 自带的场景。art 是画面，when 是什么时候自己换过来：charge 充电，trail 越野，park 停好车，空的是平时 */
+  /* ---- 自带的场景。art 是画面，when 是什么时候换过来，空的是平时 */
   const S = (id, name, art, when, l) => ({id, name, art, when, items: l.map(q => ({k: q[0], x: q[1], y: q[2], w: q[3], h: q[4], p: q[5] || {}}))});
   me.built = () => [
     S('city', '通勤', 'city', '', [['nav', 0, 0, 9, 5], ['say', 0, 5, 9, 3], ['clock', 9, 0, 3, 2], ['energy', 9, 2, 3, 6], ['song', 12, 0, 4, 8]]),
@@ -31,7 +31,7 @@ const Grid = (function () {
   const lim = (v, a, b) => Math.max(a, Math.min(b, v)), copy = l => l.map(q => Object.assign({}, q)), at = (q, x, y, w, h) => Object.assign({}, q, {x, y, w, h});
   const hit = me.hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const clear = (q, l) => q.x >= 0 && q.y >= 0 && q.x + q.w <= COLS && q.y + q.h <= ROWS && !l.some(o => hit(q, o));
-  /* 离原来最近、丢掉的格子最少的一个空位。没有返回 null */
+  /* 离原来最近、丢掉的格子最少的一个空位 */
   function near(q, busy) {
     const m = min(q.k); let best = null, score = 1e9;
     for (let h = q.h; h >= m[1]; h--) for (let w = q.w; w >= m[0]; w--) {
@@ -40,7 +40,7 @@ const Grid = (function () {
     }
     return best;
   }
-  /* 第 i 块放到 x、y 上，被压着的让开。能和它对换的就对换；实在放不下返回 null */
+  /* 第 i 块放到 x、y 上，被压着的对换或者让开；放不下返回 null */
   me.place = function (items, i, x, y) {
     const old = items[i], a = at(old, lim(x, 0, COLS - old.w), lim(y, 0, ROWS - old.h), old.w, old.h), out = copy(items), busy = [a], move = []; out[i] = a;
     items.forEach((q, n) => { if (n !== i) (hit(q, a) ? move : busy).push(hit(q, a) ? n : q); });
@@ -59,7 +59,7 @@ const Grid = (function () {
     const mine = pre.concat(post), by = (l, n) => mine.indexOf(n) < 0 && l.some(k => touch(items[k], items[n])); items.forEach((z, n) => { if (z[p] >= line && by(pre, n)) b = Math.min(b, z[p]); if (z[p] + z[s] <= line && by(post, n)) a = Math.max(a, z[p] + z[s]); });
     const e = lim(to, a, b), out = copy(items); if (a > b || e === line) return out; pre.forEach(n => { out[n][s] = e - out[n][p]; }); post.forEach(n => { out[n][s] += out[n][p] - e; out[n][p] = e; }); return out;
   };
-  /* 加一块：先找空地，没有就从最大的那块里分一半。都分不了返回 null */
+  /* 加一块：先找空地，没有就从最大的那块里分一半 */
   me.add = function (items, k, p) {
     if (items.length >= me.MOST) return null; const m = min(k), d = def(k), q = {k, x: 0, y: 0, w: d[0], h: d[1], p: p || {}}, z = near(q, items); if (z) return copy(items).concat(z);
     let best = null, score = -1;
@@ -93,14 +93,14 @@ const Grid = (function () {
   return me;
 })();
 
-/* 跟着车自己换场景。read 认出车现在的情形，step 等它稳住了才说换；人手动换过的，到情形再变以前都不动 */
+/* 跟着车换场景。read 认出情形，step 等它稳住了才说换；人换过的，到情形再变以前都不动 */
 const Auto = (function () {
   /* 稳住几秒才算。越野里临时换一下四驱，别马上跳走 */
   const WAIT = {charge: 3, park: 8, trail: 2, road: 3}, BACK = 12;
   return {
     /* 在充电 > 挂着 P > 低速四驱或者越野模式 > 在开。不知道就是空的 */
     read: D => !D.live ? '' : D.chg && D.chg.on ? 'charge' : D.park ? 'park' : D.gear == null && !(D.real > 3) ? '' : D.four === '4L' || D.off ? 'trail' : 'road',
-    /* st 是 {now 认定的, want 刚看到的, at 从什么时候起}。返回新认定的情形，没变返回空的 */
+    /* st：{now 认定的, want 刚看到的, at 从什么时候起}。没变返回空的 */
     step(st, kind, t) {
       if (kind !== st.want) { st.want = kind; st.at = t; } if (!kind || kind === st.now) return '';
       const wait = !st.now ? 1.2 : st.now === 'trail' && kind === 'road' ? BACK : WAIT[kind]; if (t - st.at < wait) return ''; st.now = kind; return kind;
