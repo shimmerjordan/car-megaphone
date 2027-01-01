@@ -64,8 +64,12 @@ def make_avd(mem):
 
 
 def running():
-    p = subprocess.run([str(ADB), 'devices'], capture_output=True, env=ENV, timeout=30, text=True)
-    return SERIAL in p.stdout
+    """看控制口，不问 adb：里面的安卓正在重启时，adb 那边暂时没有它，会再开一台"""
+    try:
+        socket.create_connection(('127.0.0.1', int(SERIAL[-4:])), 2).close()
+        return True
+    except OSError:
+        return False
 
 
 def start(a):
@@ -308,6 +312,8 @@ def main():
             if not running():
                 break
             time.sleep(1)
+        else:
+            raise SystemExit('它答应了，20 秒还没退，多半是自己卡死了。把 qemu-system 那个进程结束掉')
         subprocess.run([str(ADB), 'kill-server'], env=ENV, capture_output=True)
         print('已关闭')
 
