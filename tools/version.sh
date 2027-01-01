@@ -17,7 +17,7 @@ set -euo pipefail
 cd "${ROOT:-$(dirname "$0")/..}"
 # 会进安装包的，和决定怎么打包的。电台的单子不算：车机自己会来取新的，不用为它发一版
 APP=(car/AndroidManifest.xml car/src car/res car/assets phone/AndroidManifest.xml phone/src phone/res phone/assets shared/src shared/tell.txt
-  cockpit/core cockpit/droid cockpit/car cockpit/phone cockpit/web cockpit/cars cockpit/tools/build.py tools/stubs
+  cockpit/core cockpit/droid cockpit/car cockpit/assets cockpit/web cockpit/cars cockpit/tools/build.py tools/stubs
   LICENSE LICENSE-MIT tools/build-car.sh tools/build-phone.sh tools/pack.py ':(exclude)car/assets/radio.json')
 # 内测版的样子，和 AppVersion.beta() 是同一条规矩
 beta() { [[ $1 =~ ^[0-9]+\.99\.[0-9]+$ ]]; }

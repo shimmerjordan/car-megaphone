@@ -176,7 +176,7 @@ public final class DownloadCheck {
             JSONObject top = Update.find(new Down(), "car", TEST);
             check(top.getString("ver").equals("1.99.10") && top.getJSONObject("car").getString("name").equals(Update.apk("car", "1.99.10")) && top.getJSONObject("phone").getString("name").equals(Update.apk("phone", "1.99.10")),
                     "从接口问内测的：前几次的安装包还在，拿最新的那一版");
-            shelf("releases/download/" + TEST + "/update.json", json("1.99.3"));
+            shelf("releases/download/" + TEST + "/beta.json", json("1.99.3"));
             check(Update.find(new Down(), "car", "1.99.3").getString("ver").equals("1.99.3"), "内测版重新下载自己：也在那一个发布里找");
             check(Update.page("phone", "1.99.3").endsWith("/releases/download/beta-latest/car-megaphone-phone-1.99.3.apk") && Update.page("phone", "1.10.10").endsWith("/releases/download/v1.10.10/car-megaphone-phone-1.10.10.apk"), "扫码下载手机端的地址，两种版本各在各的地方");
             check(AppVersion.show("1.99.3").equals("2.0.0 内测 3") && AppVersion.show("1.99.12").equals("2.0.0 内测 12") && AppVersion.beta("1.99.3") && !AppVersion.beta("1.10.99") && !AppVersion.beta("2.0.0") && !AppVersion.beta("1.99.3.1"), "内测版给人看的写法");

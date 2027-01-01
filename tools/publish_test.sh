@@ -15,7 +15,7 @@ cat > "$T/bin/python3" <<EOF
 #!/usr/bin/env bash
 exec $(command -v $py) "\$@"
 EOF
-# 假的 gh：记下每一句。STATE=old 表示 beta-latest 已经有了；LEAK=1 表示内测版一发出去就成了最新的
+# 假的 gh：记下每一句。STATE=old 表示 beta-latest 已经有了；LEAK=1 表示内测版一发出去就成了最新的；DEAF=2 表示发出去以后，头两次问不到最新的是哪个
 cat > "$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "gh $*" | tr '\n' ' ' >> "$SAID"; echo >> "$SAID"
@@ -25,7 +25,9 @@ case "$1 $2" in
   api*)
     case "$*" in
       */git/ref/tags/*) exit 1;;
-      */releases/latest*) [ -n "${LEAK:-}" ] && [ -f "$SAID.out" ] && echo beta-latest || echo v1.10.10;;
+      */releases/latest*)
+        if [ -n "${DEAF:-}" ] && [ -f "$SAID.out" ]; then echo x >> "$SAID.deaf"; [ "$(grep -c . "$SAID.deaf")" -gt "$DEAF" ] || exit 1; fi
+        [ -n "${LEAK:-}" ] && [ -f "$SAID.out" ] && echo beta-latest || echo v1.10.10;;
       *endswith*) printf '11:car-megaphone-car-1.99.1.apk\n12:car-megaphone-car-1.99.4.apk\n';;
       *select*) echo 7;;
     esac;;
@@ -60,7 +62,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(code); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
     def go(self):
         n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(n); p = urllib.parse.unquote(self.path)
-        with open(said, 'a', encoding='utf-8') as f: f.write('cnb %s %s %s\n' % (self.command, p, body[:400].decode('utf-8', 'replace') if self.command != 'PUT' else ''))
+        with open(said, 'a', encoding='utf-8') as f: f.write('cnb %s %s %s\n' % (self.command, p, body.decode('utf-8', 'replace') if self.command != 'PUT' else ''))
         m = re.search(r'/-/releases(.*)$', p); rest = m.group(1) if m else ''
         def put(rid, form):
             rels[rid].update(form)
@@ -75,8 +77,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if m and self.command == 'GET' and rest.startswith('/tags/'):
             r = [x for x in rels.values() if x['tag_name'] == rest[6:]]; return self.out(200, r[0]) if r else self.out(404)
         if m and self.command == 'GET':
-            tag = re.match(r'/(latest/download|download/([^/]+))/(.+)', rest); rid = latest[0] if tag.group(1).startswith('latest') else [k for k, x in rels.items() if x['tag_name'] == tag.group(2)][0]
-            return self.out(200, raw=files[(rid, tag.group(3))])
+            tag = re.match(r'/(latest/download|download/([^/]+))/(.+)', rest); rid = latest[0] if tag.group(1).startswith('latest') else ([k for k, x in rels.items() if x['tag_name'] == tag.group(2)] or [0])[0]
+            if os.path.exists(leak + '.deaf') and rid == latest[0]: return self.out(503)
+            raw = files.get((rid, tag.group(3))); return self.out(404) if raw is None else self.out(200, raw=raw)
         if m and self.command == 'POST' and not rest:
             seq[0] += 1; rels[seq[0]] = {'id': seq[0], 'assets': []}; put(seq[0], json.loads(body)); return self.out(201, rels[seq[0]])
         if m and self.command == 'PATCH': put(int(rest[1:]), json.loads(body)); return self.out(200, rels[int(rest[1:])])
@@ -95,11 +98,11 @@ open(portfile, 'w').write(str(s.server_port)); s.serve_forever()
 EOF
 "$T/bin/python3" "$W/cnb.py" "$W/said" "$W/leak" "$W/port" & pid=$!
 for _ in $(seq 50); do [ -s "$T/port" ] && break; sleep 0.1; done
-export CNB_TOKEN=x CNB_HOST="http://127.0.0.1:$(cat "$T/port")" CNB_API="http://127.0.0.1:$(cat "$T/port")" NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
+export NAP=0 CNB_TOKEN=x CNB_HOST="http://127.0.0.1:$(cat "$T/port")" CNB_API="http://127.0.0.1:$(cat "$T/port")" NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
 
 # 脚本 版本 代号 上一次。上传的安装包是两个小文件
 run() {
-  : > "$T/said"; rm -f "$T/said.out"; rm -rf "$T/dist"; mkdir "$T/dist"
+  : > "$T/said"; rm -f "$T/said.out" "$T/said.deaf"; rm -rf "$T/dist"; mkdir "$T/dist"
   for w in car phone; do echo "$w $2" > "$T/dist/car-megaphone-$w-$2.apk"; done
   local from=main; [[ $2 != *.99.* ]] || from=beta
   GITHUB_REF=refs/heads/${FROM:-$from} NAME=$2 CODE=$3 LAST=$4 bash "tools/$1" "$W/dist" > "$T/out" 2>&1
@@ -118,14 +121,20 @@ run publish.sh "$M.1" 19901 ''; ok "[ $? = 0 ]" "第一次跑得完"
 ok 'has "gh release create beta-latest " && has "--prerelease --latest=false"' "标成预发布，不是最新的"
 ok 'has "refs/tags/beta-$M.1"' "留一个标签，下次好接着数"
 ok '! grep -qE -- "--latest( |$)|CarTalk-| v$M" "$T/said"' "没有一句说它是最新的，也不带旧名字"
+ok 'has "/beta.json" && ! has update.json' "清单叫 beta.json"
 STATE=old run publish.sh "$M.5" 19905 ''; ok "[ $? = 0 ]" "以后几次跑得完"
 ok '[ "$(grep -nE "release (upload|edit)" "$T/said" | sed -E "s/.*release (upload|edit).*(apk|json|notes).*/\1/" | xargs)" = "upload upload edit" ] && ! has "release create"' "换掉原来那一个里的文件，说明最后改"
 ok 'has "DELETE repos/me/it/releases/assets/11" && ! has "assets/12 "' "只留最近三次的"
 LEAK=1 run publish.sh "$M.1" 19901 ''; ok "[ $? != 0 ] && has 'gh release delete beta-latest'" "万一成了最新的：马上撤下来，并且报错"
+DEAF=2 run publish.sh "$M.1" 19901 ''; ok "[ $? = 0 ] && ! has 'gh release delete' && grep -q '最新的正式版还是 v1.10.10' '$T/out'" "一时问不到最新的是哪个：再问，不乱撤"
+DEAF=9 run publish.sh "$M.1" 19901 ''; ok "[ $? = 0 ] && ! has 'gh release delete' && grep -q '::warning::没问到' '$T/out'" "一直问不到：只提醒，不撤"
+LEAK=1 DEAF=2 run publish.sh "$M.1" 19901 ''; ok "[ $? != 0 ] && has 'gh release delete beta-latest'" "后来才问到是它：照样撤"
 for n in 1 2 3 4; do run sync-cnb.sh "$M.$n" 1990$n ''; ok "[ $? = 0 ]" "国内镜像第 $n 次跑得完"; done
 ok 'has "HEAD:refs/heads/beta refs/tags/beta-latest:refs/tags/beta-latest" && ! has "heads/main"' "国内镜像：只推内测的分支"
 ok 'has "\"make_latest\": \"false\"" && has "\"prerelease\": true" && ! has "\"make_latest\": \"true\""' "国内镜像：不标成最新的"
 ok '[ "$(grep -c "cnb DELETE .*/assets/" "$T/said")" = 2 ]' "国内镜像：只留最近三次的"
+ok 'has "/beta.json" && ! grep -q "asset_name.*update.json" "$T/said" && grep -q "最新的正式版还是 $V" "$T/out"' "国内镜像：清单叫 beta.json，最新的还是正式版"
+touch "$T/leak.deaf"; run sync-cnb.sh "$M.4" 19904 ''; ok "[ $? = 0 ] && ! grep -qE 'cnb DELETE .*/-/releases/[0-9]+ ' '$T/said' && grep -q '::warning::没问到' '$T/out'" "国内镜像一时问不到：只提醒，不撤"; rm "$T/leak.deaf"
 touch "$T/leak"; run sync-cnb.sh "$M.5" 19905 ''; ok "[ $? != 0 ] && grep -qE 'cnb DELETE .*/-/releases/[0-9]+ ' '$T/said'" "国内镜像万一成了最新的：马上撤下来，并且报错"
 for x in publish.sh sync-cnb.sh; do
   FROM=beta run $x "$V" 20000 ''; ok "[ $? != 0 ] && [ ! -s '$T/said' ]" "$x：beta 分支上发不了正式版"

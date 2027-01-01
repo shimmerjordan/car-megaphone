@@ -315,7 +315,9 @@ public final class Update {
      */
     static JSONObject find(Down down, final String who, final String want) throws IOException {
         final boolean latest = want.isEmpty(), beta = want.equals(BETA);
-        String tail = latest ? "releases/latest/download/update.json" : beta ? "releases/download/" + BETA + "/update.json" : path(want, "update.json");
+        /* 内测的那份换了个名字：镜像上万一把它当成最新的正式版，问 update.json 的也读不到它 */
+        String list = beta || AppVersion.beta(want) ? "beta.json" : "update.json";
+        String tail = latest ? "releases/latest/download/" + list : beta ? "releases/download/" + BETA + "/" + list : path(want, list);
         String cnb = Down.CNB + tail;
         String api = Down.API + "releases/" + (latest ? "latest" : "tags/" + (beta || AppVersion.beta(want) ? BETA : "v" + want));
         String web = Down.WEB + tail;
@@ -395,7 +397,7 @@ public final class Update {
         return new JSONObject().put("name", x.optString("name")).put("size", x.optLong("size")).put("sha", d.startsWith("sha256:") ? d.substring(7) : "").put("api", x.optString("url"));
     }
 
-    /** 发布时附带的 update.json，内容一样，只是没有接口地址 */
+    /** 发布时附带的 update.json（内测版是 beta.json），内容一样，只是没有接口地址 */
     static JSONObject fromWeb(JSONObject r) throws JSONException {
         JSONObject o = new JSONObject().put("ver", r.optString("ver")).put("notes", r.optString("notes"));
         for (String k : new String[]{"car", "phone"}) {

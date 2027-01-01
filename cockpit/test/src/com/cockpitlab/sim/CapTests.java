@@ -194,8 +194,8 @@ final class CapTests {
                 eq(null, Peers.of("  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode"));
             });
             g.test("个人信息在落盘前就涂掉，车上的数不受影响", () -> {
-                String[] hide = {"vin LGWFF7A53PH123456 ok", "mac 02:1a:2B:3c:4d:5e", "call 13812345678 end", "imei 861234567890123", "iccid=89860012345678901234", "password=abc123", "\"ssid\": \"我家\"", "wifi.psk = hunter22",
-                        "latitude=39.123456, longitude:116.654321", "ro.serialno=ABCDEF12", "mWifiInfo SSID: \"My Home 5G\", rssi -50", "from a.b@163.com ok", "Account {name=some.one+x@mail.example.com, type=x}",
+                String[] hide = {"vin LTESTF7A53PH12345 ok", "mac 02:1a:2B:3c:4d:5e", "call 13812345678 end", "imei 861234567890123", "iccid=89860012345678901234", "password=abc123", "\"ssid\": \"我家\"", "wifi.psk = hunter22",
+                        "latitude=39.123456, longitude:116.654321", "ro.serialno=ABCDEF12", "mWifiInfo SSID: \"My Home 5G\", rssi -50", "from a.b@example.com ok", "Account {name=some.one+x@mail.example.com, type=x}",
                         "inet6 2408:8411:5c10:1a2b::5/64 scope global", "LinkAddresses: [2409:8a00:1234:5678:9abc:def0:1:2/64,192.168.43.5/24]"};
                 for (String s : hide) {
                     String m = Mask.text(s);
@@ -210,7 +210,7 @@ final class CapTests {
                 eq("inet <公网地址>/10 scope global tun0", Qnx.human(Peek.ip("inet 100.64.1.2/10 scope global tun0")));
                 eq("src <公网地址> uid 0", Qnx.human(Peek.ip("src 36.110.1.2 uid 0")));
                 // 先扫一眼再用正则，不能因此漏掉。每条规则都拿最短的样子试一次
-                for (String s : new String[]{"SsId: \"a b\"", "a.pSk=xy", "Lat=1.234", "00:00:00:00:00:0a", "2408::1a", "a@b.cn", "LGWFF7A53PH123456", "13812345678", "86123456789012", "8986001234567890123"})
+                for (String s : new String[]{"SsId: \"a b\"", "a.pSk=xy", "Lat=1.234", "02:00:00:00:00:0a", "2408::1a", "a@b.cn", "LTESTF7A53PH12345", "13812345678", "86123456789012", "8986001234567890123"})
                     yes(!Mask.text(s).equals(s), "漏掉了：" + s);
                 for (String s : new String[]{"inet 192.168.43.5/24 brd 192.168.43.255", "default via 10.0.2.2 dev wlan0", "193.18.1.200 dev eth0", "127.0.0.1/8 172.20.10.2 255.255.255.0 224.0.0.1", "version 66.0.3359.158"}) eq(s, Peek.ip(s));
                 for (String k : new String[]{"android_id", "bluetooth_address", "ro.serialno", "persist.vin", "gsm.sim.state", "user_phone", "wifi_ap_ssid"}) yes(Mask.secret(k), "该藏：" + k);

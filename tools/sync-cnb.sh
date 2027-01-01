@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 把发布好的安装包和 update.json 自动同步到国内 CNB 加速镜像（cnb.cool）。
+# 把发布好的安装包和清单（update.json，内测版是 beta.json）自动同步到国内 CNB 加速镜像（cnb.cool）。
 # 需在仓库 Secrets 中配置 CNB_TOKEN（访问令牌勾选 repo-code:rw 与 repo-release:rw）。
 # 用法: NAME=1.10.7 LAST= tools/sync-cnb.sh <放安装包的目录>
 # 内测版（1.99.N）只动 beta 分支和 beta-latest 那一个发布，不标成最新。软件先问这里，标错了所有人都会收到
@@ -15,8 +15,8 @@ REPO=${CNB_REPO:-shimmerjordan/car-megaphone}
 # 换地址只是自检用的，见 tools/publish_test.sh
 export CNB_HOST=${CNB_HOST:-https://cnb.cool} CNB_API=${CNB_API:-https://api.cnb.cool}
 API="$CNB_API/$REPO"
-BETA='' T=v$V BRANCH=main
-! bash tools/version.sh is-beta "$V" || BETA=1 T=beta-latest BRANCH=beta
+BETA='' T=v$V BRANCH=main J=update.json
+! bash tools/version.sh is-beta "$V" || BETA=1 T=beta-latest BRANCH=beta J=beta.json
 [ "${GITHUB_REF:-}" = "refs/heads/$BRANCH" ] || { echo "::error::$V 不能从 ${GITHUB_REF:-这里} 同步：正式版只从 main，内测版只从 beta"; exit 1; }
 CAR="car-megaphone-car-$V.apk"
 PHONE="car-megaphone-phone-$V.apk"
@@ -35,15 +35,15 @@ for w in car phone; do
     FILES+=("$DIR/$OLD-$w-$V.apk")
   fi
 done
-if [ ! -f "$DIR/update.json" ]; then
-  python3 -I - "$V" "$N" "$DIR/${OLD:-car-megaphone}-car-$V.apk" "$DIR/${OLD:-car-megaphone}-phone-$V.apk" > "$DIR/update.json" <<'PY'
+if [ ! -f "$DIR/$J" ]; then
+  python3 -I - "$V" "$N" "$DIR/${OLD:-car-megaphone}-car-$V.apk" "$DIR/${OLD:-car-megaphone}-phone-$V.apk" > "$DIR/$J" <<'PY'
 import sys, json, os, hashlib
 one = lambda p: {'name': os.path.basename(p), 'size': os.path.getsize(p), 'sha': hashlib.sha256(open(p, 'rb').read()).hexdigest()}
 ver, notes, car, phone = sys.argv[1:]
 print(json.dumps({'ver': ver, 'notes': notes, 'car': one(car), 'phone': one(phone)}, ensure_ascii=False, indent=1))
 PY
 fi
-FILES+=("$DIR/update.json")
+FILES+=("$DIR/$J")
 
 # 1. 同步分支和本次发布标签到 CNB（用 http.extraHeader，不把 Token 放进 URL）
 AUTH_B64=$(printf 'cnb:%s' "$CNB_TOKEN" | base64 | tr -d '\r\n')
@@ -53,9 +53,9 @@ git -c "http.https://cnb.cool/.extraHeader=Authorization: Basic $AUTH_B64" push 
   exit 1
 }
 
-# 2. 创建或更新 CNB Release，并上传全部附件（APK + update.json）
+# 2. 创建或更新 CNB Release，并上传全部附件（APK + 清单）
 python3 -I - "$API" "$REPO" "$T" "$BRANCH" "$V" "$BETA" "鸣野 $SHOW" "$N" "${FILES[@]}" <<'PY'
-import json, os, re, subprocess, sys, urllib.error, urllib.request
+import json, os, re, subprocess, sys, time, urllib.error, urllib.request
 
 api, repo, tag, branch, ver, beta, title, body, *files = sys.argv[1:]
 token, host = os.environ['CNB_TOKEN'], os.environ['CNB_HOST']
@@ -130,18 +130,24 @@ for path in files:
 
 # 3. 匿名抽检一次国内直链是否立即可用
 def seen(where):
-    url = f'{host}/{repo}/-/releases/{where}/update.json'
-    req = urllib.request.Request(url, headers={'User-Agent': 'CarTalk'})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return url, json.loads(r.read().decode('utf-8')).get('ver')
+    """清单的地址，和里面的版本号。'' = 那里没有这个文件，None = 没问到"""
+    url, got = f'{host}/{repo}/-/releases/{where}', None
+    for i in range(4):
+        if i: time.sleep(float(os.environ.get('NAP', 5)))
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'CarTalk'}), timeout=30) as r:
+                return url, json.loads(r.read().decode('utf-8')).get('ver')
+        except urllib.error.HTTPError as e: got = '' if e.code == 404 else None
+        except (OSError, ValueError) as e: got = None; print(f'  {url} 没问到：{e}')
+    return url, got
 
 if beta:
-    # 内测版成了「最新」的话，所有人都会收到，马上撤下来
-    url, got = seen('latest/download')
-    if got == ver:
+    # 内测版成了「最新」的话，所有人都会来问它，马上撤下来。它的清单叫 beta.json，所以那里没有 update.json 也说明最新的是它。没问到的不算
+    url, got = seen('latest/download/update.json')
+    if got == '' or got == ver:
         call('DELETE', f'{api}/-/releases/{rid}')
         sys.exit(f'::error::内测版 {ver} 在 CNB 上被当成了最新的正式版，已经撤下来了')
-    print(f'最新的正式版还是 {got}')
+    print(f'最新的正式版还是 {got}' if got else f'::warning::没问到最新的正式版是哪一个，打开 {url} 看一眼')
     # 只留最近三次的安装包。删不掉不碍事
     _, rel = call('GET', f'{api}/-/releases/tags/{tag}')
     for a in rel.get('assets') or []:
@@ -149,7 +155,7 @@ if beta:
         if not m or int(m.group(1)) > int(ver.split('.')[-1]) - 3: continue
         try: urllib.request.urlopen(urllib.request.Request(f'{api}/-/releases/{rid}/assets/{a["id"]}', headers=hdrs, method='DELETE'), timeout=60).close()
         except OSError as e: print(f'::warning::{a["name"]} 没删掉：{e}')
-url, got = seen(f'download/{tag}' if beta else 'latest/download')
-assert got == ver, f'CNB 上的 update.json 版本不对: {got} vs {ver}'
+url, got = seen(f'download/{tag}/beta.json' if beta else 'latest/download/update.json')
+assert got == ver, f'CNB 上的清单版本不对: {got} vs {ver}'
 print(f'CNB 匿名直链核对通过: {url} (ver={got})')
 PY

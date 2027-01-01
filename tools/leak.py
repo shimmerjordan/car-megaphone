@@ -21,6 +21,10 @@ KINDS = {
 }
 # 编出来测试用的，和本来就是公开的
 FINE = re.compile(r'noreply|@(?:[\w.-]+\.)?example\.|^' + re.escape(MINE) + r'$|^1381234|^13800138000$|^02:|^LTEST|runneradmin|^/home/(?:you|user|runner)/')
+# 字体的许可文件要原样带着，里面有字体作者自己公开的邮箱
+LICENSE = re.compile(r'(?:^|/)(?:[\w-]+-)?OFL(?:-[\w-]+)?\.txt$')
+# 图片、视频、字体、声音里没有中文，硬当中文读会凭空凑出邮箱来
+MEDIA = re.compile(r'(?i)\.(?:png|jpe?g|webp|gif|ico|mp4|webm|ttf|otf|woff2?|ogg|opus|mp3|wav|m4a|glb)$')
 OWN = ROOT / 'keys' / 'words.txt'
 if OWN.is_file():
     w = [re.escape(x.strip()) for x in OWN.read_text('utf-8').splitlines() if x.strip() and not x.startswith('#')]
@@ -38,8 +42,9 @@ def scan(name, data, found):
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for n in z.namelist(): scan(name + ' 里的 ' + n, z.read(n), found)
         return
-    for s in {data.decode('latin1'), data.decode('utf-8', 'ignore')}:       # 界面和文档是中文，代码包里是一段段的字
+    for s in {data.decode('latin1')} if MEDIA.search(name) else {data.decode('latin1'), data.decode('utf-8', 'ignore')}:       # 界面和文档是中文，代码包里是一段段的字
         for k, r in RULES.items():
+            if k == '邮箱' and LICENSE.search(name): continue
             for m in r.finditer(s):
                 if not FINE.search(m.group(0)): found.add((name, k, mask(m.group(0))))
 

@@ -578,7 +578,7 @@ final class KeyTests {
                 }
             });
             g.test("报告里有：接上没有、问了几句、最慢一句、每个键最后的回答；像车架号的涂掉", () -> {
-                try (Rig r = new Rig(x -> { x.car.put(TEMP, "LGWEF4A57MH123456 warm"); x.k.bad.add(ROOF); })) {
+                try (Rig r = new Rig(x -> { x.car.put(TEMP, "LTESTF4A57MH12345 warm"); x.k.bad.add(ROOF); })) {
                     r.reads("wFR", 1);
                     await("问过车外温度", 6000, () -> r.times(TEMP) > 0 && r.times(GEAR) > 0);
                     r.k.fault = "dead";
