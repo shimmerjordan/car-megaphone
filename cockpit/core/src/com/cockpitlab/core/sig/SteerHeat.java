@@ -57,7 +57,7 @@ public final class SteerHeat {
         if (c.cap.busy()) throw no("busy", "正在采集，采完再开");
         if (is(want)) return done(true, want ? "本来就开着" : "本来就关着");
         if (!c.pf.steerHeatReady()) {
-            throw no("a11y", c.pf.steerHeatOpenSettings() ? "先在车机上打开“座舱工坊”的无障碍，设置页已经替你打开" : "先到车机的系统设置里，打开“座舱工坊”的无障碍");
+            throw no("a11y", c.pf.steerHeatOpenSettings() ? "先在车机上打开“鸣野”的无障碍，设置页已经替你打开" : "先到车机的系统设置里，打开“鸣野”的无障碍");
         }
         busy = true;
         c.box.step(TAG, who + (want ? "：打开" : "：关掉"));

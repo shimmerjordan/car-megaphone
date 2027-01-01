@@ -173,7 +173,7 @@ final class SimWindow extends JPanel {
             float x = i == 0 ? 24 : 894, w = i == 0 ? 830 : 540, h = w * p.screen.h / p.screen.w;
             boolean live = sim.platform() != null && sim.platform().windows.containsKey(role), in = sim.plugged(p.screen.id);
             g.text((i == 0 ? "仪表" : "HUD") + "，屏 " + p.screen.id + "，" + p.screen.w + "×" + p.screen.h + "（" + p.basis + "）", x, 44, 20, Gfx.BOLD, 0, INK);
-            g.text(!in ? "已拔掉" : live ? "座舱工坊在投" : "原车画面", x + w, 44, 18, Gfx.REGULAR, 2, live ? LIVE : in ? SUB : RED);
+            g.text(!in ? "已拔掉" : live ? "座舱在投" : "原车画面", x + w, 44, 18, Gfx.REGULAR, 2, live ? LIVE : in ? SUB : RED);
             g.rect(x, 64, w, h, 0, 0xFF000000);
             if (!in) g.text("没有信号", x + w / 2, 64 + h / 2, 24, Gfx.REGULAR, 1, OFF);
             g.frame(x, 64, w, h, 0, live ? 3 : 1, live ? LIVE : 0xFF2E343A);
@@ -295,7 +295,7 @@ final class SimWindow extends JPanel {
     private double num(Sig s) { return sim.get(s) instanceof Number n ? n.doubleValue() : 0; }
 
     static JFrame open(Sim sim, Profile p, Runnable next) {
-        JFrame f = new JFrame("座舱工坊仿真器");
+        JFrame f = new JFrame("座舱仿真器");
         f.setContentPane(new SimWindow(sim, p, next));
         f.pack();
         Dimension s = java.awt.Toolkit.getDefaultToolkit().getScreenSize();

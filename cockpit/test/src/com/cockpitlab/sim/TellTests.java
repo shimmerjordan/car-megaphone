@@ -135,8 +135,8 @@ final class TellTests {
                     eq("", t.get("why"));
                     yes(s(q.got.get(0).get("key")).contains(Json.str(t, "id", "没有编号")), "编号不对 " + t);
                     Map<String, String> z = unzip(q.got.get(0).get("file"));
-                    eq("【座舱工坊】投屏：仪表是黑的\n", z.get(Reports.SAY));
-                    yes(z.get(Reports.CAR).startsWith("座舱工坊 " + c.pf.version()), z.get(Reports.CAR));
+                    eq("【座舱】投屏：仪表是黑的\n", z.get(Reports.SAY));
+                    yes(z.get(Reports.CAR).startsWith("鸣野 " + c.pf.version()), z.get(Reports.CAR));
                     yes(Json.parseObj(z.get("report.json")).containsKey("environment"), "没有报告");
                     yes(z.entrySet().stream().anyMatch(e -> e.getKey().startsWith("logs/") && e.getValue().contains("黑匣子里的一句")), "没有日志 " + z.keySet());
                 }
@@ -154,7 +154,7 @@ final class TellTests {
                 for (int i = 0; i < 2; i++) yes(Json.str(page(p, "act", "tell", "do", "save", "what", "", "text", ""), "msg", "").contains("座舱诊断_"), "没有说存在哪里");
                 File[] l = d.listFiles((x, n) -> n.startsWith("座舱诊断_") && n.endsWith(".zip"));
                 eq(2, l.length);
-                eq("【座舱工坊】没选\n", unzip(Files.readAllBytes(l[0].toPath())).get(Reports.SAY));
+                eq("【座舱】没选\n", unzip(Files.readAllBytes(l[0].toPath())).get(Reports.SAY));
                 s.crash("测试完");
             });
             g.test("日志包里没有位置、路名、里程、局域网地址和自己的文件名", () -> {

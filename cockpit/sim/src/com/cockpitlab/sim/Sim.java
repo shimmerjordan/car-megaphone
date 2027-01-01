@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** 一台虚拟的车：车上的信号、几块屏、以及跑在里面的座舱工坊。 */
+/** 一台虚拟的车：车上的信号、几块屏、以及跑在里面的座舱。 */
 public final class Sim {
     static final String SRC = "虚拟车";
 

@@ -37,7 +37,7 @@ public final class Reports {
     /** 用户写的话。前面写明是哪个应用，作者一眼认得出来 */
     public static String said(String what, String text) {
         String t = text == null ? "" : text.trim();
-        return "【座舱工坊】" + (what.isEmpty() ? "没选" : what) + (t.isEmpty() ? "" : "：" + (t.length() > 1000 ? t.substring(0, 1000) : t)) + "\n";
+        return "【座舱】" + (what.isEmpty() ? "没选" : what) + (t.isEmpty() ? "" : "：" + (t.length() > 1000 ? t.substring(0, 1000) : t)) + "\n";
     }
 
     public static void entry(ZipOutputStream z, String name, byte[] b) throws IOException {
@@ -116,7 +116,7 @@ public final class Reports {
     /** 不用翻 JSON 就能看的几行 */
     private static String brief(Map<String, Object> m) {
         Map<String, Object> e = Json.obj(m.get("environment"));
-        StringBuilder s = new StringBuilder("座舱工坊 " + Json.str(m, "version", "") + "，安卓 " + e.get("android") + "，" + e.get("maker") + " " + e.get("model") + "\n");
+        StringBuilder s = new StringBuilder("鸣野 " + Json.str(m, "version", "") + "，安卓 " + e.get("android") + "，" + e.get("maker") + " " + e.get("model") + "\n");
         for (Object o : Json.arr(m.get("outs"))) {
             Map<String, Object> x = Json.obj(o);
             s.append(x.get("name")).append("：").append(x.get("state")).append(" ").append(Json.str(x, "lock", "")).append('\n');

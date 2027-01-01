@@ -785,7 +785,7 @@ public final class Capture {
     // ------------------------------------------------------------ 打包
 
     private void info(String name) throws IOException {
-        Map<String, Object> m = Json.map("format", 1, "app", "座舱工坊 " + c.pf.version(), "mode", mode, "wall", startWall,
+        Map<String, Object> m = Json.map("format", 1, "app", "鸣野 " + c.pf.version(), "mode", mode, "wall", startWall,
                 "time", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.CHINA).format(new Date(startWall)), "ms", c.pf.up() - startUp, "facts", c.pf.facts());
         List<Object> items = new ArrayList<Object>();
         synchronized (results) {

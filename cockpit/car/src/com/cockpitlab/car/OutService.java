@@ -93,7 +93,7 @@ public abstract class OutService extends Service {
             w.addFlags(FLAGS);
             if (overlay) w.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
-            w.setTitle("座舱工坊 " + out);
+            w.setTitle("鸣野 " + out);
             root = new FrameLayout(pres.getContext());
             pres.setContentView(root, new FrameLayout.LayoutParams(-1, -1));
             page(soft);

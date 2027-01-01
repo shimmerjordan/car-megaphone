@@ -66,7 +66,7 @@ public final class SteerHeatService extends AccessibilityService {
 
     static String dump(Cockpit c) {
         SteerHeatService s = live;
-        return s == null ? "先在系统设置里打开“座舱工坊”的无障碍" : s.write(c);
+        return s == null ? "先在系统设置里打开“鸣野”的无障碍" : s.write(c);
     }
 
     private String go(boolean finger) {

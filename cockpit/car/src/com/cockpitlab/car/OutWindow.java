@@ -70,7 +70,7 @@ final class OutWindow implements Shown, SurfaceHolder.Callback2 {
         win.addFlags(FLAGS);
         if (overlay) win.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
         win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
-        win.setTitle("座舱工坊 " + out);
+        win.setTitle("鸣野 " + out);
         // 屏幕参数一变，系统会自己把窗口收掉，要告诉核心，免得界面还显示“正在投”
         pres.setOnDismissListener(x -> { if (!closed) gone.gone(); });
         feeder = new Feeder(out);
@@ -89,7 +89,7 @@ final class OutWindow implements Shown, SurfaceHolder.Callback2 {
         win.addFlags(FLAGS);
         if (overlay) win.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
         win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
-        win.setTitle("座舱工坊 清屏 " + out);
+        win.setTitle("鸣野 清屏 " + out);
         final Handler h = new Handler(Looper.getMainLooper());
         final Feeder f = new Feeder(out + "-clear");
         final boolean[] done = {false};

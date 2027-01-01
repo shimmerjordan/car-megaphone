@@ -623,7 +623,7 @@ final class CapTests {
                 Map<String, byte[]> sent = new TreeMap<>();
                 try (java.util.zip.ZipInputStream y = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(post.got.get(0).get("file")))) { for (ZipEntry e; (e = y.getNextEntry()) != null; ) sent.put(e.getName(), y.readAllBytes()); }
                 yes(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(r.pack().toPath()), sent.get("采集/" + r.pack().getName())), "采集包走了样 " + sent.keySet());
-                eq("【座舱工坊】采集\n", new String(sent.get(com.cockpitlab.core.net.Reports.SAY), StandardCharsets.UTF_8));
+                eq("【座舱】采集\n", new String(sent.get(com.cockpitlab.core.net.Reports.SAY), StandardCharsets.UTF_8));
                 yes(sent.containsKey("report.json"), "没有诊断报告");
             }
         });

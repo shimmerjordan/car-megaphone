@@ -319,7 +319,7 @@ public final class CenterUi {
     private void rail() {
         g.rect(0, 0, 272, lh, 0, RAIL);
         if (home != null && held(0, 0, 272, 112)) g.rect(0, 0, 272, 112, 0, 0x18FFFFFF);
-        t(home != null ? "‹ 返回" : "座舱工坊", 40, 82, 40, Gfx.BOLD, 0, INK);
+        t(home != null ? "‹ 返回" : "座舱", 40, 82, 40, Gfx.BOLD, 0, INK);
         if (home != null) hit(0, 0, 272, 112, home);
         float y = 16;
         for (String[] p : PAGES) {
