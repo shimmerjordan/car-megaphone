@@ -68,7 +68,7 @@ final class CarLog {
     volatile boolean manual;
     volatile long gasAt, brakeAt, paceAt, speedAt, liveAt;
     /** 开着的时候车速几十毫秒一行，这么久没有新的就是断了。有的车匀速时不写，断过两次以后发现只是这样，就照以前的等 */
-    private static final long GAP_MS = 2000, LAZY_MS = 45000;
+    private static final long GAP_MS = 4000, LAZY_MS = 45000;
     private volatile int lazy;
     private boolean leverSeen;
 

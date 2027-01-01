@@ -610,9 +610,9 @@
   /*
    * 声浪：发动机的脾气比 Revs.java 简单得多，够页面动起来就行。
    * ?rev=1 一打开就着着，&rpm=6200&kmh=138&gear=4 停在这个样子不动（拍图用）；?locked=1 正在开车；?pace=0 读不到车速，?reads=0 只读得到车速。
-   * 跟随行车时假的车：__mock.W.real = {kmh, brake, lever, gear, eng}，eng 是真发动机的转速，没有就是不知道；__mock.W.bus = {bus, why, again} 车内总线
+   * 跟随行车时假的车：__mock.W.real = {kmh, brake, lever, gear, eng}，eng 是真发动机的转速，没有就是不知道；__mock.W.bus = {bus, why, again, sw} 车内总线
    */
-  var CARS = window.__CARS || [], W = {car: 'hellcat', look: q.get('look') || '', real: {kmh: 0, brake: 0, lever: 1, gear: 0}, mode: 1, eager: 1, pipe: 1, pops: 1, turbo: 1, echo: 0, vol: 7, volOut: 5, gap: 2, both: false, copy: false, bus: {bus: false, why: '', again: false}, out: false, state: 0, rpm: 0, kmh: 0, gear: 0, load: 0, boost: 0, shots: 0, gas: 0, brake: 0, at: 0, since: 0, cut: 0, gone: 0, touched: 0};
+  var CARS = window.__CARS || [], W = {car: 'hellcat', look: q.get('look') || '', real: {kmh: 0, brake: 0, lever: 1, gear: 0}, mode: 1, eager: 1, pipe: 1, pops: 1, turbo: 1, echo: 0, vol: 7, volOut: 5, gap: 2, both: false, copy: false, bus: {bus: false, why: '', again: false, sw: 0}, out: false, state: 0, rpm: 0, kmh: 0, gear: 0, load: 0, boost: 0, shots: 0, gas: 0, brake: 0, at: 0, since: 0, cut: 0, gone: 0, touched: 0};
   if (q.get('eng')) W.car = q.get('eng');
   if (q.has('rpm')) { W.still = true; W.state = 2; W.rpm = +q.get('rpm'); W.kmh = +q.get('kmh') || 0; W.gear = q.get('gear') === null ? 4 : +q.get('gear'); W.load = 88; W.boost = 74; W.mode = 1; } else if (q.get('rev')) W.state = 2;
   function motor() { return CARS.filter(function (x) { return x.id === W.car; })[0] || CARS[0] || {id: 'hellcat', name: '地狱猫', group: '美式', brief: '', idle: 740, red: 6200, cut: 6350, gears: 8, fast: 330, turbo: 0, blower: 1, hum: 0}; }
@@ -642,7 +642,7 @@
     if (b.op === 'start') { if (d.locked && W.mode !== 3) return {ok: false, error: '行驶中只能用「跟随行车」'}; if (!W.state) { W.state = 1; W.since = now(); } }
     else if (b.op === 'stop' || b.op === 'follow' && !b.on) { W.state = 0; if (W.mode === 3) W.mode = 1; }
     else if (b.op === 'follow') { W.mode = 3; if (!W.both || d.locked) W.out = W.both = false; if (!W.state) { W.state = 1; W.since = now(); } }
-    else if (b.op === 'bus') W.bus = {bus: true, why: '', again: false};
+    else if (b.op === 'bus') W.bus = {bus: b.on !== false, why: '', again: false, sw: b.on === undefined ? W.bus.sw : b.on ? 2 : 1};
     else if (b.op === 'gear') { if (W.state && W.mode !== 3) { W.mode = 2; W.gear = Math.max(1, Math.min(motor().gears, W.gear + (b.d > 0 ? 1 : -1))); } }
     else if (b.op === 'set') {
       if (b.out && !W.out && !b.sure) return {ok: false, error: '车外播放可能损伤喇叭，需要确认后打开'};
@@ -651,7 +651,7 @@
       if (b.mode === 3 && !W.both) W.out = false;
       if (!W.out) W.both = false;
     }
-    var E = motor(), o = {rev: {car: W.car, look: W.look, mode: W.mode, eager: W.eager, pipe: W.pipe, pops: W.pops, turbo: W.turbo, echo: W.echo, vol: W.vol, volOut: W.volOut, gap: W.gap, copy: W.copy, on: W.state > 0, out: W.out, both: W.both, name: E.name, lag: W.out && W.state ? W.slow ? 1200 : 480 : 0, ready: !W.wait, testing: W.wait === 2, speed: q.get('pace') !== '0', locked: d.locked, reads: {brake: q.get('reads') !== '0', gear: q.get('reads') !== '0', fresh: true, access: q.get('access') || '', gas: W.real.measured === true, bus: W.bus.bus, why: W.bus.why, again: W.bus.again}}};
+    var E = motor(), o = {rev: {car: W.car, look: W.look, mode: W.mode, eager: W.eager, pipe: W.pipe, pops: W.pops, turbo: W.turbo, echo: W.echo, vol: W.vol, volOut: W.volOut, gap: W.gap, copy: W.copy, on: W.state > 0, out: W.out, both: W.both, name: E.name, lag: W.out && W.state ? W.slow ? 1200 : 480 : 0, ready: !W.wait, testing: W.wait === 2, speed: q.get('pace') !== '0', locked: d.locked, reads: {brake: q.get('reads') !== '0', gear: q.get('reads') !== '0', fresh: true, access: q.get('access') || '', gas: W.real.measured === true, bus: W.bus.bus, why: W.bus.why, again: W.bus.again, sw: W.bus.sw}}};
     if (b.list) o.cars = CARS;
     return o;
   };

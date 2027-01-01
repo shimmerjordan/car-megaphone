@@ -1980,6 +1980,12 @@ const STEPS = {
     await tap('.rr ' + doing('revFollow:1'));
     check(await till(`__mock.W.mode===3&&__mock.W.out&&__mock.W.both&&!$('.rr ` + doing('revOut:1') + `')&&!!$('.rr ` + doing('revOut:2') + `')`) && await js(`$('.rr').scrollHeight<=$('.rr').clientHeight+1`), '停着打开跟随行车，两边接着响，不能只选车外');
     await shot('rev-both-follow');
+    await js('__mock.W.bus.sw=2;V.rev.timer()'); await till('R.reads.sw===2'); await tap(doing('revSound'));
+    const cutAt = await js(`(function(){var b=$('#sheet .body').getBoundingClientRect(),n=document.querySelectorAll('#sheet .line'),r=n[5].getBoundingClientRect();return n.length+' '+Math.round((b.bottom-r.top)/r.height*100)})()`);
+    check(/^7 ([3-7]\d)$/.test(cutAt), '两边都响、又在读总线，音效多两行：第六行露一半，看得出要往下滑', cutAt);
+    await shot('rev-sound-most');
+    check(await js(`(function(){var b=$('#sheet .body'),s=$('#sheet .sw.on');b.scrollTop=9999;return s.getBoundingClientRect().bottom<=b.getBoundingClientRect().bottom})()`), '滑到底就是「读车内总线」');
+    await js('closeSheet();__mock.W.bus.sw=0'); await sleep(200);
     await tap('.rr ' + doing('revFollow:0')); await till('!RV.state&&!__mock.W.state');
     await js('__mock.W.out=true;__mock.W.both=false;__mock.W.vol=7;V.rev.timer()'); await till('R.out&&!R.both');
     await tap(doing('revStart')); await till('RV.state===2');
@@ -2012,9 +2018,20 @@ const STEPS = {
     await shot('rev-nobus');
     await tap('.pace ' + doing('revBus'));
     check(await till(`__mock.W.bus.bus&&!$('.pace .btn')`), '点再试就再连一次');
+    /* 不想让它读总线的，能关 */
+    await js('__mock.W.bus.sw=2;V.rev.timer()'); await till('R.reads.sw===2'); await tap(doing('revSound'));
+    check(await js(`!!$('#sheet .sw.on[data-do="revBusOn:0"]')`) && /只读/.test(await sheet()), '跟随行车时，音效里有「读车内总线」的开关');
+    await shot('rev-bus');
+    await tap(doing('revBusOn:0'));
+    check(await till(`__mock.W.bus.sw===1&&!$('#sheet .sw.on')&&/车内总线没在读，在「音效」里打开/.test($('.pace').textContent)`) && await js(fits), '关了就不读，旁边写明在哪打开');
+    await shot('rev-busoff');
+    await tap(doing('revBusOn:1'));
+    check(await till(`__mock.W.bus.sw===2&&!!$('#sheet .sw.on')&&!/没在读/.test($('.pace').textContent)`), '再打开就接着读');
+    await js('closeSheet()'); await sleep(200);
     await tap('.rr ' + doing('revCopy:0')); await till('!__mock.W.copy');
-    await js('__mock.W.bus={bus:false,why:"",again:false};V.rev.timer()');
+    await js('__mock.W.bus={bus:false,why:"",again:false,sw:0};V.rev.timer()');
     check(await till(`!!$('.rr .road-rpm')`), '没有总线的车还是老样子');
+    await tap(doing('revSound')); check(!/总线/.test(await sheet()), '音效里也没有那个开关'); await js('closeSheet()'); await sleep(200);
     await js('__mock.W.real.measured=true;V.rev.timer()'); await till("$('.pad.gas b').textContent==='油门'");
     await js('__mock.W.real.measured=false');
     check(await till("$('.pad.gas b').textContent==='油门估算'"), '实测消失后标明估算');

@@ -72,6 +72,7 @@ public class DriveCheck {
         for (long end = System.nanoTime() + ms * 1000000L; System.nanoTime() < end; Thread.sleep(10)) if (c.call()) return true;
         return c.call();
     }
+    private static boolean kept(Fake c, String part) throws Exception { return new String(Files.readAllBytes(new File(c.home, "settings.json").toPath()), StandardCharsets.UTF_8).replace(" ", "").contains(part); }
     private static Revs fill() { Revs v = new Revs(Engines.of("hellcat")); Drive.now().fill(v); return v; }
 
     /** 日志里的车速：开着开着没有新的了，两秒就算断；停着不写是正常的；匀速时本来就不写的车多等一会儿 */
@@ -82,9 +83,9 @@ public class DriveCheck {
         long t = 1000000;
         check(!l.cut(t), "还没说过：当停着");
         for (int i = 0; i <= 60; i++) l.line(one + i, t += 50);
-        check(l.pace == 60 && !l.cut(t + 1900) && l.cut(t + 2100), "60 公里时两秒没有新的，断了");
+        check(l.pace == 60 && !l.cut(t + 3900) && l.cut(t + 4100), "60 公里时四秒没有新的，断了");
         l.line(one + "40", t += 5000);
-        check(!l.cut(t + 1000) && l.cut(t + 2100), "又来了，数也变了：是真断过，还是两秒");
+        check(!l.cut(t + 3900) && l.cut(t + 4100), "又来了，数也变了：是真断过，还是四秒");
         for (int i = 40; i >= 0; i--) l.line(one + i, t += 50);
         check(!l.cut(t + 600000), "停着十分钟不写，不算断");
         for (int i = 0; i <= 50; i++) l.line(one + i, t += 50);
@@ -185,9 +186,19 @@ public class DriveCheck {
         check(fill().road == 30, "这期间照日志的");
         Drive.follow(null);
         check(wait(1500, () -> threads("bus") == 0 && threads("drive") == 0), "不跟了，总线的线程也没了");
-        Files.write(new File(c.home, "settings.json").toPath(), "{\"bus\":false}".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(c.home, "settings.json").toPath(), "{\"bus\":false,\"other\":7}".getBytes(StandardCharsets.UTF_8));
         Drive.follow(c);
-        check(wait(2000, () -> Drive.now().json().getString("why").contains("关掉")) && threads("bus") == 0, "在座舱里关掉了总线，这边也不连");
+        check(wait(2000, () -> Drive.now().json().getInt("sw") == 1) && Drive.now().json().getString("why").isEmpty() && !Drive.now().waits() && threads("bus") == 0, "在座舱里关掉了总线，这边也不连：" + Drive.now().json());
+        check(fill().road == 30, "关着也照日志的跟车速");
+        Drive.now().allow(true);
+        check(wait(3000, () -> { c.link = Seat.up(); return Drive.now().json().getInt("sw") == 2 && !Drive.now().json().getString("why").isEmpty(); }) && kept(c, "\"bus\":true") && kept(c, "\"other\":7"), "这边打开，马上接着连，别的设置不动：" + Drive.now().json());
+        Drive.now().allow(false);
+        check(wait(3000, () -> threads("bus") == 0 && Drive.now().json().getInt("sw") == 1 && Drive.now().json().getString("why").isEmpty()) && kept(c, "\"bus\":false"), "这边关掉，马上断开，下次也不连：" + Drive.now().json());
+        seat.on = true;
+        check(wait(1500, () -> Drive.now().json().getInt("sw") == 0), "座舱开着的时候，归座舱的开关管");
+        Drive.now().allow(true);
+        check(kept(c, "\"bus\":false"), "这时候这边不写它的设置");
+        seat.on = false;
         Drive.follow(null);
         Drive.cockpit = null;
         check(wait(1000, () -> threads("drive") == 0), "收尾");

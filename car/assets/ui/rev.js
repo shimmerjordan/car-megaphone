@@ -72,6 +72,7 @@ var RevPage = {
 function revReads() {
   var r = R.reads, t = r.fresh === false ? '等待行车信号。' : ['车速', r.gear ? '挡位' : '', r.brake ? '刹车' : '', r.gas ? '油门' : ''].filter(Boolean).join('、') + (r.bus ? '来自车内总线' : '从车上读取') + (r.gas ? '。' : '，油门是估算的。');
   if (r.why) t += '<br>车内总线' + (/^没/.test(r.why) ? '' : '：') + esc(r.why);
+  else if (r.sw === 1) t += '<br>车内总线没在读，在「音效」里打开。';
   else if (R.copy && RV.eng < 1) t += '<br>' + (RV.eng ? '读不到发动机转速' : '发动机停着') + '，先照车算。';
   return '<p>' + t + '</p>' + (r.again ? btn('revBus', '再试') : '<p>点悬浮球或通知可停。</p>')
     + (r.access === 'ask' ? btn('revPedals', '允许读取踏板') : r.access === 'old' ? btn('revPedals', '重装以读取踏板') : '');
@@ -241,13 +242,13 @@ function revLookSheet() {
 }
 function revSoundSheet() {
   sheet('音效', function () {
-    var E = revCar();
-    /* 两边都响时多一行，每行挤一点，一屏放得下 */
-    return '<div class="fit"' + (R.both ? ' style="margin-bottom:-.45rem"' : '') + '>' + REV_SET.concat(R.both ? [REV_GAP] : []).map(function (x) {
+    var E = revCar(), bus = R.mode === 3 && R.reads.sw, more = (R.both ? 1 : 0) + (bus ? 1 : 0) === 1;
+    /* 两边都响、跟随行车时各多一行：多一行就每行挤一点，一屏放得下；多两行就往下滑，不挤，最下面那行露一半，看得出还有 */
+    return '<div class="fit"' + (more ? ' style="margin-bottom:-.45rem"' : '') + '>' + REV_SET.concat(R.both ? [REV_GAP] : []).map(function (x) {
       var none = x[0] === 'turbo' && !E.turbo && !E.blower;
       if (x[0] === 'turbo' && E.blower) x = REV_BLOW;
-      return '<div' + (R.both ? ' style="margin-bottom:-.14rem"' : '') + '>' + line(x[1], none ? '这台没有涡轮' : '', none ? '' : seg('revTune:' + x[0], R[x[0]], x[2].map(function (n, i) { return [i, n]; }))) + '</div>';
-    }).join('') + '</div>';
+      return line(x[1], none ? '这台没有涡轮' : '', none ? '' : seg('revTune:' + x[0], R[x[0]], x[2].map(function (n, i) { return [i, n]; })));
+    }).concat(bus ? [line('读车内总线', '真实的转速和油门从这里来，只读', sw('revBusOn', bus === 2))] : []).map(function (x) { return more ? '<div style="margin-bottom:-.14rem">' + x + '</div>' : x; }).join('') + '</div>';
   });
 }
 var RevDo = {
@@ -262,6 +263,7 @@ var RevDo = {
   revMode: function (m) { revSet('mode', +m); },
   revCopy: function (v) { revSet('copy', v === '1'); },
   revBus: function () { revApi({op: 'bus'}); },
+  revBusOn: function (v) { revApi({op: 'bus', on: v === '1'}); },
   revFollow: function (on) { RV.busy = Date.now(); revApi({op: 'follow', on: on === '1'}).then(refresh); },
   revPedals: function () {
     if (R.locked) return toast('请停车后设置踏板权限');

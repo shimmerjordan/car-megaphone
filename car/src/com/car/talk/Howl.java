@@ -128,7 +128,10 @@ final class Howl {
         }
         else if (op.equals("gear")) shift(b.optInt("d") > 0 ? 1 : -1);
         else if (op.equals("set")) why = set(b);
-        else if (op.equals("bus")) { Drive d = Drive.now(); if (d != null) d.again(); }          // 总线「再试」
+        else if (op.equals("bus")) {          // 车内总线：on 是拨开关，没有就是「再试」
+            Drive d = Drive.now();
+            if (d != null && b.has("on")) d.allow(b.optBoolean("on")); else if (d != null) d.again();
+        }
         JSONObject o = why.length() > 0 ? TalkHost.errObj(why) : TalkHost.ok();
         o.put("rev", json());
         if (b.optBoolean("list")) o.put("cars", cars());

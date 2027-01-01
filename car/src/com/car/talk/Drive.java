@@ -107,8 +107,9 @@ final class Drive implements BusHost, Runnable {
     private BusNotes notes;
     private List<String> servers;
     private BusFeed feed;
-    /** 正从座舱拿；自己这一份试着起过了 */
-    private volatile boolean theirs;
+    /** 正从座舱拿；这台车有总线可读；开关关着；刚拨过开关 */
+    private volatile boolean theirs, own, off, flip;
+    /** 自己这一份试着起过了 */
     private boolean tried;
     /** 上次跟座舱说还要用是什么时候 */
     private long asked;
@@ -139,6 +140,7 @@ final class Drive implements BusHost, Runnable {
         boolean there = l != null && l.on();
         if (there != theirs) { close(); m.clear(); theirs = there; tried = false; asked = 0; say = ""; }
         if (!there) {
+            if (flip) { flip = false; close(); m.clear(); tried = false; say = ""; }
             if (!tried) { tried = true; open(); }
             return false;
         }
@@ -160,8 +162,10 @@ final class Drive implements BusHost, Runnable {
     /** 自己连总线 */
     private void open() {
         CarFile f = rules(car);
+        own = f != null;
         if (f == null) return;
-        if (!new Prefs(new File(car.home(), "settings.json")).bool("bus", true)) { say = "在座舱里关掉了"; return; }
+        off = !sets().bool("bus", true);
+        if (off) return;
         List<String> at = car.at();
         servers = at != null ? at : f.servers;
         hub = new Hub(new Track(f), m);
@@ -171,6 +175,16 @@ final class Drive implements BusHost, Runnable {
             feed = new BusFeed(this);
             feed.start();
         }
+    }
+
+    private Prefs sets() { return new Prefs(new File(car.home(), "settings.json")); }
+
+    /** 读不读总线。和座舱里「读转速、油门和水温」是同一个开关，座舱开着时在那边拨 */
+    void allow(boolean on) {
+        if (theirs || !own) return;
+        sets().set("bus", on);
+        off = !on;
+        flip = true;
     }
 
     /** 断开。由总线自己的线程断，最多几十毫秒，这里不等 */
@@ -214,12 +228,12 @@ final class Drive implements BusHost, Runnable {
     /** 一行日志都没有的车，总线要等一分钟才敢连 */
     boolean waits() { return !theirs && link() == 0 && !say.isEmpty(); }
 
-    /** 给界面看：bus 总线上的数正用着；why 为什么没用上，空的是这款车没有；again 能点「再试」 */
+    /** 给界面看：bus 总线上的数正用着；why 为什么没用上，空的是这款车没有；again 能点「再试」；sw 开关：0 不归这里管，1 关着，2 开着 */
     JSONObject json() throws JSONException {
         long t = car.up();
         boolean on = false;
         for (What w : new What[]{What.speed, What.pedal, What.rpm}) on |= !Double.isNaN(m.num(w, t));
-        return new JSONObject().put("bus", on).put("why", on ? "" : theirs ? m.why(What.rpm) : say).put("again", again != null);
+        return new JSONObject().put("bus", on).put("why", on ? "" : theirs ? m.why(What.rpm) : say).put("again", again != null).put("sw", theirs || !own ? 0 : off ? 1 : 2);
     }
 
     void again() { Runnable r = again; if (r != null) r.run(); }
