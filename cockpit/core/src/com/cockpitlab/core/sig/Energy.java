@@ -25,6 +25,8 @@ public final class Energy {
     private static final long LONG = 30 * 60000;
     /** 挡位、车速、电源每秒都会再报一遍，这么久没有就是不知道 */
     private static final long FRESH = 5000;
+    /** 停着、发动机没转，电池连着进电这么久，就当在充电。车报了插着枪的，不用等这么久 */
+    private static final long SURE = 10000, GUN = 3000;
     private static final double HOUR = 3600000;
     private static final int PARK = 1, DRIVE = 2;
 
@@ -139,9 +141,10 @@ public final class Energy {
     private int k;
     /** mark 是这次停车里上一次重新听到时的数；parkWas、driveWas 是可能开始充电那一刻的数 */
     private Sum park, drive, charge, mark, parkWas, driveWas;
-    /** plug 正在充电；off 电源关着；woke 刚开了电源；acWas 空调开着 */
-    private boolean plug, off, woke, acWas, dirty;
-    private double kw = Double.NaN, total, odo = Double.NaN;
+    /** plug 正在充电；gun 这次充电时车报过插着枪；off 电源关着；woke 刚开了电源；acWas 空调开着 */
+    private boolean plug, gun, off, woke, acWas, dirty;
+    /** pace 是这一分钟充电的平均功率 */
+    private double kw = Double.NaN, pace = Double.NaN, total, odo = Double.NaN;
     /** 电量 1% 合多少千瓦时，用车自己报的两个数除出来 */
     private double per = Double.NaN;
     /** heard 是算到哪一刻了，told 是最后一行电流的时刻 */
@@ -172,7 +175,8 @@ public final class Energy {
         while (flow.size() > 2 && flow.get(1)[0] <= at - 3000) flow.remove(0);
         double e = kw * dt / HOUR;
         dirty = true;
-        if (plug) { charge.add(e, dt); return; }
+        // 插着没在充的时间不算进“充了多久”
+        if (plug) { charge.add(e, e < 0 ? dt : 0); return; }
         if (k == PARK && park != null) park.add(e, dt);
         // 短短停一下还是同一次行驶，停着时用的也算
         if (k != 0 && drive != null) drive.add(e, dt);
@@ -197,7 +201,7 @@ public final class Energy {
         double soc = num(l, "soc"), eng = num(l, "eng");
         way(num(l, "odo"));
         meters(l, now);
-        plug(eng, now);
+        plug(l, eng, now);
         Sum s = sum();
         if (Double.isNaN(s.soc) && s.ms < 120000) s.soc = soc;
         if (l.at("kwh") > kwhAt && soc >= 5 && num(l, "kwh") > 0) { kwhAt = l.at("kwh"); per = num(l, "kwh") / soc; }
@@ -205,6 +209,7 @@ public final class Energy {
         if (now - heard < GAP && !Double.isNaN(kw)) use.put("kw", r(mean(), 100));
         part(l, now);
         sums(s, soc * per, eng == 0);
+        if (plug) full(l, soc, now);
         useAt = now;
         return use;
     }
@@ -280,19 +285,28 @@ public final class Energy {
         if (back && k == PARK && mark != null) again();
     }
 
-    /** 停着、发动机没转，电池一直在进电，就是插着充电 */
-    private void plug(double eng, long now) {
-        boolean in = k == PARK && eng == 0 && now - heard < GAP && mean() < -.5;
+    /**
+     * 停着、发动机没转，电池一直在进电，就是插着充电。宁可不认：发动机转着往回充的、对外放电的都不算。
+     * 车报插着枪的认得快，充满了、还没开始充也算插着；拔了马上结束。没报过这个，就只看电往哪边走
+     */
+    private void plug(Live l, double eng, long now) {
+        double g = num(l, "plug");
+        boolean still = k == PARK && (eng == 0 || Double.isNaN(eng) && g > 0) && !(now - l.at("rpm") < FRESH && num(l, "rpm") > 300),
+            heard = now - this.heard < GAP, in = still && heard && mean() < -.5,
+            held = still && g > 0 && !(heard && mean() > .5) && !(out.kw(now) >= .05);
         if (plug) {
-            if (in) took = now;
-            if (!(eng == 0) || now - took > 60000) plug = false;
-        } else if (!in) parkWas = null;
+            if (in || held) took = now;
+            if (!still || gun && g == 0 || now - took > 60000) plug = gun = false;
+            else if (g > 0) gun = true;
+            if (in) pace = Double.isNaN(pace) ? -mean() : pace + (-mean() - pace) / 60;
+        } else if (!in && !held) parkWas = null;
         else if (parkWas == null) {
             parkWas = park.copy();
             driveWas = drive == null ? null : drive.copy();
             took = now;
-        } else if (now - took >= 20000) {
-            // 这二十秒先算进停车里了，挪过来
+            pace = Double.NaN;
+        } else if (now - took >= (held ? GUN : SURE)) {
+            // 这几秒先算进停车里了，挪过来
             if (charge == null) charge = new Sum();
             charge.add(park, parkWas);
             parkWas.seen = park.seen;
@@ -300,8 +314,28 @@ public final class Energy {
             drive = driveWas;
             parkWas = null;
             plug = true;
+            gun = g > 0;
             took = now;
         }
+    }
+
+    /**
+     * 充电时还要多少分钟。车报了就照它的；没报就按最近的功率和还差多少电算，about 说明是算出来的。
+     * 快充到八成以后会慢很多，不能照现在的功率往后推，所以八成以前只说到八成
+     */
+    private void full(Live l, double soc, long now) {
+        if (gun) use.put("gun", 1);
+        long at = Math.min(l.at("chgHour"), l.at("chgMin")), ago = now - Math.max(l.at("chgHour"), l.at("chgMin"));
+        double m = at > 0 && ago < LONG ? num(l, "chgHour") * 60 + num(l, "chgMin") - ago / 60000 : Double.NaN, kwh = per;
+        if (m >= 1) { use.put("full", Math.round(m)); return; }
+        // 车没报过一格电多少千瓦时，就看这次充进去的涨了几格
+        if (Double.isNaN(kwh) && charge != null && soc - charge.soc >= 2) kwh = charge.back / (soc - charge.soc);
+        int to = pace > 15 && soc < 80 ? 80 : 100;
+        m = (to - soc) * kwh / pace * 60;
+        if (!(m > 0) || !(pace > .3) || now - heard >= GAP || mean() > -.3) return;
+        use.put("full", Math.max(1, Math.round(m)));
+        use.put("about", 1);
+        if (to < 100) use.put("to", to);
     }
 
     // ------------------------------------------------------------ 说

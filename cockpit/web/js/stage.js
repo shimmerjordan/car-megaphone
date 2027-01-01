@@ -1,4 +1,4 @@
-/* 一块屏的画面，从下往上叠：会动的背景（默认关着）、整屏的一张（不动的底子加慢变的字）、三维车、压在车上的字、会动的小块、自绘的组件。仪表和 HUD 都用它。
+/* 一块屏的画面，从下往上叠：会动的背景（默认关着）、充电画面里会动的几块、整屏的一张（不动的底子加慢变的字）、三维车、压在车上的字、会动的小块、自绘的组件。仪表和 HUD 都用它。
    规矩只有一条：看得见的东西变了才画。车停着没事的时候，一笔都不画。
    仪表可以只用主题，也可以在主题上、背景上或者透明底上摆组件；HUD 只有组件。 */
 'use strict';
@@ -18,11 +18,11 @@ function Tape() {
   return f => { l = []; f(me); return l.join(); };
 }
 function Stage(host, which, opt) {
-  opt = opt || {}; const hud = which === 'hud', W = hud ? 480 : 1920, H = hud ? 240 : 720, base = opt.base || '/', D = Live.D, me = {which, W, H, fps: 0, host, D, set: {}, view: 'drive', edit: !!opt.edit, fine: hud && opt.edit ? 2 : 1, sweep: 0, boot: 1, draws: 0, idle: false};
+  opt = opt || {}; const hud = which === 'hud', W = hud ? 480 : 1920, H = hud ? 240 : 720, base = opt.base || '/', D = Live.D, me = {which, W, H, fps: 0, host, D, set: {}, view: 'drive', edit: !!opt.edit, fine: hud && opt.edit ? 2 : 1, sweep: 0, boot: 1, draws: 0, idle: false, charging: false};
   const el = (t, c) => { const e = document.createElement(t); e.className = c; e.style.position = 'absolute'; e.style.left = e.style.top = '0'; host.appendChild(e); return e; }, cv = (c, w, h) => { const e = el('canvas', c); e.width = w || 16; e.height = h || 16; return e; }, log = t => { if (window.Bridge && Bridge.log) Bridge.log(t); };
   const ask = (n, v) => { if (!me.edit && window.Bridge && Bridge[n]) Bridge[n](v); };
   host.style.cssText += ';position:relative;z-index:0;width:' + W + 'px;height:' + H + 'px;overflow:hidden';
-  const wallEl = cv('wall'), reelEl = el('div', 'reel'), pageEl = cv('page'), glEl = cv('gl'), overEl = cv('over'), bitsEl = el('div', 'bits');
+  const wallEl = cv('wall'), reelEl = el('div', 'reel'), flowEl = el('div', 'flow'), pageEl = cv('page'), glEl = cv('gl'), overEl = cv('over'), bitsEl = el('div', 'bits');
   const wallV = Soft.view(wallEl, true, true), pageV = Soft.view(pageEl, false, true), glV = Soft.view(glEl, true), overV = Soft.view(overEl), put = v => { if (v.push) v.push(); me.draws++; };
   const board = me.board = Board(host, me), TW = hud ? 40 : 104, TH = hud ? 16 : 20, tagEl = cv('tag', TW, TH), tagV = Soft.view(tagEl);
   reelEl.style.cssText = 'position:absolute;left:0;top:0;width:' + W + 'px;height:' + H + 'px;overflow:hidden;display:none'; wallV.style.width = W + 'px'; wallV.style.height = H + 'px'; wallV.style.display = pageV.style.display = glV.style.display = overV.style.display = tagV.style.display = 'none'; tagV.style.zIndex = 60; tagV.style.left = hud ? '170px' : (W - TW) / 2 + 'px'; tagV.style.top = hud ? '58px' : '100px';
@@ -101,9 +101,9 @@ function Stage(host, which, opt) {
 
   /* ---- 会动的小块：指针、车速、横条，每块一张刚好装得下的小画布。主题里写 {box: [x, y, 宽, 高], key, draw}，坐标还是整块屏的；
      key(D, S) 是取整以后写成的字，没变就不画，空的是现在不用显示 */
-  let bits = [];
+  let bits = [], flow = null, level = null;
   function pieces() {
-    bitsEl.innerHTML = ''; bits = (dials() && pick(th.fast) || []).map(p => { const c = document.createElement('canvas'), b = p.box; c.width = b[2]; c.height = b[3]; c.style.cssText = 'position:absolute;display:none;left:' + b[0] + 'px;top:' + b[1] + 'px'; bitsEl.appendChild(c); return {p, g: c.getContext('2d'), v: Soft.view(c), k: ''}; });
+    bitsEl.innerHTML = flowEl.innerHTML = ''; flow = dials() && th.flow ? th.flow(flowEl) : null; level = null; bits = (dials() && pick(th.fast) || []).map(p => { const c = document.createElement('canvas'), b = p.box; c.width = b[2]; c.height = b[3]; c.style.cssText = 'position:absolute;display:none;left:' + b[0] + 'px;top:' + b[1] + 'px'; bitsEl.appendChild(c); return {p, g: c.getContext('2d'), v: Soft.view(c), k: ''}; });
   }
   function moves() {
     for (const b of bits) {
@@ -111,6 +111,8 @@ function Stage(host, which, opt) {
       const f = g => { g.save(); g.clearRect(0, 0, w, h); g.translate(-x, -y); p.draw(g, D, me); g.restore(); cuts.forEach(n => { if (!n.win) Fade.cut(g, n, x, y); }); }; if (b.v.each) { b.v.each(f); me.draws++; } else { f(b.g); put(b.v); }
     }
   }
+  /* 充电画面底下的：电在走才挪；不走的时候，电量变了再摆一次 */
+  function run() { const s = D.chg.flow ? D.dt : 0; if (!flow || !s && D.soc === level) return false; level = D.soc; flow(s, D); return true; }
   /* 全部重画一遍：洞变了，字体刚装好 */
   const again = () => { stale = true; for (const b of bits) b.k = b.k && '?'; };
 
@@ -144,8 +146,8 @@ function Stage(host, which, opt) {
   let veil = 0; const light = () => { host.style.opacity = veil ? 0 : hud && me.set.hudDim || 1; };
   const full = me.full = () => !(document.fonts && document.fonts.status === 'loading') && !(me.box && car && !car.ready && !me.mapped) && !wait && !(wall && wallV.style.display === 'none' && me.set.motion === true && !tired && !me.wallError && (wallDef() || {}).fx);
   me.use = function () {
-    const id = THEMES[me.set.theme] ? me.set.theme : Object.keys(THEMES)[0]; L = Templates.now(which, me.set); bg = hud ? 'none' : L ? L.bg : 'theme'; board.set(L); me.id = hud ? me.set.hud : id; me.layout = L; looked = moved = 0;
-    const s = me.set, k = hud ? 'hud' : JSON.stringify([id, bg, s.photo, s.photoSrc, s.photoSkin, s.photoFx, s.wallDim, s.motion, s.clusterNav, reel()]); if (k !== themeKey) { if (!opt.now && !me.edit) { veil = performance.now(); host.style.transition = 'none'; light(); } themeKey = k; th = me.th = hud ? {} : THEMES[id]; cuts = []; cutKey = ''; retheme(); } dress3d(); syncMedia();
+    const id = THEMES[me.set.theme] ? me.set.theme : Object.keys(THEMES)[0]; L = me.charging ? null : Templates.now(which, me.set); bg = hud ? 'none' : L ? L.bg : 'theme'; board.set(L); me.id = hud ? me.set.hud : id; me.layout = L; looked = moved = 0;
+    const s = me.set, k = hud ? 'hud' : JSON.stringify([id, bg, s.photo, s.photoSrc, s.photoSkin, s.photoFx, s.wallDim, s.motion, s.clusterNav, me.charging, reel()]); if (k !== themeKey) { if (!opt.now && !me.edit) { veil = performance.now(); host.style.transition = 'none'; light(); } themeKey = k; th = me.th = hud ? {} : me.charging ? Charge(id) : THEMES[id]; cuts = []; cutKey = ''; retheme(); } dress3d(); syncMedia();
   };
   function retheme() {
     const n = ++turn, d = dials(), pic = (src, f) => { wait++; img(src, i => { if (n !== turn) return; wait--; stale = true; f(i); }); }; wait = 0; cam = me.scene = frame = null; pieces(); again(); ok = true; if (hud) return;
@@ -170,17 +172,21 @@ function Stage(host, which, opt) {
   };
 
   /* ---- 每一帧 */
-  let drawn = 0, moved = 0, tag = '', asked = false;
+  let drawn = 0, moved = 0, tag = '', asked = false, swap = false;
   /* 屏刷新两次画一次，一秒 27 次：针和条一步只走一两个点，再密也看不出来，省下的显卡留给原厂画面。跟不上时刷新三次画一次。只有亮起来那一下跟着屏走 */
   me.due = function () { const t = performance.now(); ticks++; pace(t); asked = opt.now || veil || me.boot < 1 || t - drawn >= (me.edit && window.calm || (me.slow ? 46 : 28)); return asked; };
-  me.frame = function () {
+  /* 充电画面画不出来就算了，退回主题，以后也不再换 */
+  let odd = false; me.frame = function () { try { once(); } catch (e) { if (!me.charging) throw e; odd = true; log('充电画面出错：' + e.message); me.charging = false; me.use(); } };
+  function once() {
     const go = asked || me.due(), t0 = performance.now(); asked = false; if (!go || !th || !ok) return; drawn = t0;
     const was = me.draws, n = car ? car.drawn : 0, rough = me.rough = D.off && D.real < (me.rough ? 48 : 40); me.view = me.force || (D.gear === 'P' || D.gear == null || D.anyOpen && D.real < 4 ? 'park' : rough ? 'trail' : 'drive');
-    look(t0); drift(t0); if (stale) still(); drive(t0); if (dials()) { slow(t0); moves(); } if (fresh) page(); const b = board.frame(D); label();
+    /* 插上枪、停稳了，仪表换成充电画面；拔了、要走了马上换回来。什么时候算，看 live.js 的 charging */
+    const c = !hud && !me.edit && !me.test && !odd && D.chg.on && me.set.charge !== false; if (c !== me.charging) { me.charging = c; swap = true; me.use(); }
+    look(t0); drift(t0); if (stale) still(); drive(t0); if (dials()) { slow(t0); moves(); } if (fresh) page(); const b = run() | board.frame(D); label();
     if (b || me.draws !== was || car && car.drawn !== n || !moved) moved = t0; me.idle = t0 - moved > 3000;
-    /* 亮起来的头一秒多：表走一个来回，会动的背景从左到右亮。写出来的数不跟着走 */
-    me.boot = opt.now || me.edit || !bootAt ? 1 : Math.min(1, (t0 - bootAt) / 1700); me.sweep = me.boot < 1 ? Math.sin(Math.PI * me.boot) : 0; if (veil) me.boot = 0; if (veil && (full() || t0 - veil > 4000)) { veil = 0; bootAt = t0; host.style.transition = 'opacity .3s'; light(); } busy += performance.now() - t0; done++;
-  };
+    /* 亮起来的头一秒多：表走一个来回，会动的背景从左到右亮。写出来的数不跟着走。和充电画面换来换去时不走 */
+    me.boot = opt.now || me.edit || !bootAt ? 1 : Math.min(1, (t0 - bootAt) / 1700); me.sweep = me.boot < 1 ? Math.sin(Math.PI * me.boot) : 0; if (veil) me.boot = 0; if (veil && (full() || t0 - veil > 4000)) { veil = 0; bootAt = swap ? t0 - 1700 : t0; swap = false; host.style.transition = 'opacity .3s'; light(); } busy += performance.now() - t0; done++;
+  }
   let old = false; /* 连不上车时，留着的油量、里程是旧的：整个画面暗下来 */
   function label() {
     const o = D.faded && !opt.quiet; if (o !== old) { old = o; host.style.filter = o ? 'brightness(.6)' : ''; } const t = me.edit || opt.quiet ? '' : D.demo ? '演示数据' : !D.live && Live.mode && !hud ? '没有实车数据' : ''; if (t === tag) return; tag = t; tagV.style.display = t ? '' : 'none'; if (!t) return;

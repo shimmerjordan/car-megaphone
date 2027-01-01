@@ -26,7 +26,7 @@ final class EnergyTests {
         Energy e = new Energy();
         long now = 100000;
         String gear = "P";
-        double kw = .5, v, ign = 4, eng, soc = 90, odo = 1000, ac, low = .36, out;
+        double kw = .5, v, ign = 4, eng, soc = 90, odo = 1000, ac, low = .36, out, gun = Double.NaN;
         final double[] used = new double[3], told = new double[3];
         /** same 电流没变，所以不写；mute 连别的也不写了；gone 日志断了 */
         boolean same, mute, gone;
@@ -60,7 +60,8 @@ final class EnergyTests {
             if (gear != null) l.text("gear", gear, now);
             l.put("speed", v, now);
             l.put("ignition", ign, now);
-            l.put("eng", eng, now);
+            if (eng >= 0) l.put("eng", eng, now);
+            if (gun >= 0) l.put("plug", gun, now);
             l.put("soc", soc, now);
             l.put("odo", Math.floor(odo * 10) / 10, now);
             u = e.tick(l, now);
@@ -223,21 +224,21 @@ final class EnergyTests {
                 near(.01, r.n("kwh"), .005);
                 eq(0, r.u.get("min"));
             });
-            g.test("插着充电：停着、发动机没转、连着进电二十秒才算，充的另算，不说还能用多久", () -> {
+            g.test("插着充电：停着、发动机没转、连着进电十秒才算，充的另算，不说还能用多久", () -> {
                 Rig r = new Rig().use(1).go(361);
-                r.use(-7).go(15).is("park");
-                r.use(1).go(5).use(-7).go(25).is("charge");
-                near(.045, r.n("kwh"), .01);
-                r.go(1780);
+                r.use(-7).go(8).is("park");
+                r.use(1).go(5).use(-7).go(15).is("charge");
+                near(.027, r.n("kwh"), .01);
+                r.go(1790);
                 near(3.51, r.n("kwh"), .02);
                 near(7, r.n("avg"), .05);
                 near(-7, r.n("kw"), .01);
                 eq(30, r.u.get("min"));
                 r.no("left", "back");
-                // 拔了一分钟以后，说回这次停车的：充进去的不在里面，那 15 秒没认成充电的还在
+                // 拔了一分钟以后，说回这次停车的：充进去的不在里面，那 8 秒没认成充电的还在
                 r.use(1).go(70).is("park");
                 near(.1, r.n("kwh"), .02);
-                near(.03, r.n("back"), .005);
+                near(.016, r.n("back"), .005);
                 r.use(-7).go(330).is("charge");
                 near(3.51 + .64, r.n("kwh"), .03);
                 // 发动机转起来往回充的不算
@@ -247,6 +248,97 @@ final class EnergyTests {
                 r.eng = 0;
                 r.use(18).drive(60, 120).is("drive");
                 near(.05, r.n("back"), .06);
+            });
+            g.test("宁可不认：在 D 挡、开着、发动机转着、不知道发动机转没转、断断续续进电，都不算充电", () -> {
+                Rig r = new Rig().use(-7);
+                r.gear = "D1";
+                r.go(120).is("drive");
+                r = new Rig().use(-20).drive(60, 120);
+                r.is("drive");
+                r = new Rig().use(-7);
+                r.eng = 2;
+                r.go(120).is("park");
+                // 发动机报的是停着，转速却有数
+                r = new Rig().use(-7);
+                for (int i = 0; i < 60; i++) { r.l.put("rpm", 1150, r.now); r.go(1).is("park"); }
+                r = new Rig().use(-7);
+                r.eng = -1;
+                r.go(120).is("park");
+                r = new Rig();
+                for (int i = 0; i < 20; i++) r.use(-7).go(6).use(1).go(5).is("park");
+                // 正充着，挂上挡走了：马上不算
+                r = new Rig().use(-7).go(30);
+                r.is("charge");
+                r.use(18).drive(20, 4).is("drive");
+            });
+            g.test("车报了插着枪：三秒就认，没开始充、充满了也算插着；拔了马上结束；对外放电不算", () -> {
+                Rig r = new Rig().use(.1);
+                r.gun = 0;
+                r.go(61).is("park");
+                r.gun = 1;
+                r.go(2).is("park");
+                r.go(4).is("charge");
+                eq(1, r.u.get("gun"));
+                r.go(300).is("charge");
+                // 插着没充的时间不算
+                eq(0, r.u.get("min"));
+                r.no("full");
+                r.use(-7).go(125).is("charge");
+                eq(2, r.u.get("min"));
+                r.gun = 0;
+                r.go(1).is("park");
+                // 不知道发动机转没转，车说插着枪，也认
+                r = new Rig().use(-7);
+                r.eng = -1;
+                r.gun = 1;
+                r.go(6).is("charge");
+                // 对外放电也要插枪：往外给的多、或者对外放电的数在动，都不算
+                r = new Rig().use(1.8);
+                r.gun = 1;
+                r.go(120).is("park");
+                r = new Rig().use(.3).go(60);
+                r.out = 1.8;
+                r.go(60);
+                r.gun = 1;
+                r.go(30).is("park");
+                // 没报过插枪的，一直是零也不妨碍按电流认
+                r = new Rig().use(-7);
+                r.gun = 0;
+                r.go(15).is("charge");
+                r.no("gun");
+            });
+            g.test("还要多久：车报的先用，会自己往下减；没报就按功率算，写明是算的；快充八成以前只说到八成", () -> {
+                Rig r = new Rig().use(-6);
+                r.soc = 50;
+                r.go(20).is("charge");
+                r.no("full");
+                // 一格 0.37 千瓦时，差 50 格，6 千瓦
+                r.l.put("kwh", 18.5, r.now);
+                r.go(2);
+                near(185, r.n("full"), 2);
+                eq(1, r.u.get("about"));
+                r.no("to");
+                r.use(-60).go(600);
+                near(30 * .37 / 60 * 60, r.n("full"), 1.5);
+                eq(80, r.u.get("to"));
+                r.soc = 85;
+                r.go(2).no("to");
+                near(15 * .37 / 60 * 60, r.n("full"), 1.5);
+                r.l.put("chgHour", 1, r.now);
+                r.l.put("chgMin", 20, r.now);
+                eq(80, r.go(1).u.get("full"));
+                r.no("about", "to");
+                near(70, r.go(600).n("full"), 1);
+                // 充完了：不再说还要多久
+                r.l.drop("chgHour");
+                r.use(0).go(30).is("charge");
+                r.no("full");
+                // 一格多少没报过，涨了两格以后自己算得出
+                r = new Rig().use(-7.4);
+                r.soc = 40;
+                r.go(360).no("full");
+                r.soc = 42;
+                near(58 * .37 / 7.4 * 60, r.go(1).n("full"), 12);
             });
             g.test("正充着电，日志断了很久：回来不出错，当成新的一次停车，再充再认", () -> {
                 Rig r = new Rig().use(1).go(361).use(-7).go(60);
