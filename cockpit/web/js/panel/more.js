@@ -7,7 +7,7 @@
   /* ---- 导航：下一个路口。没在导航时写车速和限速 */
   Mods.nav = m => {
     /* 矮的一排；宽的左图右字；窄的图和距离在上；竖长的从上往下 */
-    const kind = m.h <= 3.9 ? 'small' : m.h - 3.9 >= m.w * .49 ? 'col' : m.w >= 11 ? 'big' : 'tall', big = kind !== 'small', side = kind === 'big' || !big, a = {small: min(m.h * .86, m.w * .32), col: min(m.w, m.h - 3.9), big: min(m.h, m.w * .4), tall: min(m.h - 2.6, m.w * .46)}[kind], tw = side ? m.w - a - .4 : m.w - .2;
+    const kind = m.h <= 3.9 ? 'small' : m.h - 3.9 >= m.w * .49 ? 'col' : m.w >= 11 ? 'big' : 'tall', big = kind !== 'small', side = kind === 'big' || !big, a = {small: min(m.h * .86, m.w * .32), col: min(m.w, m.h - 3.9), big: min(m.h, m.w * .4), tall: min(m.h - 2.85, m.w * .46)}[kind], tw = side ? m.w - a - .4 : m.w - .2;
     const f = {small: min(m.h * .36, tw * .27), col: min(1.5, tw * .25), big: min(m.h * .4, tw * .27), tall: min(a * .62, (m.w - a) * .28)}[kind], z = big ? lim(f / 2.15, .78, 1.5) : 1; cls(m, kind); size(m, f); m.q.css('--z', z.toFixed(2));
     const box = `<div class=tu data-r=tu style="width:${kind === 'col' ? '100%' : RE(a)};height:${a.toFixed(2)}rem;font-size:${min(1.1, a * .28).toFixed(2)}rem">`;
     const r = K.fill(m.e, `<div class="go no" data-r=go>${box}</div><div class=tx><div class=ds><b class=nu data-r=d>--</b><i class=un data-r=du></i><span class=wd data-r=wd></span></div><div class=rd data-r=rd></div>`
@@ -38,6 +38,8 @@
   /* ---- 歌。封面 live.js 已经取好了；歌词跟着进度走 */
   const keys = () => `<div class=ct>${btn('music:prev', K.icon('prev'))}${btn('music:play', K.icon('play', 'i1') + K.icon('pause', 'i2'), 'pp')}${btn('music:next', K.icon('next'))}</div>`, music = {music: a => K.call({act: 'music', do: a}).then(r => { if (r.error) Panel.say(r.error); })};
   /* 没有歌名：没在放，还是没给读通知的权限。没权限也切不了歌，按键换成去给 */
+  /* 去座舱的别的页：先退出整屏，那边要靠侧栏回来 */
+  const leave = to => { const G = K.mega(); if (G && G.go) { G.full(false); G.go(to); } };
   const hush = D => { const t = Date.now(); if (D.live && !(t - hush.at < (hush.ask ? 1e4 : 6e4))) { hush.at = t; K.call({act: 'state'}).then(s => { hush.ask = (s.sources || []).some(x => /读取通知/.test(x.state || '')); }); } return hush.ask ? '看不到歌名' : '没有在放歌'; };
   Mods.song = m => {
     const tall = m.h > 4.4 && m.h > m.w * .85, sq = !tall && m.h > 3.72 && m.w < 8, wide = !tall && !sq && m.w > 5.4, low = m.h < 2.7, ly = tall ? m.h - 4.6 >= 2.2 : sq || wide && m.h > 4.2, cv = tall ? min(m.w, m.h * .49, m.h - (ly ? 4.6 : 3.3)) : sq ? min(1.9, m.h - 2.9) : min(m.h, m.w * .42); cls(m, tall ? 'tall' : sq ? 'sq' : wide ? 'wide' : 'small', low ? 'low' : ''); size(m, .5); m.q.css('--cv', RE(cv));
@@ -63,12 +65,12 @@
   /* ---- 照片：只放图片，不放视频。下一张读好了才换，旧的马上放掉 */
   let album = null; const photos = () => album && Date.now() - album.at < 60000 ? Promise.resolve(album.l) : K.call({act: 'photos'}).then(r => { const l = (r.list || []).filter(q => q.kind !== 'vid').map(q => q.url || `/media/${encodeURIComponent(q.name)}?v=${r.ver || 0}`); album = {at: Date.now(), l}; return l; });
   Mods.photo = m => {
-    const hw = Math.round(min(m.w * .84, (m.h - .9) * 2 / .88) * 100) / 100, r = K.fill(m.e, `<div class=ph data-r=ph></div><div class=nop data-r=no>${Skins.plinth(m.style, m.w / m.h)}<div class=car style="background-image:url(art/panel/${m.set}-hero.webp);width:${hw}rem;height:${hw / 2}rem"></div><span>${m.w > 7.3 ? '在「设置」的轮播里加照片，这里就换着放' : m.w > 3.6 ? '在「设置」里加照片' : ''}</span></div>`), gap = (m.p.every || 20) * 1000; let l = null, i = -1, at = 0, now = null, busy = false, dead = false;
+    const hw = Math.round(min(m.w * .84, (m.h - .9) * 2 / .88) * 100) / 100, r = K.fill(m.e, `<div class=ph data-r=ph></div><div class=nop data-r=no>${Skins.plinth(m.style, m.w / m.h)}<div class=car style="background-image:url(art/panel/${m.set}-hero.webp);width:${hw}rem;height:${hw / 2}rem"></div><span>${m.w > 7.3 ? '点一下去「设置」，在「图片和视频」里加照片' : m.w > 3.6 ? '去「设置」加照片' : ''}</span></div>`), gap = (m.p.every || 20) * 1000; let l = null, i = -1, at = 0, now = null, busy = false, dead = false;
     photos().then(x => { l = x; r.no.show(!x.length); });
     return {s() {
       if (!l || !l.length || busy || now && (l.length < 2 || performance.now() - at < gap)) return; busy = true; i = (i + 1) % l.length; const e = new Image();
       e.onload = () => { busy = false; if (dead) return; at = performance.now(); const old = now; now = e; r.ph.e.appendChild(e); e.offsetWidth; e.className = 'on'; if (old) setTimeout(() => old.remove(), 700); }; e.onerror = () => { busy = false; l.splice(i--, 1); r.no.show(!l.length); }; e.src = l[i];
-    }, off() { dead = true; r.ph.e.textContent = ''; }, do: {next: () => { at = -1e9; }}, tap: 'next'};
+    }, off() { dead = true; r.ph.e.textContent = ''; }, do: {next: () => { if (l && !l.length) leave('set'); at = -1e9; }}, tap: 'next'};
   };
 
   /* ---- 摄像头。画面由车机垫在网页下面，有画面了那一格就挖空 */
@@ -79,7 +81,7 @@
     /* 没有画面的原因：写不下先去掉图标，再缩字，还不行就只剩图标。几格一样就合成一句 */
     const up = m.e.classList.contains('tr') ? 1 : .6, put = (i, t, h) => { const p = r['p' + i], s = r['t' + i], R = Panel.rem(), big = x => s.e.offsetHeight > x * R; let f = .36; s.set(t).css('font-size', f + 'rem'); if (h > 1.9 && (!t || !big(h - 2.05))) { p.on('bare'); return; } p.on('bare', 1); while (big(h - up) && f > .22) s.css('font-size', RE(f -= .02)); if (big(h - up)) { s.set(''); p.on('bare', h < 1.9); } };
     const draw = () => { const one = k > 1 && why[0] && why.every(t => t === why[0]); m.q.on('same', one); if (one) put(k, why[0], m.h); else why.forEach((t, i) => put(i, t, h)); }; draw();
-    return {eyes: l.map((seat, i) => ({seat, e: r['e' + i].e})), said(i, t) { why[i] = t; r['e' + i].on('wait', t); draw(); }, do: {go() { const q = /“(影像|设置)”/.exec(why), G = K.mega(); if (q && G && G.go) G.go(q[1] === '影像' ? 'eyes' : 'set'); }}, tap: 'go'};
+    return {eyes: l.map((seat, i) => ({seat, e: r['e' + i].e})), said(i, t) { why[i] = t; r['e' + i].on('wait', t); draw(); }, do: {go: () => leave(/“设置”/.test(why) ? 'set' : 'eyes')}, tap: 'go'};
   };
 
   /* ---- 鸣野的功能。在电脑上单独打开就摆几个样子 */

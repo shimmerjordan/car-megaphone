@@ -83,7 +83,7 @@ const Panel = (function () {
   }
   let tt = 0; me.say = t => { const e = $('#toast'); e.textContent = t; e.className = 'on'; clearTimeout(tt); tt = setTimeout(() => { e.className = ''; }, 2600); };
   /* 右上角有画面时，全屏按钮垫一块底才看得清 */
-  const full = new K.Ref($('#full')), fullAt = () => full.on('on', cur.l.some(m => m.e.classList.contains('tr') && (m.k === 'photo' || m.k === 'cam' || m.k === 'song' && (cfg.style === 'stone' || cfg.style !== 'sand' && D.music.pic))));
+  const full = new K.Ref($('#full')), fullAt = () => full.on('on', cur.l.some(m => m.e.classList.contains('tr') && (m.e.querySelector('.ph img,.eye:not(.wait)') || m.k === 'song' && (cfg.style === 'stone' || cfg.style !== 'sand' && D.music.pic))));
   const fullNow = () => { const g = K.mega(); return g ? g.isFull() : !!document.fullscreenElement; }, fullIcon = () => { $('#full').innerHTML = K.icon(fullNow() ? 'less' : 'full'); };
   $('#full').onclick = () => { const g = K.mega(); if (g) g.full(!g.isFull()); else if (document.fullscreenElement) document.exitFullscreen(); else if (root.requestFullscreen) root.requestFullscreen().catch(() => {}); setTimeout(fullIcon, 60); };
   window.megaChanged = () => { fullIcon(); for (const id in pages) pages[id].l.forEach(m => { if (m.i.mega) m.i.mega(); }); };
