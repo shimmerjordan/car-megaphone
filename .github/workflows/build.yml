@@ -62,6 +62,7 @@ jobs:
           # 座舱读总线、录像的那几组卡时间，单独用一台机器
           - {name: 座舱 1/2, tools: jar28, run: 'bash cockpit/test.sh rest'}
           - {name: 座舱 2/2, tools: jar28, run: 'bash cockpit/test.sh live'}
+          - {name: 座舱面板, tools: chrome, run: 'bash cockpit/test.sh panel', shots: panel}
     steps:
       - uses: actions/checkout@v7
         with: {fetch-depth: 0}

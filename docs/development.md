@@ -39,7 +39,7 @@
 export $(bash tools/get-tools.sh)      # 下载 Android 接口包、打包工具、和车机同版本的 Chromium 66
 bash tools/build-phone.sh              # 先打包手机端，它会放进车机端
 bash tools/build-car.sh car-megaphone.apk
-bash tools/test.sh                     # 全部测试，约六分钟
+bash tools/test.sh                     # 全部测试，约十二分钟
 ```
 
 - 只运行一部分：`phone/test.sh` 后加 `logic` 或 `ui`，`car/test.sh` 后加 `logic`、`channel` 或 `ui`

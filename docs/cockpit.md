@@ -36,12 +36,14 @@
 ## 测试
 
 ```bash
-export $(bash tools/get-tools.sh jar28)
-bash cockpit/test.sh                            # 全部，约四分钟；rest、live 是分开的两半
+export $(bash tools/get-tools.sh jar28 chrome)
+bash cockpit/test.sh                            # 全部，约七分钟；rest、live、panel 是分开的三份
 python cockpit/tools/build.py test '环视.*'      # 只跑名字对得上的几组
 ```
 
-车机的网页内核是 Chrome 66，不认识的写法会在 `check` 里查出来。
+车机的网页内核是 Chrome 66，不认识的写法会在 `check` 里查出来。仪表、HUD、影像、设置四页在 `car/test.sh ui` 里点，面板在 `cockpit/test.sh panel` 里点。
+
+`cockpit/tools/smoke.py` 在安卓 9 的车机模拟器上跑真的安装包，接一辆假车。流水线里不跑它，改了和系统打交道的地方要自己跑。
 
 ## 更多
 
