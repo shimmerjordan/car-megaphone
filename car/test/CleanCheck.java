@@ -77,17 +77,22 @@ public class CleanCheck {
         check(hit > 20000 && hit < 190000, "二十万个拼出来的词，和从头比到尾的结果一样，该去掉的 " + hit + " 个");
     }
 
-    /** 黑匣子一份几十万行，车机上不能算太久 */
+    /** 一包里的黑匣子加起来几十万行，车机上不能算太久。一份最多 3 MB（BlackBox.MAX），所以一份一份地算，和真的一样 */
     static void fast() {
-        StringBuilder b = new StringBuilder();
         Random r = new Random(3);
-        int rows = 300000;
-        for (int i = 0; i < rows; i++) b.append(CAR[r.nextInt(CAR.length)]).append(' ').append(r.nextInt(100000)).append('\n');
-        String s = b.toString();
-        Clean.tape(s.substring(0, 2000000));
-        long t = System.nanoTime();
-        String o = Clean.tape(s);
-        long ms = (System.nanoTime() - t) / 1000000;
-        check(o.equals(s) && ms < 2500, rows / 10000 + " 万行黑匣子用了 " + ms + " 毫秒");
+        int rows = 300000, files = 8;
+        long all = 0;
+        boolean same = true;
+        for (int f = 0; f <= files; f++) {
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < rows / files; i++) b.append(CAR[r.nextInt(CAR.length)]).append(' ').append(r.nextInt(100000)).append('\n');
+            String s = b.toString();
+            long t = System.nanoTime();
+            String o = Clean.tape(s);
+            if (f > 0) all += System.nanoTime() - t;        // 头一份让 Java 热起来，不算时间
+            same &= o.equals(s);
+        }
+        long ms = all / 1000000;
+        check(same && ms < 2500, rows / 10000 + " 万行黑匣子用了 " + ms + " 毫秒");
     }
 }
