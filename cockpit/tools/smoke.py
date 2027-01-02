@@ -3,8 +3,8 @@
 开关仪表盘、进程坏了自己回来、换新版这些，tools/smoke-cockpit.js 已经看过，这里没有。
 
   python cockpit/tools/smoke.py 车机.apk              全部，除了 soak
-  python cockpit/tools/smoke.py 车机.apk heat ring    只看这几样：heat media motion charge music navi can feeder why ring lamp cams jam ball
-                                                      howl capture gone crash pages phone phoneeye boot
+  python cockpit/tools/smoke.py 车机.apk heat ring    只看这几样：heat media motion charge music navi can feeder why ring lamp strip cams jam ball
+                                                      howl capture gone crash pages setup phone phoneeye boot
   python cockpit/tools/smoke.py 车机.apk soak         投着两块屏放 33 分钟，一分钟记一次内存、线程、打开的文件、处理器，看有没有漏
   python cockpit/tools/smoke.py - heat                不重装，用模拟器里已经有的，数据清空重来
 
@@ -1044,6 +1044,59 @@ def lamp(q):
     open_app()
 
 
+def strip(q):
+    """仪表上的转向小窗压住了车速，就在小窗上沿补一条：数跟着变，没压住的没有，回正就收"""
+    opts = lambda **k: do('camSet', set=k)
+    at = lambda: next((x[1:] for x in windows() if x[0] == DASH), None)
+    bar = lambda: json.loads(DIAL.run("JSON.stringify((e => e && e.style.display !== 'none' ? [e.style.left, e.style.top, e.offsetWidth || e.width, e.offsetHeight || e.height].map(x => parseInt(x)) : null)(document.querySelector('.kmh')))"))
+    around(q)
+    page('eyes')
+    say(wait(lambda: len(tiles()) == 4 and not any(x[0] for x in tiles().values()), 60, .3), '影像页四路都有画面', tiles())
+    do('camSure')
+    plain()
+    cast()
+    opts(turn=True, turnAt='cluster', turnKeep=0, turnPos='side', turnSize=1)
+    leave()
+    q.gear('D')
+    q.say('speed', 83)
+    say(wait(lambda: all(runs()[k]['live'] for k in ('left', 'right')), 40), '开着车，左右两路先热着', runs())
+    time.sleep(8)
+    ink = lambda b: pixels('cluster', (b[0], b[1], b[0] + b[2], b[1] + b[3]))
+    for look_, what, sides in (({'cluster': '', 'theme': 'titan'}, '泰坦', '左'), ({'cluster': '', 'theme': 'offroad'}, '越野', '右'), ({'cluster': 'music'}, '音乐歌词', '右')):
+        do('web', set=look_)
+        time.sleep(4)
+        for name in '左右':
+            q.say('speed', 83)
+            q.turn(name)
+            w = wait(at, 8, .05)
+            b = wait(bar, 1.5, .05)
+            time.sleep(1.2)
+            look(f'车速条-{what}-{name}')
+            if name not in sides:
+                say(w and not b and not bar(), f'{what}，打{name}转：车速没压住，不补', f'{w} {b}')
+            elif say(w and b, f'{what}，打{name}转：小窗上沿补了一条车速', f'{w} {b}'):
+                say(w[0] < b[0] and b[0] + b[2] < w[2] and 0 <= w[1] - b[1] - b[3] < 20, '它贴着小窗上沿，在小窗正中', f'小窗 {w}，条 {b}')
+                one = ink(b)
+                q.say('speed', 107)
+                time.sleep(1)
+                say(apart(one, ink(b), 40) > .02, '车速变了，条上的数跟着变', apart(one, ink(b), 40))
+                look(f'车速条-{what}-{name}-107')
+            q.turn('')
+            t = time.time()
+            shut = wait(lambda: not bar(), 5, .03)
+            t = time.time() - t
+            say(shut and t < 1.5, f'{what}，{name}转回正：{t:.1f} 秒后没有了' if b else f'{what}，{name}转回正', f'{t:.1f} {bar()} {windows()}')
+            wait(lambda: not windows(), 6, .1)
+            time.sleep(1)
+    plain()
+    opts(turn=False, turnAt='both')
+    opts(ring=False)
+    do('stop', out='cluster')
+    q.gear('P')
+    q.say('speed', 0)
+    open_app()
+
+
 def why(q):
     """没有画面时说清卡在哪；要先敲门的防火墙；应用突然没了，下次启动收拾干净。以前来过画面的就不敲门了，所以排在别的环视前面"""
     words = lambda: [x[0] for x in tiles().values()]
@@ -1947,6 +2000,15 @@ def pages(q):
         note(f'{who}，每换 10 次量一回：' + '、'.join(f'{x:.0f}' for x in l) + ' MB')
     note(f'内核另外留着的图片缓存：{rows[0][2]:.0f} → {rows[-1][2]:.0f} MB')
     say(most <= 4, '最多留着三页，加上正看着的', most)
+    r = json.loads(APP.run("""(async () => { const nap = ms => new Promise(ok => setTimeout(ok, ms)), bad = [];
+      for (const id of ['panel', 'cluster', 'hud', 'eyes', 'set']) for (let ms = 0; ms <= 300; ms += 20) {
+        deckSide('talk'); deckAge(true); await nap(40); deckGo(id); await nap(ms);
+        try { deckSide('talk'); } catch (e) { bad.push(id + ' ' + ms + ' ' + e.message); }
+        await nap(30); if (tab === 'deck' || DK.frame || !document.querySelector('#view').children.length) bad.push(id + ' ' + ms + ' 没换过去');
+      } return JSON.stringify(bad); })()"""))
+    say(not r, '一页刚开始打开就换去喊话那边，80 次都换过去了', r)
+    for x in names:
+        go(x)
     APP.run("deckSide('talk'); 1")
     n = kept()
     time.sleep(66)
@@ -1957,6 +2019,130 @@ def pages(q):
     n = kept()
     leave()
     say(n and wait(lambda: not kept() and there() <= 1, 10), '界面收起来，留着的马上拿掉，只剩正看着的那一页', f'{n} → {kept()}，{there()}')
+
+
+def finger(sel, text=''):
+    """手指点网页里的一样东西：上面写着 text 的头一个。先找喊话这边的，没有再找座舱那一页里的。返回“”，或者为什么没点成"""
+    r = APP.run("""((sel, text) => { const f = DK.frame, pick = d => [].filter.call(d.querySelectorAll(sel), e => e.getBoundingClientRect().width && e.textContent.indexOf(text) >= 0)[0];
+      let d = document, o = {left: 0, top: 0}, e = pick(d); if (!e && f) { o = f.getBoundingClientRect(); d = f.contentDocument; e = pick(d); }
+      if (!e) return '没有';
+      const s = e.getBoundingClientRect(); if (s.top < 0 || o.top + s.bottom > innerHeight) e.scrollIntoView({block: 'center'});
+      const b = e.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+      let t = document.elementFromPoint(o.left + x, o.top + y); if (t === f && d !== document) t = d.elementFromPoint(x, y);
+      return t && e.contains(t) ? JSON.stringify([(o.left + x) * devicePixelRatio, (o.top + y) * devicePixelRatio]) : '被盖住了：' + (t && (t.className || t.tagName)); })""" + f'({json.dumps(sel)}, {json.dumps(text)})')
+    if r[:1] != '[':
+        return f'{sel} {text} {r}'
+    at = inner('BoardActivity', 'visible')
+    tap(*(v + at[i] for i, v in enumerate(json.loads(r))))
+    return ''
+
+
+def setup(q):
+    """「设置 → 通用」的“常用功能”直接到座舱那一项，按返回回到通用；座舱「设置 → 手机」里的开关和二维码。都用手指点"""
+    q.gear('P')
+    for o in ('cluster', 'hud'):
+        do('stop', out=o)
+    back = lambda: sh('input keyevent BACK')
+    # 在哪：喊话这边是“页 哪一项”，座舱是“页 哪一项 标题”
+    where = lambda: APP.run("tab !== 'deck' ? tab + ' ' + page : DK.at + ' ' + (DK.frame && DK.frame.className === 'on' && DK.at === 'set' ? DK.frame.contentWindow.eval('at') + ' ' + (DK.frame.contentDocument.querySelector('.top h1') || {}).textContent : '')")
+    sheeted = lambda: APP.run("sheetPaint ? document.querySelector('#sheet h2').textContent : ''")
+
+    def hand(sel, text, want, what, sec=12):
+        """点一下，看到没到该到的地方。返回几秒"""
+        t = time.time()
+        no = finger(sel, text)
+        ok = not no and wait(lambda: where() == want, sec, .05)
+        say(ok, what, no or where())
+        return time.time() - t
+
+    def gen():
+        APP.run("deckSide('talk'); 1")
+        finger('[data-tab=setup]')
+        wait(lambda: where().startswith('setup'), 5, .1)
+        hand('.list .item', '通用', 'setup gen', '喊话这边，打开“设置 → 通用”')
+    # 这种车机没有现成的配置，座舱的设置页会先问一句是不是这款车。答过就不再问
+    asked = lambda: APP.run("!!(DK.frame && DK.frame.page === 'set' && DK.frame.ok && DK.frame.contentWindow.eval('Sheet.is()'))")
+    page('set')
+    if wait(asked, 6):
+        no = finger('#sheet .btn', '先用着')
+        wait(lambda: not asked(), 3, .1)
+        time.sleep(1)
+        APP.run("deckSide('talk'); deckAge(true); 1")
+        page('set')
+        say(not no and not wait(asked, 4), '问过是不是这款车、答了“先用着”，再打开就不问了', no)
+    gen()
+    say(APP.run("document.querySelector('.detail .scroll').innerText").find('常用功能') >= 0, '通用里有“常用功能”')
+    look('常用功能', 'center')
+    often = (('heat', '方向盘加热'), ('media', '图片和视频'), ('files', '文件'))
+    for how in ('座舱那一页没打开过', '座舱那一页留着'):
+        took = []
+        for k, name in often:
+            if how == '座舱那一页没打开过':
+                APP.run('deckAge(true); 1')
+            took.append(hand('[data-do^=deckItem]', name, f'set {k} {name}', f'{how}，点“{name}”，直接到座舱的那一项'))
+            time.sleep(.6)
+            look(f'常用功能-{k}', 'center')
+            back()
+            say(wait(lambda: where() == 'setup gen', 5, .05), f'{name}：按返回，回到通用', where())
+        note(f'{how}：点下去到看见 ' + '、'.join(f'{x:.1f}' for x in took) + ' 秒')
+    # 再进一层，返回一层一层退
+    hand('[data-do^=deckItem]', '文件', 'set files 文件', '又进了“文件”')
+    inside = lambda: APP.run("DK.frame.contentDocument.querySelector('.scroll').innerText.slice(0, 300)")
+    time.sleep(1)
+    top = inside()
+    no = finger('.scroll [data-do]', 'Download')
+    say(not no and wait(lambda: inside() != top, 5), '点开一个文件夹', no or inside())
+    back()
+    say(wait(lambda: inside() == top, 5) and where() == 'set files 文件', '按返回，先退出文件夹', f'{where()} {inside()[:60]}')
+    back()
+    say(wait(lambda: where() == 'setup gen', 5), '再按返回，回到通用', where())
+    # 进来以后自己换了页，就不再是“从通用来的”
+    hand('[data-do^=deckItem]', '图片和视频', 'set media 图片和视频', '又进了“图片和视频”')
+    finger('[data-tab="deck:cluster"]')
+    wait(lambda: where().startswith('cluster'), 20)
+    back()
+    say(wait(lambda: where().startswith('panel'), 20), '自己换去仪表以后，按返回是回面板', where())
+    # 座舱歇着的时候
+    time.sleep(1.5)
+    gen()
+    if say(wait(lambda: ':cockpit' not in alive(), 100, 1), '座舱没人看，自己歇了', alive()):
+        t = hand('[data-do^=deckItem]', '方向盘加热', 'set heat 方向盘加热', '座舱歇着，点“方向盘加热”也能到', 30)
+        time.sleep(1)
+        look('常用功能-座舱歇着', 'center')
+        ok = wait(lambda: ':cockpit' in alive() and APP.run('!!S.deck.up') and '没有启动' not in APP.run("(document.querySelector('.dk .down') || {}).innerText || ''"), 30, .2)
+        say(ok, '座舱跟着起来了', alive())
+        note(f'座舱歇着时：{t:.1f} 秒看见那一项')
+    back()
+    say(wait(lambda: where() == 'setup gen', 5), '按返回，还是回到通用', where())
+
+    # ------------------------------------------------------------ 座舱「设置 → 手机」
+    finger('[data-do="deckSide:deck"]')
+    wait(lambda: APP.run("tab === 'deck'"), 10)
+    finger('[data-tab="deck:set"]')
+    wait(lambda: where().startswith('set'), 30)
+    hand('.list .item', '手机', 'set phone 手机', '座舱里打开“设置 → 手机”')
+    text = lambda: APP.run("DK.frame.contentDocument.querySelector('.scroll').innerText").replace('\n', ' ')
+    time.sleep(1)
+    look('座舱-手机', 'center')
+    for on in (False, True):
+        no = finger('[data-do=phone].sw')
+        say(not no and wait(lambda: APP.run('S.phone.on') == on and ('当前连接' in text()) == on, 6), f'“允许手机连接”点一下，{"开" if on else "关"}了', no or text())
+        time.sleep(1)
+        say(api('state')['phone']['on'] == on, '真的' + ('开' if on else '关') + '了', api('state')['phone'])
+    for v, row, title, shut, how in (('qr', '安装手机端', '手机当话筒', lambda: finger('#sheet .x'), '点右上角的叉'), ('in', '网页传文件', '手机传入', back, '按返回')):
+        no = finger(f'[data-do=phone][data-v={v}]')
+        say(not no and wait(lambda: sheeted() == title, 5), f'“{row}”的二维码弹出来了', no or sheeted())
+        got = wait(lambda: APP.run("(l => l.length && l.every(x => x.naturalWidth > 50))([].slice.call(document.querySelectorAll('#sheet .qr img')))"), 8)
+        say(got, '二维码画出来了', APP.run("document.querySelector('#sheet').innerText"))
+        time.sleep(.6)
+        look('座舱-' + row, 'center')
+        box = APP.run("(b => JSON.stringify([b.left, b.top, b.right, b.bottom]))(document.querySelector('#sheet').getBoundingClientRect())")
+        note(f'{title}，位置 {box}：' + APP.run("document.querySelector('#sheet').innerText").replace('\n', ' '))
+        was = where()
+        shut()
+        say(wait(lambda: not sheeted(), 5) and where() == was, f'{how}，弹层收起，还在座舱的手机这一项', f'{sheeted()} {where()}')
+        hand('.list .item', '诊断', 'set check 诊断', '座舱照常能点')
+        hand('.list .item', '手机', 'set phone 手机', '换回来')
 
 
 def phone(q):
@@ -2555,7 +2741,7 @@ def soak(q, front=24, back=9):
 
 # ---------------------------------------------------------------- 开头和结尾
 
-PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, lamp, cams, jam, ball, howl, capture, gone, crash, pages, phone, phoneeye, boot)}
+PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, lamp, strip, cams, jam, ball, howl, capture, gone, crash, pages, setup, phone, phoneeye, boot)}
 
 
 def ready(apk):
