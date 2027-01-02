@@ -41,6 +41,9 @@ import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.util.Collections;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -639,6 +642,10 @@ public final class Backdrop {
         if (u != null) { if (swap) u.load(); else u.tint(); }
     }
 
+    /** 收播放器、放画布，一件一件来。没活的时候这个线程自己就没了 */
+    private static final ThreadPoolExecutor OFF = new ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>());
+    static { OFF.allowCoreThreadTimeOut(true); }
+
     private final class Under extends FrameLayout implements TextureView.SurfaceTextureListener {
         private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
         private final View shade;
@@ -810,11 +817,28 @@ public final class Backdrop {
         };
 
         private void releasePlayer() {
+            free(null);
+            if (screen != null) { removeView(screen); screen = null; }
+        }
+
+        /** 播放器另开线程收：解码器正卡着的话，收它要等好几秒，不能让整个界面跟着停。画布要等它收完才能放 */
+        private void free(final SurfaceTexture t) {
             main.removeCallbacks(rest);
             prepared = false;
-            if (mp != null) { try { mp.release(); } catch (RuntimeException ignore) { } mp = null; }
-            if (out != null) { try { out.release(); } catch (RuntimeException ignore) { } out = null; }
-            if (screen != null) { removeView(screen); screen = null; }
+            final MediaPlayer p = mp;
+            final Surface s = out;
+            mp = null;
+            out = null;
+            if (p == null && s == null && t == null) return;
+            OFF.execute(Log.safe("收背景视频", new Runnable() {
+                @Override public void run() {
+                    try { if (p != null) p.release(); }
+                    finally {
+                        if (s != null) s.release();
+                        if (t != null) t.release();
+                    }
+                }
+            }));
         }
 
         private void failPlay() {
@@ -839,13 +863,7 @@ public final class Backdrop {
 
         @Override public void onSurfaceTextureAvailable(SurfaceTexture t, int w, int h) { play(); }
         @Override public void onSurfaceTextureSizeChanged(SurfaceTexture t, int w, int h) { place(); }
-        @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture t) {
-            main.removeCallbacks(rest);
-            prepared = false;
-            if (mp != null) { try { mp.release(); } catch (RuntimeException ignore) { } mp = null; }
-            if (out != null) { try { out.release(); } catch (RuntimeException ignore) { } out = null; }
-            return true;
-        }
+        @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture t) { free(t); return false; }
         @Override public void onSurfaceTextureUpdated(SurfaceTexture t) { }
     }
 }

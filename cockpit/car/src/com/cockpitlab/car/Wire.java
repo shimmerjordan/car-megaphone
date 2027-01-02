@@ -11,8 +11,8 @@ import android.os.RemoteException;
  */
 final class Wire {
     static final String TAG = "com.cockpitlab.car.Wire";
-    /** 画面 → 主进程。PULL 每一帧来一次，主进程靠它知道画面还在动；CAM 是要、不要一块摄像头，见 CamSlots */
-    static final int PULL = 1, READY = 2, STAT = 3, LOG = 4, GONE = 6, CAM = 7;
+    /** 画面 → 主进程。PULL 每一帧来一次，主进程靠它知道画面还在动；VEIL 是停住了、自己先擦掉了；CAM 是要、不要一块摄像头，见 CamSlots */
+    static final int PULL = 1, READY = 2, STAT = 3, LOG = 4, VEIL = 5, GONE = 6, CAM = 7;
     /** 主进程 → 画面。CAMSAY 是那一块摄像头为什么没有画面 */
     static final int OPEN = 11, CLOSE = 12, CAMSAY = 14;
 

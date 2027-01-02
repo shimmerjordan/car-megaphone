@@ -272,6 +272,11 @@ public final class QnxFeed {
                 c.box.warn(LABEL, (q == null ? "连不上：" : "断了：") + (own == null ? e.toString() : own));
                 sleep(e instanceof Qnx.Refused ? 30000 : wait, keep);
                 wait = Math.min(30000, wait * 2);
+            } catch (RuntimeException e) {
+                // 日志里有没料到的东西。记下来过一会儿重连，别把整个座舱带倒
+                c.box.crash(LABEL, e);
+                say("读的时候出错了，过半分钟再试");
+                sleep(30000, keep);
             } finally {
                 if (met) bye(q);
                 if (q != null) q.close();

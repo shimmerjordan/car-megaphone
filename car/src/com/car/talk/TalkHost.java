@@ -200,7 +200,7 @@ public class TalkHost {
 
     /** 从存储卡找回以前的音效；第一次用又什么都没找到，就放几个自带的，音效页别是空的 */
     private void findSounds() {
-        new Thread(new Runnable() {
+        new Thread(Log.safe("找音效", new Runnable() {
             @Override public void run() {
                 Voices.get(app).unpack();
                 lib.recover();
@@ -211,7 +211,7 @@ public class TalkHost {
                 }
                 repaint();
             }
-        }, "find-sounds").start();
+        }), "find-sounds").start();
     }
 
     /** 车在走：挂着前进挡、倒挡，或者有车速。不知道的不算 */
@@ -594,6 +594,7 @@ public class TalkHost {
                     ExtPlayer.get().play(j, pcm);
                     if (j.over.length() > 0) warn(j.over);
                 } catch (IOException e) { notice(plain(e, "和车外的连接断开了，请重试")); }
+                catch (RuntimeException | OutOfMemoryError e) { Log.slip("在车外放声音", e); notice(e instanceof OutOfMemoryError ? "内存不够，放不了这段声音" : "没放出来，请再试一次"); }
             }
         }, "ext-play").start();
     }
@@ -666,14 +667,15 @@ public class TalkHost {
         if (key.equals(cabinKey)) { stopCabin(); return; }
         final int seq = ++cabinSeq;
         cabinKey = key;
-        new Thread(new Runnable() {
+        new Thread(Log.safe("在车里试听", new Runnable() {
             @Override public void run() {
-                LocalSpeaker.playOnce(Render.cabin(c), c.rate, new LocalSpeaker.CancelCheck() {
-                    @Override public boolean isCancelled() { return seq != cabinSeq; }
-                });
-                if (seq == cabinSeq) cabinKey = "";
+                try {
+                    LocalSpeaker.playOnce(Render.cabin(c), c.rate, new LocalSpeaker.CancelCheck() {
+                        @Override public boolean isCancelled() { return seq != cabinSeq; }
+                    });
+                } finally { if (seq == cabinSeq) cabinKey = ""; }
             }
-        }, "cabin").start();
+        }), "cabin").start();
     }
 
     // ---------------------------------------------------------------- 页面入口
@@ -1555,14 +1557,14 @@ public class TalkHost {
             if (SAND.equals(mode)) return errObj("正在演练，请先关闭演练模式");
             stopCabin();
             final int seq = cabinSeq;
-            new Thread(new Runnable() {
+            new Thread(Log.safe("试 USB 声卡", new Runnable() {
                 @Override public void run() {
                     Clip c = BuiltinSounds.test();
                     UsbSpeaker.playOnDevice(dev, Render.out(c, WavUtil.effectiveSfxLevel(), Clip.MASTER), Clip.MASTER, new LocalSpeaker.CancelCheck() {
                         @Override public boolean isCancelled() { return seq != cabinSeq || SAND.equals(mode); }
                     });
                 }
-            }, "usb-test").start();
+            }), "usb-test").start();
         }
         return ok().put("usb", u.json());
     }
@@ -1920,6 +1922,7 @@ public class TalkHost {
                 JSONObject r;
                 try { r = t.run(); }
                 catch (Exception e) { Log.w(TAG, "接口出错: " + e); r = errObj(msg(e)); }
+                catch (OutOfMemoryError e) { Log.slip("页面要的一件事", e); r = errObj("内存不够，没做成"); }
                 BoardActivity a = ui;
                 if (a != null) a.evalJs("window.__carTalkResolve(" + id + "," + JSONObject.quote(r.toString()) + ")");
             }

@@ -177,7 +177,7 @@ final class RecShout {
         final int seq = ++previewSeq;
         previewing = true;
         previewAt = System.currentTimeMillis();
-        new Thread(new Runnable() {
+        new Thread(Log.safe("试听录音", new Runnable() {
             @Override public void run() {
                 try {
                     LocalSpeaker.playOnce(Render.out(shaped(v), 5, v.rate), v.rate, new LocalSpeaker.CancelCheck() {
@@ -187,7 +187,7 @@ final class RecShout {
                     if (seq == previewSeq) previewing = false;
                 }
             }
-        }, "rec-preview").start();
+        }), "rec-preview").start();
     }
 
     void stopPreview() {

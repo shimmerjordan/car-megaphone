@@ -1,5 +1,6 @@
 package com.car.talk;
 
+import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** 一段单声道 16 位声音，带着自己的采样率。送去播放前由 Render 统一转换 */
@@ -22,4 +23,13 @@ final class Clip {
     }
 
     int ms() { return (int) (pcm.length * 500L / rate); }
+
+    private Clip head;
+    /** 只留开头 ms 毫秒的一份，本来就不长的就是自己。记着它，号不变，转换过的下一遍还用得上 */
+    synchronized Clip head(int ms) {
+        int n = (int) ((long) rate * ms / 1000) * 2;
+        if (pcm.length <= n) return this;
+        if (head == null || head.pcm.length != n) head = new Clip(Arrays.copyOf(pcm, n), rate, voice);
+        return head;
+    }
 }

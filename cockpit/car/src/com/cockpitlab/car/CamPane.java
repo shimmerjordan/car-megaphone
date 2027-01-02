@@ -434,7 +434,7 @@ abstract class CamPane {
                             drag = true;
                             l.x = Math.max(0, Math.min(room[0] - p.w, Math.round(lx + x - x0)));
                             l.y = Math.max(0, Math.min(room[1] - p.h, Math.round(ly + y - y0)));
-                            if (!closed) wm.updateViewLayout(root, l);
+                            put();
                             return true;
                         case MotionEvent.ACTION_UP:
                             if (drag) back.moved(p.where, l.x, l.y);
@@ -455,10 +455,14 @@ abstract class CamPane {
 
         @Override void move(Eyes.Pane to) {
             p = to;
-            if (closed) return;
             l.x = to.x;
             l.y = to.y;
-            wm.updateViewLayout(root, l);
+            put();
+        }
+
+        /** 系统可能刚把窗口收掉（收回了悬浮窗权限），那就不用挪了 */
+        private void put() {
+            try { if (!closed) wm.updateViewLayout(root, l); } catch (IllegalArgumentException e) { /* 窗口没了 */ }
         }
 
         @Override void close() {

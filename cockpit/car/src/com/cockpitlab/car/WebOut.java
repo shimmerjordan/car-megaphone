@@ -26,11 +26,12 @@ import java.util.Map;
  * 主进程这头：把画面进程叫起来、给它数据、盯着它还在不在画。
  *
  * 画面一秒来要几次到二十次数据，上一张没画成就不来要，所以“多久没来要”就是“多久没动”。停在旧车速上的画面比没有画面更危险：
- * 三秒没动就把那个进程收掉、把屏刷干净，再自己重开，一次比一次等得久：多半是整台车机在忙，缓过来就好。
+ * 两秒没动，画面进程自己先把屏擦干净，缓过来再露出来（见 OutService）。连这也做不到的，三秒就把那个进程收掉、把屏刷干净，
+ * 再自己重开，一次比一次等得久：多半是整台车机在忙，缓过来就好。
  * 开不出来、自己崩掉的，几分钟里反复出事就报给核心，由核心收回并上锁。
  */
 final class WebOut extends Binder implements Shown, ServiceConnection {
-    private static final long START_MS = 20000, QUIET_MS = 3000, LEAVE_MS = 1200, COMING_MS = 4000, AGAIN_IN = 5 * 60000;
+    private static final long START_MS = 20000, QUIET_MS = 3000, VEILED_MS = 10000, LEAVE_MS = 1200, COMING_MS = 4000, AGAIN_IN = 5 * 60000;
     private static final int AGAIN = 2;
     /** 重开以前等多久，看五分钟里是第几次。车机正忙时马上重开，只会更忙 */
     private static final long[] WAIT_MS = {800, 5000, 15000, 30000, 60000};
@@ -51,7 +52,8 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
     private int pid;
     private String bad;
     private Runnable after;
-    private volatile boolean ready;
+    /** veiled：停住了，它自己已经把屏擦干净 */
+    private volatile boolean ready, veiled;
     private volatile long seen, opened, frames;
     private volatile String stat = "";
     /** 报的情况看不懂，已经记过一次 */
@@ -85,7 +87,7 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
     void start() {
         if (closed) return;
         opened = SystemClock.uptimeMillis();
-        ready = false;
+        ready = veiled = false;
         c.guard.waiting(out, true);
         pid = 0;
         Class<?> k = out.equals(Theme.HUD) ? OutService.Hud.class : OutService.Cluster.class;
@@ -199,7 +201,8 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
         // 平常一秒来看一次。隔了这么久才来，是整台车机刚才卡住了：先让它缓一秒再说
         if (gap > 2500) calm = now + 1000;
         long quiet = ready ? now - seen : now - opened;
-        if (quiet < (ready ? QUIET_MS : START_MS) || now < calm && quiet < 3 * QUIET_MS) return null;
+        // 自己擦干净了的不急：多半是头一次画立体的车、打开很大的图，让它画完。收掉重开，又要从头画一遍
+        if (quiet < (!ready ? START_MS : veiled ? VEILED_MS : QUIET_MS) || now < calm && quiet < 3 * QUIET_MS) return null;
         c.box.warn("投屏", name() + "：" + (ready ? "画面停了 " : "等了 ") + quiet / 1000 + " 秒" + (ready ? "" : "还没出来") + "，收掉重开");
         opened = now;
         stuck = ready;
@@ -222,7 +225,9 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
         if (getCallingUid() != Process.myUid()) throw new SecurityException("只认自己");
         switch (code) {
             case Wire.PULL: {
-                seen = SystemClock.uptimeMillis();
+                long now = SystemClock.uptimeMillis();
+                if (veiled) { veiled = false; note("停了 " + (now - seen) / 100 / 10.0 + " 秒，又动了"); }
+                seen = now;
                 frames++;
                 long at = d.readLong(), pulse = c.live.pulse();
                 String s = c.live.diff(at, SystemClock.elapsedRealtime(), told);
@@ -242,6 +247,7 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
                 try { c.stat(out, Json.parseObj(stat)); } catch (Json.ParseError e) { if (!odd) note("画面报的情况看不懂：" + stat); odd = true; }
                 return true;
             case Wire.LOG: note(d.readString()); return true;
+            case Wire.VEIL: veiled = true; return true;
             case Wire.CAM: {
                 final String slot = d.readString();
                 if (d.readInt() == 0) { ui.post(() -> eyes.lose(slots() + slot)); return true; }

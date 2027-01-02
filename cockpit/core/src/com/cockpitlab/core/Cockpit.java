@@ -118,6 +118,7 @@ public final class Cockpit {
     public final String run = Long.toString(System.nanoTime(), 36);
     private Theme theme;
     private volatile boolean running;
+    private int slips;
     /** 发出去还没得到界面线程回应的心跳数 */
     private final AtomicInteger beats = new AtomicInteger();
     /** 有画面投在副屏上。看门狗只看这个，不去拿任何锁 */
@@ -282,8 +283,8 @@ public final class Cockpit {
             if (lastSecond != 0 && up - lastSecond > 30000 && sig.isDemo()) {
                 pf.runUi(() -> { if (sig.isDemo()) demo(false); });
             }
-            demo.step(up);
-            cams.step(up);
+            // 这里出错不能连累下面的看门狗
+            try { demo.step(up); cams.step(up); } catch (RuntimeException e) { if (slips++ < 3) box.crash("摄像头每一拍", e); }
             if (up - lastSecond >= 1000) {
                 lastSecond = up;
                 // 数心跳而不是比时间：车机休眠再唤醒时钟会跳一大段，比时间会误判成卡死

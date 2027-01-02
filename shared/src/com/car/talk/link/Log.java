@@ -74,9 +74,7 @@ public final class Log {
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
             @Override public void uncaughtException(Thread t, Throwable e) {
                 if (slow(t, e)) { put('W', "系统", "回收得太慢，接着用：" + e.getMessage()); return; }
-                StringWriter s = new StringWriter();
-                e.printStackTrace(new PrintWriter(s));
-                put('E', "闪退", "线程 " + t.getName() + "\n" + s);
+                put('E', "闪退", "线程 " + t.getName() + "\n" + stack(e));
                 acts.put("软件 闪退 " + e);
                 acts.flush(300);
                 flush(800);
@@ -87,6 +85,24 @@ public final class Log {
 
     /** 画面忙的时候，系统回收一个关掉的窗口要是超过 10 秒，就会把软件结束掉。东西没坏，忙完就好了，不用结束 */
     public static boolean slow(Thread t, Throwable e) { return e instanceof TimeoutException && t.getName().equals("FinalizerWatchdogDaemon"); }
+
+    private static String stack(Throwable e) {
+        StringWriter s = new StringWriter();
+        e.printStackTrace(new PrintWriter(s));
+        return s.toString();
+    }
+
+    /** 没料到的错，接住了，没有闪退。连出错的地方一起记下 */
+    public static void slip(String what, Throwable e) { e("出错", what + "\n" + stack(e)); }
+
+    /** 一次性的活（放一段声音、找一遍文件）包一层：出了没料到的错只记下来，不带倒整个软件。一直要转的线程别包，悄悄停了更难发现 */
+    public static Runnable safe(final String what, final Runnable r) {
+        return new Runnable() {
+            @Override public void run() {
+                try { r.run(); } catch (RuntimeException | OutOfMemoryError e) { slip(what, e); }
+            }
+        };
+    }
 
     /** 平时由 open 调；自检时直接指定目录 */
     public static void start(File dir, int each) {

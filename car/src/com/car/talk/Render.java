@@ -63,7 +63,10 @@ final class Render {
     /**
      * 太长的只留前面 ms 毫秒，最后半秒收小。场景音用：自己选了一首歌、一段长录音，也不会没完没了地放；
      * 文件本身就这么长，软件这时候死了它也会自己停。
+     * 先剪再算：几分钟的歌整首算一遍，要占两三百兆内存。
      */
+    static byte[] first(Clip c, int level, int rate, int ms) { return cut(out(c.head(ms + 200), level, rate), rate, ms); }
+
     static byte[] cut(byte[] pcm, int rate, int ms) {
         int most = (int) ((long) rate * ms / 1000) * 2, fade = rate / 2;
         if (pcm.length <= most) return pcm;

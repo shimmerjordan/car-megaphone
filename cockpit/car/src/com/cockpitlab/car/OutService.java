@@ -14,6 +14,7 @@ import android.os.Looper;
 import android.os.Parcel;
 import android.os.Process;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.view.Display;
 import android.view.Surface;
 import android.view.View;
@@ -30,6 +31,8 @@ import com.cockpitlab.core.json.Json;
  * 一块副屏的画面，单独一个进程。窗口里从下往上：短视频、摄像头（都可有可无）、网页。网页要给它们让位时会在自己身上开个透明的洞。
  *
  * 退出时先连着送几帧全透明的再走：坦克400 上窗口直接消失的话，最后一帧会一直留在屏上。
+ *
+ * 网页停住了（头一次画立体的车、打开很大的图），或者主进程不答话，屏上就是旧的车速：两秒没动先擦干净，又动了再露出来。
  */
 public abstract class OutService extends Service {
     public static final class Cluster extends OutService { }
@@ -47,6 +50,13 @@ public abstract class OutService extends Service {
     private VideoSlot video;
     private CamSlots cams;
     private boolean leaving, dark;
+    /** 网页这么久没拿到数据就算停住了；隔多久看一眼 */
+    private static final long STILL_MS = 2000, LOOK_MS = 400;
+    /** 网页最近一次拿到数据 */
+    private volatile long pulledAt;
+    private long lookedAt;
+    /** 盖在最上面、只管擦的那一层 */
+    private View veil;
 
     // ------------------------------------------------------------ 主进程说的话
 
@@ -96,6 +106,7 @@ public abstract class OutService extends Service {
             pres.setOnDismissListener(x -> { if (!leaving) Wire.tell(hub, Wire.GONE, p -> p.writeString("系统关掉了窗口")); });
             Glass.show(pres);
             ((DisplayManager) getSystemService(Context.DISPLAY_SERVICE)).registerDisplayListener(lamp, ui);
+            ui.postDelayed(still, LOOK_MS);
         } catch (RuntimeException e) {
             // 主进程收到后锁住这一路，它自己会再把我们收掉
             Wire.tell(hub, Wire.GONE, p -> p.writeString("窗口打不开：" + e.getMessage()));
@@ -153,7 +164,39 @@ public abstract class OutService extends Service {
         if (off) ui.postDelayed(look, 1000);
         if (off == dark && !fresh) return;
         dark = off;
+        if (pulledAt != 0) pulledAt = SystemClock.uptimeMillis();
         web.evaluateJavascript("window.rest && window.rest(" + off + ")", null);
+    }
+
+    // ------------------------------------------------------------ 画面停住了
+
+    private final Runnable still = new Runnable() {
+        @Override public void run() {
+            if (leaving) return;
+            ui.postDelayed(this, LOOK_MS);
+            long now = SystemClock.uptimeMillis();
+            // 自己也刚停过（整台车机在忙）：先让网页画一张，下一眼再说
+            boolean late = now - lookedAt > LOOK_MS * 3;
+            lookedAt = now;
+            boolean yes = !dark && pulledAt != 0 && now - pulledAt > STILL_MS;
+            if (late || yes == (veil != null)) return;
+            if (!yes) { root.removeView(veil); veil = null; return; }
+            veil = wipe(() -> Wire.tell(hub, Wire.VEIL, null));
+            root.addView(veil, new FrameLayout.LayoutParams(-1, -1));
+        }
+    };
+
+    /** 把它底下的都擦成透明的。连着擦几遍再做 then：坦克400 上只擦一遍，屏上不一定换得掉 */
+    private View wipe(final Runnable then) {
+        View v = new View(pres.getContext()) {
+            int n;
+            @Override protected void onDraw(Canvas c) {
+                c.drawColor(0, PorterDuff.Mode.CLEAR);
+                if (++n < 5) postInvalidateDelayed(35); else if (n == 5) ui.postDelayed(then, 40);
+            }
+        };
+        v.setWillNotDraw(false);
+        return v;
     }
 
     private static String cut(String s) { return cut(s, 400); }
@@ -163,6 +206,7 @@ public abstract class OutService extends Service {
     private final class Bridge {
         @JavascriptInterface public String pull(double after) {
             String s = Wire.call(hub, Wire.PULL, p -> p.writeLong((long) after), Parcel::readString);
+            pulledAt = SystemClock.uptimeMillis();
             return s == null ? "" : s;
         }
         @JavascriptInterface public void ready() {
@@ -204,19 +248,10 @@ public abstract class OutService extends Service {
             if (cams != null) cams.close();
             if (root == null || !root.isAttachedToWindow()) { Process.killProcess(Process.myPid()); return; }
             root.removeAllViews();
-            final View clean = new View(pres.getContext()) {
-                int n;
-                @Override protected void onDraw(Canvas c) {
-                    c.drawColor(0, PorterDuff.Mode.CLEAR);
-                    if (++n < 5) postInvalidateDelayed(35);
-                    else ui.postDelayed(() -> {
-                        try { pres.dismiss(); } catch (RuntimeException e) { /* 窗口已经没了 */ }
-                        ui.post(() -> Process.killProcess(Process.myPid()));
-                    }, 40);
-                }
-            };
-            clean.setWillNotDraw(false);
-            root.addView(clean, new FrameLayout.LayoutParams(-1, -1));
+            root.addView(wipe(() -> {
+                try { pres.dismiss(); } catch (RuntimeException e) { /* 窗口已经没了 */ }
+                ui.post(() -> Process.killProcess(Process.myPid()));
+            }), new FrameLayout.LayoutParams(-1, -1));
         });
     }
 }

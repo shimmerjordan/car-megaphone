@@ -161,12 +161,12 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
     @Override public void open(final List<String> parts, boolean waiting) {
         if (waiting) VehicleMonitor.getShared(app).acquireShortWakeLock(SceneLogic.GLASS + 8000);
         if (parts.isEmpty() || !on("ajar") || inside("ajar") || TalkHost.isSandbox()) return;
-        new Thread(new Runnable() {
+        new Thread(Log.safe("预备没关好的提醒", new Runnable() {
             @Override public void run() {
                 try { ExtPlayer.get().prepare(source("ajar", parts, false)); }
                 catch (IOException e) { Log.w(TAG, "预备没关好的提醒失败: " + e.getMessage()); }
             }
-        }, "scene-ajar").start();
+        }), "scene-ajar").start();
     }
 
     // ---------------------------------------------------------------- 触发
@@ -249,7 +249,7 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
         if (why.length() > 0) return why;
         if (!out) {
             final int turn = quiet;
-            cabin.execute(new Runnable() {
+            cabin.execute(Log.safe("自动播放", new Runnable() {
                 @Override public void run() {
                     speaking = name;
                     yields = SystemClock.elapsedRealtime() + LONG_MS;
@@ -257,24 +257,24 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
                         LocalSpeaker.playOnce(Render.cabin(c, Render.gain(level())), c.rate, new LocalSpeaker.CancelCheck() { @Override public boolean isCancelled() { return turn != quiet; } });
                     } finally { speaking = ""; }
                 }
-            });
+            }));
             return "已在车里播放";
         }
-        new Thread(new Runnable() {
+        new Thread(Log.safe("自动播放", new Runnable() {
             @Override public void run() {
                 ExtPlayer.Job j = new ExtPlayer.Job(ExtPlayer.SCENE, "auto", name);
                 j.busyWaitMs = 2500;
                 try { ExtPlayer.get().play(j, once(c)); }
                 catch (IOException e) { Log.w(TAG, name + " 没响: " + e.getMessage()); }
             }
-        }, "scene-auto").start();
+        }), "scene-auto").start();
         return "已在车外播放";
     }
     /** 在车外放一遍，太长的只放开头 */
     private ExtPlayer.Pcm once(final Clip c) {
         return new ExtPlayer.Pcm() {
             @Override public int ms() { return Math.min(c.ms(), Fuse.ONE_MS); }
-            @Override public byte[] get(int rate) { return Render.cut(Render.out(c, level(), rate), rate, Fuse.ONE_MS); }
+            @Override public byte[] get(int rate) { return Render.first(c, level(), rate, Fuse.ONE_MS); }
         };
     }
 
@@ -309,6 +309,9 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
             if (j.over.length() > 0) TalkHost.get(app).warn(Fuse.told(j.over) ? j.over : "「" + name(key) + "」" + j.over);
         } catch (IOException e) {
             note(key, e.getMessage(), why == null);
+        } catch (RuntimeException | OutOfMemoryError e) {
+            Log.slip("场景音 " + key, e);
+            note(key, "出错了，没放出来", why == null);
         }
     }
 
@@ -320,9 +323,9 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
         final Clip c = Phrases.cue(app, cue);
         if (c == null) return;
         final int vol = cueLevel();
-        Thread in = new Thread(new Runnable() {
+        Thread in = new Thread(Log.safe("念提示", new Runnable() {
             @Override public void run() { LocalSpeaker.playOnce(Render.cabin(c, Render.gain(vol)), c.rate, null); }
-        }, "cue");
+        }), "cue");
         in.start();
         try {
             if (outside && !TalkHost.isSandbox() && !BallTalk.isLive()) {
@@ -379,7 +382,7 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
         };
         if (level() == 0) { note(key, MUTE, why == null); return; }
         final long[] began = {0};
-        cabin.execute(new Runnable() {
+        cabin.execute(Log.safe("车里的提醒", new Runnable() {
             @Override public void run() {
                 /* 有人正对着车里的麦克风说话，等他说完，不然提醒会被一起播到车外 */
                 for (int i = 0; i < 150 && TalkHost.get(app).micBusy() && !over.isCancelled(); i++) SystemClock.sleep(200);
@@ -403,7 +406,7 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
                         if (again && BLINK.contains(key) && !over.isCancelled()) {
                             /* 闪灯类每次只排一遍，后来的安全带、开门等提示也有机会响；长音效也照样循环。 */
                             if (SystemClock.elapsedRealtime() - began[0] + one <= most) {
-                                cabin.execute(this);
+                                cabin.execute(Log.safe("车里的提醒", this));
                                 return;
                             }
                             logic.mute(key, System.currentTimeMillis());
@@ -414,7 +417,7 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
                 } finally { speaking = ""; }
                 note(key, done, why == null);
             }
-        });
+        }));
     }
 
     /** @param real 车的状态触发的，不是试听 */
@@ -500,7 +503,7 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
         return new ExtPlayer.Pcm() {
             @Override public int ms() { return n == 0 ? Math.min(c.ms(), Fuse.ONE_MS) : n * (c.ms() + GAP_MS); }
             @Override public byte[] get(int rate) {
-                byte[] one = Render.cut(Render.out(c, level(), rate), rate, Fuse.ONE_MS);
+                byte[] one = Render.first(c, level(), rate, Fuse.ONE_MS);
                 if (n == 0) return one;
                 int step = one.length + rate * GAP_MS / 1000 * 2;
                 byte[] all = new byte[n * step];
@@ -563,14 +566,14 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
         }
         start();
         final String picked = (b.has("sound") || b.has("out")) && !inside(k) ? k : "";
-        new Thread(new Runnable() {
+        new Thread(Log.safe("预备场景音", new Runnable() {
             @Override public void run() {
                 /* 真响的时候人多半不在屏幕前，所以挑的时候就提醒 */
                 int ms = picked.length() == 0 ? 0 : clip(picked).ms();
                 if (ms > TooLong.LIMIT_MS) TalkHost.get(app).warn("这段声音有 " + ms / 1000 + " 秒。播放太久可能损伤车外喇叭，建议换短一点的");
                 if (!TalkHost.isSandbox()) prepareAll();
             }
-        }, "scene-prep").start();
+        }), "scene-prep").start();
         return json();
     }
 

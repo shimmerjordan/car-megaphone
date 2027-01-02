@@ -129,7 +129,7 @@ public class FloatBallService extends Service {
     /** @param intent boot = 开机拉起的：没开「开机显示悬浮球」就只跑场景音 */
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         goForeground();
-        if (Rescue.away(this)) { stopForeground(true); stopSelf(); return START_NOT_STICKY; }
+        if (Rescue.away(this)) { stopForeground(true); stopSelf(startId); return START_NOT_STICKY; }
         if (intent != null && STOP_ROAR.equals(intent.getAction()) && Howl.playing()) {
             Howl.get(this).emergency();
             goForeground();
@@ -147,7 +147,8 @@ public class FloatBallService extends Service {
             else addBall();
         }
         if (!wanted()) removeBall();
-        if (!ball && !deck && !scenes && !phone && !key && !Howl.playing()) { stopForeground(true); stopSelf(); }
+        /* 带上编号：后面又有人来叫的话就停不掉。不带的话，它还没亮出通知就被停了，系统会说软件「已停止运行」 */
+        if (!ball && !deck && !scenes && !phone && !key && !Howl.playing()) { stopForeground(true); stopSelf(startId); }
         else TalkHost.get(this).standby();
         return START_STICKY;
     }
@@ -244,7 +245,8 @@ public class FloatBallService extends Service {
 
     private void addBall() {
         Orb o = new Orb(this);
-        o.setOnTouchListener(touch = new Touch());
+        Touch t = new Touch();
+        o.setOnTouchListener(t);
         lp = overlay(0, 0);
         guess();
         stand();
@@ -256,6 +258,7 @@ public class FloatBallService extends Service {
             return;
         }
         orb = o;
+        touch = t;
         running = true;
         o.setVisibility(BoardActivity.talking() ? View.GONE : View.VISIBLE);
         redraw();
@@ -616,6 +619,7 @@ public class FloatBallService extends Service {
         }
 
         @Override public boolean onTouch(View v, MotionEvent e) {
+            if (v != orb) return true;          // 球刚收掉，系统还可能送来最后一下
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = e.getRawX();
@@ -657,8 +661,9 @@ public class FloatBallService extends Service {
                 case MotionEvent.ACTION_CANCEL:
                     down = false;
                     ui.removeCallbacks(hold);
-                    int on = orb == null ? NONE : orb.pressed;
-                    if (orb != null) { orb.pressed = NONE; orb.invalidate(); }
+                    int on = orb.pressed;
+                    orb.pressed = NONE;
+                    orb.invalidate();
                     if (held) endHold();
                     else if (moved) dropped();
                     else if (e.getActionMasked() == MotionEvent.ACTION_UP) {

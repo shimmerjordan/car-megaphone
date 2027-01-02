@@ -54,8 +54,10 @@ final class CockpitLink implements ServiceConnection {
     static final String SONG = "com.cockpitlab.car.MediaListener", HEAT = "com.cockpitlab.car.SteerHeatService";
     /** 叫它起来最多等多久；让它走时，仪表和 HUD 上的画面、整个座舱各最多等多久，还不走就直接结束。停摄像头要一路一路来，所以后一个长 */
     private static final long UP_MS = 9000, SCREEN_MS = 3000, LEAVE_MS = 11000;
+    /** 叫它起来以后这么久还没连上，就不等它了 */
+    private static final long RISE_MS = 4000;
     /** 让它走，连同卡住了再结束它，一共最多这么久 */
-    static final long GONE_MS = LEAVE_MS + 1500;
+    static final long GONE_MS = RISE_MS + LEAVE_MS + 1500;
     /** 换版本以后这么久以内重新起来，才接着投原来那几块屏 */
     private static final long SWAP_MS = 3 * 60000;
     /** 这么久以内没了的几次算连着的 */
@@ -83,6 +85,8 @@ final class CockpitLink implements ServiceConnection {
     /** 连着的；gate 是认过、版本也对的，不然是 null */
     private volatile IBinder raw, gate;
     private volatile boolean front, leaving;
+    /** 最近一次叫它是什么时候 */
+    private volatile long wokeAt = -RISE_MS;
     /** 连着几次没起来、版本不对 */
     private int falls;
     private long fellAt;
@@ -194,6 +198,7 @@ final class CockpitLink implements ServiceConnection {
             if (!on() || leaving || Rescue.away(app)) return;
             CockpitHost.rest(app, false);
             bind();
+            wokeAt = SystemClock.elapsedRealtime();
             try { CockpitService.wake(app, action.isEmpty() ? null : action); }
             catch (RuntimeException e) { Log.w(TAG, "叫不起来: " + e); }
         } });
@@ -292,6 +297,8 @@ final class CockpitLink implements ServiceConnection {
      */
     void leave(String why, boolean again) {
         IBinder b = raw;
+        /* 刚叫起来就要关：等它站稳了再请它走。它还没亮出通知就被停掉的话，系统会说软件「已停止运行」 */
+        for (; b == null && SystemClock.elapsedRealtime() - wokeAt < RISE_MS; b = raw) SystemClock.sleep(40);
         if (b != null) {
             leaving = true;
             try {

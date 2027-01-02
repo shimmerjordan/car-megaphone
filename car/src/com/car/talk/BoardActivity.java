@@ -2,6 +2,7 @@ package com.car.talk;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -9,9 +10,14 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Debug;
 import android.os.SystemClock;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -26,6 +32,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import com.car.talk.link.AppVersion;
 import com.car.talk.link.Log;
@@ -138,7 +146,7 @@ public class BoardActivity extends Activity {
     /** 看得见，盖着系统的弹窗也算 */
     private boolean shown;
 
-    /** 网页的进程崩了，或者内存不够被系统收走了：换一个新的。连着几次就先回到喊话，座舱的页面重得多；再不行就关掉界面，不一直闪 */
+    /** 网页的进程崩了，或者内存不够被系统收走了：换一个新的。连着几次就先回到喊话，座舱的页面重得多；再不行就停下来说明白，不一直闪 */
     private void lost(boolean crash) {
         long now = SystemClock.elapsedRealtime();
         if (now - fellAt > 180000) { falls = 0; fellAt = now; }
@@ -150,9 +158,42 @@ public class BoardActivity extends Activity {
         ((ViewGroup) w.getParent()).removeView(w);
         w.destroy();
         if (falls >= 3) { getIntent().removeExtra("side"); host.talkFirst(); }
-        if (falls > 5) { host.notice("页面连着打不开，先关掉了。等一会儿再打开"); finish(); }
+        if (falls > 5) sorry();
         /* 没人看着就先不换，内存紧的时候省一份；onStart 再换 */
         else if (shown) recreate();
+    }
+
+    /** 网页连着打不开。别的都还在跑，说清楚，等人来点。这一页不能再靠网页 */
+    private void sorry() {
+        boolean dark = host.dark();
+        int ink = dark ? 0xFFF2F4F6 : 0xFF15181B;
+        DisplayMetrics m = getResources().getDisplayMetrics();
+        float u = Math.min(m.widthPixels, m.heightPixels) / 1080f;
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setGravity(Gravity.CENTER);
+        l.setBackgroundColor(dark ? 0xFF101214 : 0xFFE9EBEE);
+        l.addView(line("界面打不开", 52 * u, ink));
+        l.addView(line("悬浮球、场景音、手机喊话都还能用。等车机空一点再试。", 32 * u, dark ? 0xFFA9B0B8 : 0xFF565D65));
+        TextView go = line("重新打开", 36 * u, dark ? 0xFF15181B : 0xFFFFFFFF);
+        GradientDrawable pad = new GradientDrawable();
+        pad.setColor(ink);
+        pad.setCornerRadius(24 * u);
+        go.setBackground(pad);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Math.round(420 * u), Math.round(128 * u));
+        p.topMargin = Math.round(56 * u);
+        l.addView(go, p);
+        go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { falls = 0; recreate(); } });
+        setContentView(l);
+    }
+    private TextView line(String s, float px, int color) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, Math.round(px * 0.3f), 0, Math.round(px * 0.3f));
+        return t;
     }
 
     /** 窗口底色和状态栏跟着深浅色走 */
@@ -359,8 +400,17 @@ public class BoardActivity extends Activity {
     /** 车机内存紧张：座舱里换走了还留着的页先拿掉 */
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (level >= TRIM_MEMORY_RUNNING_LOW) evalJs("window.deckTrim && deckTrim()");
+        if (level < TRIM_MEMORY_RUNNING_LOW) return;
+        evalJs("window.deckTrim && deckTrim()");
+        long now = SystemClock.elapsedRealtime();
+        if (level == TRIM_MEMORY_UI_HIDDEN || trimAt != 0 && now - trimAt < 60000) return;
+        trimAt = now;
+        Runtime r = Runtime.getRuntime();
+        ActivityManager.MemoryInfo all = new ActivityManager.MemoryInfo();
+        ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(all);
+        Log.w(TAG, "车机内存紧张（" + level + "）：还剩 " + (all.availMem >> 20) + " MB，自己用着 " + ((r.totalMemory() - r.freeMemory() >> 20) + (Debug.getNativeHeapAllocatedSize() >> 20)) + " MB");
     }
+    private static long trimAt;
 
     @Override public void startActivityForResult(Intent i, int code, Bundle o) {
         sent = true;

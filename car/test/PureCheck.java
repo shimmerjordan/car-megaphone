@@ -528,6 +528,12 @@ public class PureCheck {
         for (int i = cut.length - 200; i < cut.length; i += 2) end = Math.max(end, Math.abs((short) (cut[i] & 255 | cut[i + 1] << 8)));
         for (int i = cut.length / 2; i < cut.length / 2 + 2000; i += 2) mid = Math.max(mid, Math.abs((short) (cut[i] & 255 | cut[i + 1] << 8)));
         check(cut.length == 24000 * 2 * 20 && end < 400 && mid > 19000 && Render.cut(small, 24000, Fuse.ONE_MS) == small, "选了 3 分钟的歌，只传前 20 秒出去，收尾是渐渐小下去的；短的原样不动");
+        Clip whole = new Clip(song, 24000, false), brief = new Clip(small, 24000, false);
+        byte[] first = Render.first(whole, 10, 48000, Fuse.ONE_MS);
+        end = 0;
+        for (int i = first.length - 200; i < first.length; i += 2) end = Math.max(end, Math.abs((short) (first[i] & 255 | first[i + 1] << 8)));
+        check(first.length == 48000 * 2 * 20 && end < 400 && whole.head(20200).ms() == 20200 && whole.head(20200) == whole.head(20200) && brief.head(20200) == brief,
+                "只算要放的那一段，不把整首歌都算一遍（几分钟的要占两三百兆内存）：" + first.length + " 字节，收尾 " + end);
     }
     static byte[] tone(int ms, int hz, int amp, int rate) {
         byte[] b = new byte[rate / 1000 * ms * 2];

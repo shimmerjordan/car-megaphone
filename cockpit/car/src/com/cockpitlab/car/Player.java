@@ -89,7 +89,7 @@ final class Player implements MediaSessionManager.OnActiveSessionsChangedListene
                     return;
                 }
             }
-            show();
+            renew();
         }
     };
 
@@ -129,7 +129,19 @@ final class Player implements MediaSessionManager.OnActiveSessionsChangedListene
     }
 
     private void soon() { h.removeCallbacks(now); h.postDelayed(now, 60); }
-    private final Runnable now = this::show;
+    private boolean odd;
+    /** 别的应用给的歌名里可能夹着它自己的类型，一读就出错：这一首不显示，别把整个座舱带倒 */
+    private void renew() {
+        try { show(); }
+        catch (RuntimeException e) {
+            best = null;
+            shown = null;
+            c.song.none("这个播放器的歌名读不出来");
+            if (!odd) c.box.crash("歌名", e);
+            odd = true;
+        }
+    }
+    private final Runnable now = this::renew;
 
     private final class Watch extends MediaController.Callback {
         final MediaController x;
