@@ -753,6 +753,23 @@ def tiles():
     return {x[0]: (x[1], at[0] + x[2], at[1] + x[3], at[0] + x[4], at[1] + x[5]) for x in l}
 
 
+def still(sec=25):
+    """把处理器全占满，盯着影像页这么多秒：{哪一路: 最久几秒没动过}，还有看了几次"""
+    n = int(sh('grep -c ^processor /proc/cpuinfo'))
+    busy = subprocess.Popen([ADB, '-s', SERIAL, 'shell', f'for i in {" ".join(map(str, range(n)))}; do timeout {sec + 2} sh -c "while :; do :; done" & done; wait'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env=ENV)
+    time.sleep(2)
+    l, was, most, t, k = tiles(), {}, {}, time.time(), 0
+    while time.time() - t < sec:
+        s, now, k = snap(), time.time(), k + 1
+        for i, x in l.items():
+            d = dots(s, x[1:], 6)
+            if i not in was or apart(was[i][0], d, 10) > .01:
+                was[i] = d, now
+            most[i] = round(max(most.get(i, 0), now - was[i][1]), 1)
+    busy.wait()
+    return most, k
+
+
 def inner(name):
     """一个页面除去系统栏，自己能画的那一块：左上右下"""
     b = next((b for b in sh('dumpsys window windows').split('Window #') if f'.{name}}}' in b.split('\n')[0]), '')
@@ -970,6 +987,14 @@ def cams(q):
     note(f'丢 1.5%、四成乱序：{runs()["left"]}')
     q.say('camLoss', 0)
     q.say('camSwap', 0)
+
+    # 四路合用一个画的线程，忙不过来时不能有哪一路一直轮不到
+    page('eyes')
+    say(wait(lambda: len(tiles()) == 4 and not any(x[0] for x in tiles().values()), 60, .3), '仪表、HUD 上有摄像头，影像页四路也都有画面', tiles())
+    most, n = still()
+    note(f'处理器全占满 25 秒，看了 {n} 次，每一路最久几秒没动：{most}')
+    say(n > 8 and max(most.values()) < 3, '处理器全占满时，四路都还在动', f'{most} {n}')
+    page('cluster')
     plain()
     say(wait(lambda: not any(x['users'] for x in runs().values()), 10), '两块屏都换成没有摄像头的，就没人在看了', runs())
     do('camSet', set={'ring': False})
@@ -1344,6 +1369,12 @@ def snap():
     return w, h, d[len(d) - w * h * 4:]
 
 
+def dots(s, b, step=2):
+    """这一块里的点，隔几个取一个"""
+    w, h, d = s
+    return [d[(y * w + x) * 4:(y * w + x) * 4 + 4] for y in range(max(0, round(b[1])), min(h, round(b[3])), step) for x in range(max(0, round(b[0])), min(w, round(b[2])), step)]
+
+
 def small(s, box, wide=0):
     """这一块缩成 32×24 个亮度。给了宽高比 wide，就只取正中那个比例的一块"""
     w, h, d = s
@@ -1469,10 +1500,6 @@ def eyeing(q, ours, wide):
         seen = [round(lit(spot(f'#eye .ey:nth-of-type({i + 1}) b')), 2) for i, *_ in l] + [round(lit(spot(f'#eye footer .btn:nth-of-type({i})')), 2) for i in (1, 2)]
         say(all(.01 < x < .8 for x in seen), f'{what}：名字和按钮没有被盖住', seen)
         return s, l
-
-    def dots(s, b):
-        w, h, d = s
-        return [d[(y * w + x) * 4:(y * w + x) * 4 + 4] for y in range(max(0, round(b[1])), min(h, round(b[3])), 2) for x in range(max(0, round(b[0])), min(w, round(b[2])), 2)]
 
     def fits(what):
         """网页正好占满系统栏以外的那一块。多让一次、少让一次，按钮就点不准了"""
