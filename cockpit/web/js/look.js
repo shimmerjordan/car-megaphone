@@ -21,8 +21,17 @@ function title() {
   if (!HUD && !b) return [th, ''];
   return [l ? l.name || '自己拼的' : (Templates.get(PAGE, b) || {name: ''}).name, from ? '从“' + from.name + '”改来' : themed() ? '背景是“' + th + '”' : ''];
 }
+/* 投上去以后就是真的数，没有数的那几块在 HUD 上是空的。写明缺什么，免得当成没显示全 */
+function blank() {
+  const b = board(), l = [], mu = source('音乐'), has = k => b.items.some(q => !q.hide && k.split(' ').indexOf(q.k) >= 0);
+  if (!HUD || !b || !D.live) return '';
+  if (has('nav lane light eye sapa tmc') && !D.nav.on) l.push(D.nav.eta ? '自带的高德读不到转向' : '没在导航');
+  if (has('lyric music') && !D.title) l.push(mu && mu.action ? '还没允许读歌名' : '没在放歌');
+  if (has('energy') && D.fuel == null) l.push('没读到油量');
+  return l.length ? '。' + l.join('，') + '，那' + (l.length > 1 ? '几' : '一') + '块先空着' : '';
+}
 function status(o) {
-  return S.safe ? SAFE : o.state === 'on' ? '正在' + AT + '上显示' : o.state === 'trial' ? '正在试，看一眼' + TO : o.state === 'locked' ? '已经停用：' + o.lock
+  return S.safe ? SAFE : o.state === 'on' ? '正在' + AT + '上显示' + blank() : o.state === 'trial' ? '正在试，看一眼' + TO : o.state === 'locked' ? '已经停用：' + o.lock
     : o.pick < 0 ? '没有找到' + AT + '这块屏' : S.held ? '车机刚才重启了两次，这次没有自己投上去' : '还没有投上去，下面的数字是演示的';
 }
 function keys(o) {

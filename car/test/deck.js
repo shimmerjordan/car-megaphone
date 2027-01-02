@@ -266,6 +266,15 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await slide('hudX', .2); check((await last('web')).set.hudX < -20, '按着滑条时页面重画过，滑条以后照样能拖', JSON.stringify((await last('web')).set));
       await press(on('hudReset')); await webbed({hudX: 0, hudY: 0, hudZoom: 1, hudDim: 1}, '位置和亮度恢复成默认');
       await press('[data-k=hudOem][data-v=all]'); await press(on('hudRoom')); check(/辅助驾驶显示/.test(await sheet()), '告诉怎么把原厂 HUD 调小'); await key('知道了');
+      /* 投上去以后看的是真的数，没有数的那几块空着：写明缺什么 */
+      await js(`(function(d){var p=d.pull;d.none=[];d.pull=function(){var l=JSON.parse(p());d.none.forEach(function(k){l.v[k]=[null,l.now]});if(d.eta)l.v.navEta=[d.eta,l.now];return JSON.stringify(l)}})(__mock.deck);1`);
+      const line = (t, name) => wait(`$('.big p').textContent===${JSON.stringify(t)}`).then(async ok => check(ok, name, await word('.big p')));
+      await change(`S.outs.filter(function(o){return o.id==='hud'})[0].state='on';S.set.hud='lyric'`); await line('正在 HUD 上显示', '投上去了，什么都有数');
+      await js(`__mock.deck.none=['title','navIcon','navDist','navLeft','navTime','fuel'];1`); await line('正在 HUD 上显示。没在导航，没在放歌，没读到油量，那几块先空着', '投上去了，没有数的写明缺什么'); await shot('deck-hud-blank');
+      await change(`S.set.hud='mini'`); await js(`__mock.deck.eta='16:35';1`); await line('正在 HUD 上显示。自带的高德读不到转向，那一块先空着', '只说这一份里有的');
+      await js(`__mock.deck.none=['title'];__mock.deck.eta='';1`); await change(`S.set.hud='lyric';S.sources=S.sources.filter(function(q){return q.name!=='音乐'}).concat({name:'音乐',state:'没有“读取通知”的权限',action:'去允许'})`); await line('正在 HUD 上显示。还没允许读歌名，那一块先空着', '没给权限的，不说成没在放歌');
+      await js(`__mock.deck.none=[];1`); await line('正在 HUD 上显示', '有数了就不说');
+      await change(`S.outs.filter(function(o){return o.id==='hud'})[0].state='off'`);
       await clean('HUD');
     },
 
