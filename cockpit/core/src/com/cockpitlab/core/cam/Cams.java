@@ -137,7 +137,7 @@ public final class Cams implements Eyes.Back, Around.Host {
         lock = c.prefs.str("camLock", "");
         Map<String, Object> m = Json.obj(c.prefs.raw("camMark"));
         if (!m.isEmpty()) {
-            lock = "上次打开摄像头后，" + (c.pf.bootId().equals(Json.str(m, "boot", "")) ? "应用突然退出了" : "车机重启了") + "。自己熄火或者刚更新的话，点“再试一次”就行";
+            lock = "上次打开摄像头后，" + (c.pf.bootId().equals(Json.str(m, "boot", "")) ? "应用突然退出了" : "车机重启了") + "。自己熄火或者刚更新的话，到车机「座舱 → 影像」里点「再试一次」就行";
             c.prefs.set("camMark", null, "camLock", lock);
             c.box.warn("摄像头", lock);
         }
@@ -368,7 +368,7 @@ public final class Cams implements Eyes.Back, Around.Host {
         SignalStore.Val g = c.truth.last(Sig.GEAR);
         // 环视要在仪表系统里启动程序，头一次必须确实知道车停着。挡位断了几秒，parked 就只看车速，等红灯也算停着，这里不算
         if (Boolean.TRUE.equals(p) && g != null && !"P".equals(g.text)) p = Boolean.FALSE;
-        return Boolean.FALSE.equals(p) ? "第一次打开摄像头，先停好车、挂 P 挡" : p == null ? "第一次打开环视，要先知道车停着。到“设置”页连上实车数据，挂 P 挡再打开" : null;
+        return Boolean.FALSE.equals(p) ? "第一次打开摄像头，先停好车、挂 P 挡" : p == null ? "第一次打开环视，要先知道车停着。到车机「座舱 → 设置」里连上实车数据，挂 P 挡再打开" : null;
     }
 
     private void allow() throws Halt {
