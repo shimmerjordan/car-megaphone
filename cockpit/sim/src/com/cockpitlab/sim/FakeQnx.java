@@ -684,12 +684,15 @@ public final class FakeQnx implements Closeable {
         in.setDaemon(true);
         in.start();
         Set<String> told = new TreeSet<>();
-        String was = "";
+        String was = "", sins = "";
         for (int i = 1; ; i++) {
             Thread.sleep(500);
             StringBuilder b = new StringBuilder();
             for (FakeCamcorder x : q.recorders.values()) if (!x.dead) b.append(' ').append(x.cam);
             if (!b.toString().equals(was)) { was = b.toString(); System.out.println("正在录：" + (was.isEmpty() ? "没有" : was.trim())); }
+            // 应用不该做的，模拟器检查（smoke.py）看着它们是不是一直是 0
+            String n = "占满了又去开 " + q.cam.full + "，没歇够就开 " + q.cam.stalls + "，先停了最早的连累了 " + q.cam.hurt + "，再也开不成 " + (q.cam.spoilt ? 1 : 0);
+            if (!n.equals(sins)) { sins = n; System.out.println("记数：" + n); }
             if (i % 10 != 0) continue;
             if (!hand.get()) q.gear(0);
             for (String c : q.ran) if (told.add(c)) System.out.println("收到 " + c);

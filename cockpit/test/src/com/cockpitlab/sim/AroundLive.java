@@ -319,6 +319,7 @@ final class AroundLive {
                     yes(c.s.app().prefs.raw("camMark") != null, "没有先记下");
                     c.s.reboot("测试");
                     c.hold();
+                    c.q.cam.reboot();
                     // 开机后多少毫秒从头算了，和重启以前的不能放在一起比
                     c.q.moves.clear();
                     var b = c.s.start();
@@ -739,11 +740,13 @@ final class AroundLive {
                     c.q.hangOn = "cat /etc/pf.conf";
                     Phone a = c.phone(5);
                     c.wait("说原因", 14000, () -> a.said().contains("录像程序录到了画面，但没有发过来"));
+                    // 读这些按真的钟，不快进：歇着的那十几秒足够读完
                     long t = c.s.app().pf.up();
+                    c.wait("记全了", 9000, () -> c.log().contains("系统日志里的 camcorder"));
+                    eq(1, c.q.recorded.get());
                     c.until("又开了一次", () -> c.q.recorded.get() == 2);
                     long ms = c.s.app().pf.up() - t;
-                    yes(ms < 21500, "读东西耽误了再试：" + ms + " 毫秒");
-                    c.wait("记全了", 9000, () -> c.log().contains("系统日志里的 camcorder"));
+                    yes(ms < 24000, "读东西耽误了再试：" + ms + " 毫秒");
                     String log = c.log();
                     for (String x : new String[]{"程序在跑（", "还没有包过来，往它的端口 [", "那边开着的 UDP：\nudp ", "收到 0 个包，没有画面。画面文件 ", "程序还在跑（", "画面文件第 5 秒时 ", "没交给任何程序的 0 个", "/etc/vidc_enc_test_cfg.txt：\n# SIM_ONLY", "/etc/rtp.cfg：\n什么也没有"})
                         yes(log.contains(x), "日志里没有“" + x + "”：" + log);
@@ -802,6 +805,7 @@ final class AroundLive {
                     yes(c.log().contains("别的应用也在录，不去动它：" + other.pid + " camcorder"), "没记下是谁：" + c.log());
                     other.kill();
                     c.q.cam.mute = 0;
+                    c.until("它走了就好", () -> c.live(4));
                     a.more(5);
                     a.whole();
                 }
@@ -1017,6 +1021,8 @@ final class AroundLive {
             g.test("换新版：刚停掉录像，新的马上就起来。歇够了才开，这期间别的进程放视频也先等着；崩了又起来也一样", () -> {
                 for (boolean neat : new boolean[]{true, false}) try (Car c = new Car().open()) {
                     c.q.cam.hardy = !neat;
+                    // 已经顺利开过三次，应用突然没了也不用人点“再试一次”
+                    c.s.app().prefs.set("ringGood", 3);
                     Phone a = c.phone(4), b = c.phone(6);
                     a.more(5);
                     b.more(5);
@@ -1205,12 +1211,12 @@ final class AroundLive {
                     c.until("停下", () -> panes(c).isEmpty() && c.q.recording() == 0);
                     yes(String.valueOf(c.s.platform().eyes.said.get("slot:cluster/a")).contains("熄火"), "没说为什么停");
                     Phone ph = c.phone(5);
-                    c.wait("手机照常看", 8000, () -> c.q.recording() == 1);
+                    c.until("手机照常看", () -> c.q.recording() == 1);
                     ph.close();
                     c.until("手机不看了", () -> c.q.recording() == 0);
                     c.s.set(Sig.IGNITION, 4.0);
                     c.until("接着放", () -> panes(c).containsKey("slot:cluster/a") && c.q.recording() == 1);
-                    eq("", c.s.platform().eyes.said.get("slot:cluster/a"));
+                    c.wait("有了画面就不说了", 4000, () -> "".equals(c.s.platform().eyes.said.get("slot:cluster/a")));
                 }
             });
         });

@@ -101,6 +101,9 @@ final class FakeCamcorder extends Thread {
             if (!crash && real && k == 0 && x.frames > 0) for (FakeCamcorder y : crew) { y.still = Math.min(y.still, t + AFTER); if (x.asked) hurt.incrementAndGet(); }
         }
 
+        /** 车机重启，那边也从头来：在跑的没了，位子都空出来 */
+        synchronized void reboot() { crew.clear(); ghosts.clear(); spoilt = false; }
+
         /** 第 cam 路接下来几次开始，一次一个字，用完就好好录：c 发两个包就崩，q 150 毫秒就退、什么也不说 */
         void next(int cam, String how) { synchronized (fate) { fate.computeIfAbsent(cam, k -> new StringBuilder()).append(how); } }
 
