@@ -19,9 +19,10 @@ if [ $# = 0 ]; then
 fi
 
 mkdir -p "$T/bin" "$T/tools"
+# 英文的 Windows 默认不是 UTF-8，-I 又不看 PYTHONUTF8，写中文会报错。真发布是在 Linux 上，本来就是
 cat > "$T/bin/python3" <<EOF
 #!/usr/bin/env bash
-exec $(command -v $py) "\$@"
+exec $(command -v $py) -X utf8 "\$@"
 EOF
 # 假的 gh：记下每一句。出错时和真的一样，错误内容也打印到标准输出。
 #   STATE=old 表示 beta-latest 已经有了，STATE=draft 表示上次断在半路，只留下一个草稿

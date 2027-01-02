@@ -7,8 +7,9 @@ import com.cockpitlab.core.json.Json;
 
 import java.io.DataInputStream;
 import java.io.IOException;
-import java.nio.channels.Channels;
-import java.nio.channels.Pipe;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -47,8 +48,55 @@ final class Watcher implements AutoCloseable {
         int pictures() { int n = 0; synchronized (got) { for (CamWire.Frame f : got) if (f.kind != 'C') n++; } return n; }
     }
 
+    /** 车机到手机的这一段，装得下 64 KB，满了写的就等着。车机上约 200 KB，这里的录像小得多，照着缩小。Java 自带的 Pipe 在有的 Windows 上装得下几秒的画面，试不出“收得慢” */
+    private static final class Tube {
+        private final byte[] b = new byte[64 << 10];
+        private int at, n;
+        private boolean shut;
+
+        final OutputStream in = new OutputStream() {
+            @Override public void write(int x) throws IOException { write(new byte[]{(byte) x}, 0, 1); }
+
+            @Override public void write(byte[] s, int o, int l) throws IOException {
+                synchronized (Tube.this) {
+                    while (l > 0) {
+                        while (n == b.length && !shut) hold();
+                        if (shut) throw new IOException("断了");
+                        int to = (at + n) % b.length, k = Math.min(l, Math.min(b.length - n, b.length - to));
+                        System.arraycopy(s, o, b, to, k);
+                        n += k;
+                        o += k;
+                        l -= k;
+                        Tube.this.notifyAll();
+                    }
+                }
+            }
+        };
+
+        final InputStream out = new InputStream() {
+            @Override public int read() throws IOException { byte[] x = new byte[1]; return read(x, 0, 1) < 0 ? -1 : x[0] & 255; }
+
+            @Override public int read(byte[] d, int o, int l) throws IOException {
+                synchronized (Tube.this) {
+                    while (n == 0 && !shut) hold();
+                    if (n == 0) return -1;
+                    int k = Math.min(l, Math.min(n, b.length - at));
+                    System.arraycopy(b, at, d, o, k);
+                    at = (at + k) % b.length;
+                    n -= k;
+                    Tube.this.notifyAll();
+                    return k;
+                }
+            }
+        };
+
+        synchronized void close() { shut = true; notifyAll(); }
+
+        private void hold() throws IOException { try { wait(); } catch (InterruptedException e) { throw new InterruptedIOException(); } }
+    }
+
     final Cams.Show show;
-    private final Pipe pipe = Pipe.open();
+    private final Tube pipe = new Tube();
     private final Thread in, out;
     private final String[] ids = {"", "", "", ""};
     final Feed[] at = new Feed[4];
@@ -63,14 +111,14 @@ final class Watcher implements AutoCloseable {
     Watcher(Cockpit c, String who) throws Exception {
         show = c.cams.show(who, () -> { cut = true; shut(); });
         out = new Thread(() -> {
-            try { show.run(Channels.newOutputStream(pipe.sink())); } catch (IOException | InterruptedException e) { /* 断了 */ }
+            try { show.run(pipe.in); } catch (IOException | InterruptedException e) { /* 断了 */ }
             over = true;
             shut();
         }, "show");
         in = new Thread(() -> {
             byte[] b = new byte[1024];
             int[] n = {0};
-            try (DataInputStream d = new DataInputStream(Channels.newInputStream(pipe.source()))) {
+            try (DataInputStream d = new DataInputStream(pipe.out)) {
                 while (true) {
                     while (asleep) Thread.sleep(20);
                     b = CamWire.block(d, b, n);
@@ -109,14 +157,11 @@ final class Watcher implements AutoCloseable {
         show.pick(ids.clone(), false);
     }
 
-    private void shut() {
-        try { pipe.sink().close(); } catch (IOException e) { /* 关不掉就算了 */ }
-    }
+    private void shut() { pipe.close(); }
 
     @Override public void close() {
         show.close();
         asleep = false;
         try { out.join(3000); in.join(3000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        try { pipe.source().close(); } catch (IOException e) { /* 关不掉就算了 */ }
     }
 }
