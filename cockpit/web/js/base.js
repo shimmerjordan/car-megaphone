@@ -65,7 +65,7 @@ function poll() {
 let held = false, hold = () => {};
 window.panelHold = on => {
   if (held === on) return !!S; held = on; clearTimeout(pollAt);
-  hold(on); if (on) while (Sheet.close());
+  hold(on); if (on) { loose(); while (Sheet.close()); }
   return !!S;
 };
 const SPIN = '<i class=spin></i>';
@@ -205,8 +205,10 @@ function slide(e, done) {
   if (done) return web({[drag.k]: v});
   S.set = Object.assign({}, S.set, {[drag.k]: v}); if (window.sliding) sliding(drag.k); call({act: 'web', set: {[drag.k]: v}}).catch(() => 0);
 }
-/* 横着拖才算，竖着拖还是滚页面；点一下也算 */
-document.addEventListener('pointerdown', e => { const el = e.target.closest && e.target.closest('[data-lvl]'); if (el && !drag) drag = {el, k: el.dataset.lvl, id: e.pointerId, x: e.clientX, v: null, on: false}; });
+/* 横着拖才算，竖着拖还是滚页面；点一下也算。
+   按着的那一条中途被重画换掉了，松手就收不到：又有手指按下来时，上一次的先了结，不然滑条就再也拖不动 */
+const loose = () => { if (drag && drag.on) busy--; drag = null; };
+document.addEventListener('pointerdown', e => { if (e.isPrimary) loose(); const el = e.target.closest && e.target.closest('[data-lvl]'); if (el && !drag) drag = {el, k: el.dataset.lvl, id: e.pointerId, x: e.clientX, v: null, on: false}; });
 document.addEventListener('pointermove', e => { if (!drag || drag.id !== e.pointerId) return; if (!drag.on) { if (Math.abs(e.clientX - drag.x) < 8) return; drag.on = true; busy++; } slide(e); });
 const drop = e => { if (!drag || drag.id !== e.pointerId) return; const q = drag; if (q.on) busy--; if (q.on || e.type === 'pointerup') slide(e, true); drag = null; };
 document.addEventListener('pointerup', drop);

@@ -229,6 +229,10 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       check(await wait(`!$('#ed')`) && await till('!DK.full') && (await last('web')).set.cluster === 'bare', '放弃：回到打开编辑时的样子，退出整屏');
       await press(on('edit')); await wait(`$('.tl')`); await press('.tl' + on('add', 'clock')); await change('S.parked=false');
       check(await wait(`!$('#ed')`) && await toast('车动了') && (await last('web')).set.cluster === 'own', '车一动，编辑自己收起，改动存好了');
+      /* 正拖着的时候车动了：编辑收起来以后，手指抬没抬它就不知道了 */
+      const reopen = async () => { await change('S.parked=true'); await wait('S.parked'); await press(on('edit')); await wait(`$('.tl')`); await sleep(300); return (await L()).items[0]; };
+      q = await reopen(); const [ga, gb] = await spot(q.x + q.w / 2, q.y + q.h / 2); await touch('touchStart', ga, gb); await touch('touchMove', ga + 30, gb + 10); await change('S.parked=false'); await wait(`!$('#ed')`); await touch('touchEnd');
+      q = await reopen(); await drag(q.x + q.w / 2, q.y + q.h / 2, q.x > 900 ? -200 : 200, 0); check(Math.abs((await L()).items[0].x - q.x) > 150, '正拖着时车动了，下次打开照样拖得动', JSON.stringify([q, (await L()).items[0]]));
       await clean('编辑');
     },
 
@@ -256,6 +260,9 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       /* 在滑条上竖着划，是滚页面，不改数 */
       const y0 = await inn(`$('[data-lvl=hudY]').scrollIntoView({block:'center'});S.set.hudY`), [a, b] = await at('[data-lvl="hudY"]', 0, true), m = await count('web');
       await pull(a, b, 0, -160); check(await inn('S.set.hudY') === y0 && await count('web') === m, '在滑条上竖着划，数不变');
+      /* 按着滑条没动，这时页面正好重画，按着的那一条被换掉：浏览器不再告诉页面手指抬起来了 */
+      const [hx, hy] = await at('[data-lvl="hudX"]', 0, true); await touch('touchStart', hx, hy); await change('S.set.hudZoom=1.1'); await wait(`/110/.test($('[data-lvl=hudZoom] b').textContent)`); await touch('touchEnd'); await sleep(100);
+      await slide('hudX', .2); check((await last('web')).set.hudX < -20, '按着滑条时页面重画过，滑条以后照样能拖', JSON.stringify((await last('web')).set));
       await press(on('hudReset')); await webbed({hudX: 0, hudY: 0, hudZoom: 1, hudDim: 1}, '位置和亮度恢复成默认');
       await press('[data-k=hudOem][data-v=all]'); await press(on('hudRoom')); check(/辅助驾驶显示/.test(await sheet()), '告诉怎么把原厂 HUD 调小'); await key('知道了');
       await clean('HUD');
@@ -287,6 +294,9 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await age(); check(await kept() === 'panel', '一分钟没回来看的拿掉，面板还在', await kept()); await js(`deckGo('panel');1`); check(await same(), '回到面板，还是原来那一页');
       await tap('[data-do="deckSide:talk"]'); check(await till(`tab!=='deck'`) && /panel/.test(await kept()), '去喊话那边，也先留一分钟'); await js(`goSide('cockpit');1`); check(await same(), '马上回来，接着看');
       await js(`goSide('talk');1`); await age(); check(!await kept(), '一分钟没回座舱，一页不留'); await js(`goSide('cockpit');1`); check(await wait(PANEL) && !await same(), '再来就从头打开');
+      /* 点了“回家”，高德收到了却没露面，过两秒半替人打开。这时人已经去了喊话那边，就别打开 */
+      await js(`window.__maps=[];(function(a,t){window.api=function(p,b){if(b&&b.op==='map')__maps.push(b.to||'打开');return a.apply(this,arguments)};window.setTimeout=function(f,n){return t(f,n===2500?60:n)}})(api,setTimeout);1`);
+      await js(`Mega.map('home');1`); check(await till(`__maps.join()==='home,打开'`), '点“回家”，高德没露面就打开它'); await js(`__maps=[];Mega.map('work');goSide('talk');1`); await sleep(400); check(await js('__maps.join()') === 'work', '这时去了喊话那边，就不打开', await js('__maps.join()')); await js(`goSide('cockpit');1`); await wait(PANEL);
       /* 不该留的 */
       await to('set'); check(await inn(`(function(w){var b=w.Bridge,g='';w.Bridge={bad:function(t){g=t}};w.onerror('错了','a/b.js',1,2);w.Bridge=b;return g})(window)`) === '错了 b.js:1:2', '页面出错会说一声'); await js('DK.frame.bad=true;1'); await to('hud'); check(!/set/.test(await kept()), '出过错的不留，下次从头打开', await kept()); await js('deckTrim();1'); check(!await kept() && await inn('!!S'), '内存紧张：留着的马上全拿掉，正看着的不动');
       await js(`deckGo('set');deckGo('eyes');1`); check(await wait(`typeof S!=='undefined'&&S&&$('.cam')`) && !/set/.test(await kept()) && await till('__mock.deck.eyes.length===4'), '还没打开好就换走：不留，也不乱');

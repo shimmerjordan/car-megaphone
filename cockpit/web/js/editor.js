@@ -42,9 +42,10 @@ const Editor = (function () {
     draw();
   };
   me.close = function () {
-    if (!me.on) return;
+    /* 存的时候会重画一遍，车在动的话又会来关一次：已经在关了就不再关 */
+    if (!me.on || !el) return; const box = el; el = null;
     save(true); clearInterval(holdT); removeEventListener('resize', size); removeEventListener('keydown', key);
-    v.end(); document.body.removeChild(el); el = null; me.on = false;
+    v.end(); document.body.removeChild(box); me.on = false;
     if (Mega) Mega.full(false);
     draw(); needs();
   };
