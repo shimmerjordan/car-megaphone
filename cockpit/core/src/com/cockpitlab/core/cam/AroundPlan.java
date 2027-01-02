@@ -25,6 +25,7 @@ import java.util.Map;
  */
 final class AroundPlan {
     static final int N = 4;
+    static final String LOST = "画面断了";
     /** 没人看了再留多久；不用热着了、功能关了，再留多久 */
     static final long STAY = 600000, COOL = 3000;
     /** 开始以后多久还没有画面算没成；多久没有新的一张算停住了；多久算断了 */
@@ -458,7 +459,7 @@ final class AroundPlan {
         if (!o.on) return;
         if (o.live(t) && t - o.begun > STEADY) o.tries = 0;
         if (used || t - o.seen <= (o.alive ? SILENT : FIRST)) return;
-        broken(i, o.alive ? "画面断了" : "请它录了，但没有画面过来", t);
+        broken(i, o.alive ? LOST : "请它录了，但没有画面过来", t);
         // 停住的不止一路
         for (int k = 0; k < N; k++) if (k != i && all[k].sick()) tired = true;
     }

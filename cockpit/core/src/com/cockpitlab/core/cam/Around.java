@@ -66,6 +66,8 @@ final class Around implements AroundFeed.News {
             ANEW = "几路要一起重新打开，大约要半分钟", DEAD = "录像程序起不来了，重启车机才会好";
     /** 还没轮到它开的时候说的。一开就换成 STOP */
     private static final List<String> WAITS = Arrays.asList(USED, JAM, ANEW, DEAD, AroundClue.CRASH, AroundClue.FULL);
+    /** 没说出毛病在哪的。要等位子的时候，换成“要等十几秒” */
+    private static final List<String> VAGUE = Arrays.asList(null, STOP, USED, JAM, ANEW, DEAD, CUT, AroundPlan.LOST);
 
     /** 开着的一路，这一次的情况。除了大小，都只在干活的线程上用 */
     private static final class Run {
@@ -378,8 +380,8 @@ final class Around implements AroundFeed.News {
             else if (dead) tell(i, DEAD);
             else if (h != null) tell(i, JAM);
             else if (anew) tell(i, ANEW);
-            // 说过是崩的，就不用再说要等位子
-            else if (full && !AroundClue.CRASH.equals(told[i])) tell(i, AroundClue.FULL);
+            // 崩了、被防火墙挡住这些说得出毛病的，不盖掉它
+            else if (full && VAGUE.contains(told[i])) tell(i, AroundClue.FULL);
         }
     }
 

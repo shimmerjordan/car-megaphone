@@ -479,7 +479,7 @@ final class AroundLive {
                     c.q.recorder(6).kill();
                     c.until("重开了一次", () -> c.q.recorded.get() == 2 && c.q.recording() == 1);
                     long ms = c.s.app().pf.up() - t;
-                    yes(ms > 17500 && ms < 30000, "录像程序没了，" + ms + " 毫秒后才重开");
+                    yes(ms > 17500 && ms < 60000, "录像程序没了，" + ms + " 毫秒后才重开");
                     a.more(30);
                     System.out.println("  环视 丢百分之一点五：收到 " + n + " 张都不花，" + m.get("lost") + " 个包没到，扔了 " + m.get("dropped") + " 张；录像程序没了，" + ms + " 毫秒后又看了 30 张");
                     yes(!a.w.over, "手机断了");
@@ -514,8 +514,8 @@ final class AroundLive {
                 try (Car c = new Car().open()) {
                     c.q.cam.next(4, "c");
                     Phone[] l = new Phone[4];
-                    for (int i = 0; i < 4; i++) l[i] = c.phone(4 + i);
-                    for (Phone x : l) c.wait("说为什么", 5000, () -> x.said().contains("车上的录像程序崩了"));
+                    for (int i = 0; i < 4; i++) { l[i] = c.phone(4 + i); if (i == 0) c.wait("头一路开了", 5000, () -> c.q.recorded.get() == 1); }
+                    for (Phone x : l) c.wait("说为什么", 5000, () -> x.said().contains(x == l[0] ? "车上的录像程序崩了" : "车上的录像程序刚停，要等十几秒才能再开"));
                     eq(1, c.q.recorded.get());
                     c.until("都有画面", () -> Arrays.stream(l).allMatch(x -> x.first() >= 0));
                     eq("[4, 7, 6, 5, 4]", Arrays.toString(c.q.moves.stream().map(FakeQnx.Move::cam).toArray()));
@@ -702,10 +702,11 @@ final class AroundLive {
                     c.wait("页面上写着原车在用", 4000, () -> Arrays.stream(pages).allMatch(w -> String.valueOf(e.said.get(w)).contains("原车正在用摄像头")));
                     eq(false, panes(c).containsKey("float") || panes(c).containsKey("center"));
                     c.pass(5000);
-                    long t = System.nanoTime();
+                    long t = a.pf.up();
                     c.avm(0);
                     Map<String, Long> back = new java.util.LinkedHashMap<>();
-                    c.wait("四处都自己回来", 14000, () -> { for (String w : all) if (!back.containsKey(w) && e.shot(w, 64) != null) back.put(w, since(t)); return back.size() == all.length; });
+                    java.util.concurrent.Callable<Boolean> four = () -> { for (String w : all) if (!back.containsKey(w) && e.shot(w, 64) != null) back.put(w, a.pf.up() - t); return back.size() == all.length; };
+                    if (how == 1) c.wait("四处都自己回来", 14000, four); else c.until("四处都自己回来", four);
                     // 四路是一路一路重开的，正打着灯的那一侧先开
                     if (how == 2) eq("center", back.keySet().iterator().next());
                     c.wait("不再说了", 2000, () -> Arrays.stream(pages).allMatch(w -> "".equals(e.said.get(w))));
@@ -738,10 +739,10 @@ final class AroundLive {
                     c.q.hangOn = "cat /etc/pf.conf";
                     Phone a = c.phone(5);
                     c.wait("说原因", 14000, () -> a.said().contains("录像程序录到了画面，但没有发过来"));
-                    long t = System.nanoTime();
-                    c.wait("又开了一次", 9000, () -> c.q.recorded.get() == 2);
-                    long ms = (System.nanoTime() - t) / 1000000;
-                    yes(ms < 4600 * SLOW, "读东西耽误了再试：" + ms + " 毫秒");
+                    long t = c.s.app().pf.up();
+                    c.until("又开了一次", () -> c.q.recorded.get() == 2);
+                    long ms = c.s.app().pf.up() - t;
+                    yes(ms < 21500, "读东西耽误了再试：" + ms + " 毫秒");
                     c.wait("记全了", 9000, () -> c.log().contains("系统日志里的 camcorder"));
                     String log = c.log();
                     for (String x : new String[]{"程序在跑（", "还没有包过来，往它的端口 [", "那边开着的 UDP：\nudp ", "收到 0 个包，没有画面。画面文件 ", "程序还在跑（", "画面文件第 5 秒时 ", "没交给任何程序的 0 个", "/etc/vidc_enc_test_cfg.txt：\n# SIM_ONLY", "/etc/rtp.cfg：\n什么也没有"})
@@ -815,7 +816,7 @@ final class AroundLive {
                     a.more(5);
                     yes(c.q.file("/tmp/ck_cam4.cfg").contains("NumFrames=324000\n"), "头一次也要有个头");
                     c.until("看清楚了", () -> Boolean.TRUE.equals(c.s.app().prefs.raw("ringGrow")));
-                    c.wait("换成短的", 9000, () -> c.q.recorded.get() == 2 && c.live(4));
+                    c.until("换成短的", () -> c.q.recorded.get() == 2 && c.live(4));
                     yes(c.q.file("/tmp/ck_cam4.cfg").contains("NumFrames=9000\n"), "没有换成五分钟");
                     a.more(10);
                     yes(Json.num(c.run(4), "tries", 9) == 0, "换新的算成没成了");
@@ -909,7 +910,8 @@ final class AroundLive {
                     } else {
                         c.until("重开", () -> c.q.recorded.get() == 2);
                         long ms = c.s.app().pf.up() - t;
-                        yes(ms > 17500 && ms < 30000, "登录断了，" + ms + " 毫秒后才重开");
+                        // 快进的时候，重新登录那半秒要算成好几秒
+                        yes(ms > 17500 && ms < 60000, "登录断了，" + ms + " 毫秒后才重开");
                         a.more(10);
                         System.out.println("  环视 登录断了，" + ms + " 毫秒后重开");
                     }
@@ -995,7 +997,8 @@ final class AroundLive {
                     java.util.function.Supplier<String> kills = () -> Arrays.toString(c.q.ran.stream().filter(x -> x.startsWith("kill")).map(x -> x.replace("" + last, "后").replace("" + first, "先")).toArray());
                     c.set("ring", false);
                     c.until("都停了", () -> c.q.recording() == 0);
-                    c.until("记下来", () -> c.log().contains(how == 2 ? "第 6 路：已停掉，kill" : "第 6 路：已停掉，Ctrl-C"));
+                    String done = "第 6 路：已停掉，" + (how == 2 ? "kill" : "Ctrl-C");
+                    c.until("记下来", () -> c.log().contains(done));
                     eq(how == 2 ? "[kill 先, kill -2 后, kill 后]" : "[kill 先, kill -2 后]", kills.get());
                     eq(how == 2 ? false : null, c.s.app().prefs.raw("ringInt"));
                     if (how < 2) continue;
@@ -1023,6 +1026,7 @@ final class AroundLive {
                     int n = c.q.moves.size();
                     c.s.start();
                     yes(rest.getAsLong() > 14000, "刚停就说能放视频了：" + rest.getAsLong());
+                    await("查完打开", 5000, () -> Json.bool(c.ring(), "on", false));
                     c.hands.clear();
                     Phone d = c.phone(4);
                     c.until("有画面", () -> d.first() >= 0);

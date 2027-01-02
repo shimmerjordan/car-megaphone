@@ -1234,7 +1234,7 @@ public final class AroundCore {
 
     /** 录像程序刚没的那十几秒，安卓这边先不开显卡里的解码器。dir 每次给一个空的目录 */
     public static void rest(To g, Dir dir) {
-        final int all = AroundPlan.EMPTY;
+        final long all = AroundPlan.EMPTY;
 
         g.test("没看过摄像头的：什么也不用等；座舱开着、录像在跑也不用等，停了才等，等到收拾好为止", () -> {
             java.io.File d = dir.make();
