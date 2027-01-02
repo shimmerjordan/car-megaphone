@@ -3,7 +3,7 @@
 开关仪表盘、进程坏了自己回来、换新版这些，tools/smoke-cockpit.js 已经看过，这里没有。
 
   python cockpit/tools/smoke.py 车机.apk              全部，除了 soak
-  python cockpit/tools/smoke.py 车机.apk heat ring    只看这几样：heat media motion charge music navi can feeder why ring cams ball howl
+  python cockpit/tools/smoke.py 车机.apk heat ring    只看这几样：heat media motion charge music navi can feeder why ring cams jam ball howl
                                                       capture gone crash pages phone phoneeye boot
   python cockpit/tools/smoke.py 车机.apk soak         投着两块屏放 33 分钟，一分钟记一次内存、线程、打开的文件、处理器，看有没有漏
   python cockpit/tools/smoke.py - heat                不重装，用模拟器里已经有的，数据清空重来
@@ -14,6 +14,8 @@
   python cockpit/tools/emu.py start --mem 2048
   能调试的车机包：清单的 <application 后面加上 android:debuggable="true" 再打。不能调试的看不到仪表那一页，也读不到座舱的日志
   phoneeye 还要手机端：清单也加上那一句，先打手机端再打车机端，它就在车机包里
+  jam 要能 root 的安卓 9 模拟器（普通的手机镜像，屏设成 2880×1080、密度 160；加上 -feature GLESDynamicVersion 才问得了显卡画完没有），别的跳过它：
+  自己开好，adb root，设 EMU=emulator-端口，再 python cockpit/tools/emu.py screens tank400
 模拟器里原来装着的鸣野会被卸掉。截图和日志在 cockpit/out/smoke/ 里，不进仓库。
 """
 import base64
@@ -1001,6 +1003,229 @@ def cams(q):
     do('camSet', set={'ring': False})
     wait(lambda: not q.filming(), 40, .5)
     do('stop', out='hud')
+
+
+# ---------------------------------------------------------------- 摄像头的故障
+
+
+SIDES = {v: k for k, v in SEATS.items()}
+# 安卓 9 的解码都在它里面；画面合成在另一个里面
+CODEC, FLING = 'media.codec|hardware.media.omx', 'surfaceflinger'
+
+
+def pids(who):
+    """名字里有这几个字的进程，空格隔开"""
+    return ' '.join(re.findall(r'(?m)^ *(\d+)', sh(f"ps -A -o PID,NAME | grep -E '{who}'")))
+
+
+def seen(s, x, k):
+    """这一格现在是不是它自己的画面：看天空的颜色"""
+    l, t, r, b = x[1:]
+    p = dots(s, (l + (r - l) * .3 - 20, t + 8, l + (r - l) * .3 + 20, t + 36), 4)
+    return bool(p) and SKY[SIDES[k]](*(sum(x[i] for x in p) // len(p) for i in range(3)))
+
+
+def flow(l, limit=12):
+    """影像页这几格都在动：颜色对，接连两次看又不一样"""
+    was, ok, t = {}, set(), time.time()
+    while len(ok) < len(l) and time.time() - t < limit:
+        s = snap()
+        for k, x in l.items():
+            d = dots(s, x[1:], 16) if seen(s, x, k) else None
+            if d and was.get(k) and apart(was[k], d, 10) > .01:
+                ok.add(k)
+            was[k] = d
+    return ok
+
+
+def rate(sec=12):
+    """影像页几格各一秒真的上屏几张。系统记着每一格最近一百多张是什么时候上屏的"""
+    time.sleep(sec)
+    o = []
+    for n in re.findall(r'(?m)^SurfaceView - .*BoardActivity#\d+$', sh('dumpsys SurfaceFlinger --list')):
+        t = [int(x.split()[1]) for x in sh(f"dumpsys SurfaceFlinger --latency '{n}'").split('\n')[1:] if len(x.split()) == 3]
+        t = [x for x in t if 0 < x < 1 << 62]
+        o.append(round((len(t) - 1) / (t[-1] - t[0]) * 1e9, 1) if len(t) > 9 else 0)
+    return o
+
+
+def record():
+    """让影像页自己记：哪一格、什么时候、写着什么，空的就是有画面。截图太慢，几秒回来的要靠它"""
+    APP.run("""(() => { const was = {}, d = DK.frame.contentDocument; clearInterval(window.taping); window.tape = [];
+        window.taping = setInterval(() => d.querySelectorAll('.cam').forEach(e => { const t = e.firstChild.textContent, k = e.dataset.v; if (was[k] !== t) { was[k] = t; tape.push([Date.now(), k, t]); } }), 30); })()""")
+
+
+def said(tag='摄像头'):
+    """座舱自己记的话，带时间：[(毫秒, 话)]"""
+    l = [json.loads(x) for x in own('cat files/cockpit/logs/*').split('\n') if x.startswith('{') and x.endswith('}')]
+    return [(x['t'], x['msg']) for x in l if x.get('tag') == tag and x.get('t', 0) >= FROM]
+
+
+def inside():
+    """座舱进程里：几个解码线程、打开了几个文件"""
+    p = alive()[':cockpit']
+    return tuple(map(int, sh(f'cat /proc/{p}/task/*/comm 2>/dev/null | grep -c cam-dec; ls /proc/{p}/fd 2>/dev/null | wc -l').split()))
+
+
+def jam(q):
+    """造出摄像头的故障：解码服务停住、没了，画面合成停住，来回开关，处理器占满。都要自己回来，不留停住的旧画面"""
+    if sh('id -u') != '0':
+        return note('这台模拟器没有 root，造不出故障，跳过。见文件开头')
+    note('显卡' + ('能' if int(sh('getprop ro.opengles.version') or 0) >= 196608 else '不能') + '问画完没有')
+    around(q)
+    page('eyes')
+    four = lambda: len(tiles()) == 4 and not any(x[0] for x in tiles().values())
+    say(wait(four, 60, .3), '影像页上四路都有画面', tiles())
+    l, me = tiles(), alive()[':cockpit']
+    say(len(flow(l)) == 4, '四路都在动')
+    look('四路', 'center')
+    base = inside()[1]
+    # 模拟器的钟和电脑差几秒
+    off = float(sh('date +%s.%N')) - time.time()
+    note(f'四路都在放：{inside()[0]} 个解码线程，{base} 个文件')
+
+    def tape(t):
+        """影像页记下来的，离 t 几秒：[(几秒, 哪一路, 写着什么)]"""
+        return [(round(at / 1000 - t - off, 1), k, x) for at, k, x in json.loads(APP.run('JSON.stringify(tape)'))]
+
+    def told(t, mark):
+        """这一段里座舱记的话，前面是离 t 几秒"""
+        return ''.join(f'；{at / 1000 - t - off:+.1f} {x}' for at, x in said()[mark:] if not x.startswith('画面：'))
+
+    def tidy(what, n):
+        """线程和文件收没收，座舱重开没有"""
+        say(wait(lambda: inside()[0] == n, 15), f'{what}：解码线程只剩 {n} 个', inside())
+        # 画布有时多备几张，差十来个是常事
+        say(wait(lambda: inside()[1] <= base + 14, 10), f'{what}：文件没有多', f'{base} → {inside()[1]}')
+        say(alive().get(':cockpit') == me, f'{what}：座舱没有重开', alive())
+
+    def after(what, t, mark, limit=5):
+        """影像页上出过事以后：几秒回来的，收没收干净，换得合不合理。t 是放开的时候。先要 record 过"""
+        # 遮起来要停够一秒。一直没遮过的，就是没停到一秒
+        line = lambda: {k: [(at, x) for at, i, x in tape(t) if i == k] for k in l}
+        wait(lambda: time.time() - t > 3 and not any(x[-1][1] for x in line().values()), 30, .3)
+        got = {k: 99 if x[-1][1] else x[-1][0] if len(x) > 1 else 0 for k, x in line().items()}
+        say(max(got.values()) < limit, f'{what}：{limit} 秒内四路都回来', f'{got} {tape(t)[-12:]}')
+        say(len(flow(l)) == 4, f'{what}：回来以后四路都在动')
+        tidy(what, 4)
+        w = sorted({x[2] for x in tape(t)} - {''})
+        say(not any('解码器卡住' in x for x in w), f'{what}：没有写“解码器卡住了”', w)
+        note(f'{what}：' + (f'{min(got.values())}～{max(got.values())} 秒回来，写过 {w}' if w else '没停到一秒，没遮') + f'，线程和文件 {inside()}' + told(t, mark))
+
+    def stuck(who, sec, what, limit=5):
+        """停住这个进程几秒。停着的时候看屏上还有没有旧画面"""
+        record()
+        mark, p, old = len(said()), pids(who), []
+        t = time.time()
+        sh(f'kill -STOP {p}')
+        try:
+            # 画面合成停着的时候截不了图
+            while who == CODEC and time.time() - t < min(sec - .8, 6):
+                now, s = time.time() - t, snap()
+                old.append((round(now, 1), [k for k, x in l.items() if seen(s, x, k)]))
+            time.sleep(max(0, sec - (time.time() - t)))
+        finally:
+            sh(f'kill -CONT {p}')
+        t = time.time()
+        if old:
+            say(not [x for x in old if x[0] > 1.6 and x[1]], f'{what}：停着的时候，旧画面遮起来了', old)
+        after(what, t, mark, limit)
+
+    # ---------------------------------------------------------------- 好好的
+    # 假的摄像头一秒送 30 张，这个模拟器搬不动那么多，看电脑忙不忙，十几张上下
+    fine, x = rate(), (wait(lambda: logs('摄像头', '画面：'), 90, 2) or [''])[0]
+    note(f'好好地放着，一秒 {fine} 张。座舱自己记的：{x}')
+    say(x.count('张/秒') == 4, '放够一分钟，日志里有一行四路各怎么样', x)
+    say(len(fine) == 4 and min(fine) > 4 and int((re.search(r'跳过 (\d+) 张', x) or [0, 0])[1]) < 10, '四路都在放，显卡没有跟不上', f'{fine} {x}')
+    say('换了' not in x, '没出事就不换解码器', x)
+
+    # ---------------------------------------------------------------- 解码服务
+    for i in range(2):
+        stuck(CODEC, 5, f'解码服务停 5 秒，第 {i + 1} 次')
+    stuck(CODEC, 20, '解码服务停 20 秒')
+    for i in range(2):
+        record()
+        mark, p = len(said()), pids(CODEC)
+        sh(f'kill -9 {p}')
+        after(f'解码服务没了，第 {i + 1} 次', time.time(), mark)
+        say(pids(CODEC) != p, '系统重开了解码服务', p)
+
+    # ---------------------------------------------------------------- 画面合成
+    stuck(FLING, 5, '画面合成停 5 秒')
+    # 六秒没有应声，就整套丢下，隔三秒再开
+    stuck(FLING, 9, '画面合成停 9 秒', 12)
+
+    # ---------------------------------------------------------------- 来回开关
+    mark, t, p = len(said()), time.time(), pids(CODEC)
+    for i in range(20):
+        if i == 8:
+            sh(f'kill -STOP {p}')
+            stop = time.time()
+        page('eyes')
+        time.sleep(.2 + i % 4 * .3)
+        page(('cluster', 'set', 'hud')[i % 3])
+        time.sleep(.1 + i % 3 * .3)
+        if i > 7 and p and time.time() - stop > 5:
+            sh(f'kill -CONT {p}')
+            p = ''
+    if p:
+        sh(f'kill -CONT {p}')
+    note(f'来回 20 次，花了 {time.time() - t:.0f} 秒')
+    page('eyes')
+    record()
+    after('来回开关 20 次，中间解码服务停 5 秒', time.time(), mark)
+    page('cluster')
+    tidy('没人看影像页了', 0)
+
+    # ---------------------------------------------------------------- 打转向的小窗
+    do('camSure')
+    cast()
+    do('camSet', set={'turn': True, 'turnAt': 'both', 'turnKeep': 0})
+    leave()
+    q.gear('D')
+    q.say('speed', 30)
+    wait(lambda: runs()['left']['live'], 40)
+    q.turn('左')
+    w = wait(lambda: len(windows()) == 2 and windows(), 8, .1) or []
+    # 两个小窗里有没有左边的画面
+    left = lambda: [SKY['left'](*sky('center' if x[0] == SIDE else 'cluster', x[1:])) for x in w]
+    say(len(w) == 2 and wait(lambda: all(left()), 10, .1), '打左转，两个小窗都有画面', w)
+    mark, p, t = len(said()), pids(CODEC), time.time()
+    sh(f'kill -STOP {p}')
+    time.sleep(2)
+    old = left()
+    look('小窗-解码服务停住', 'center')
+    look('仪表-解码服务停住')
+    time.sleep(max(0, 5 - (time.time() - t)))
+    sh(f'kill -CONT {p}')
+    t = time.time()
+    say(not any(old), '小窗开着，解码服务停 5 秒：旧画面遮起来了', old)
+    ok = wait(lambda: all(left()), 12, .1)
+    sec = time.time() - t
+    say(ok and sec < 5, '小窗开着，解码服务停 5 秒：5 秒内都回来', f'{sec:.1f} {left()}')
+    note(f'两个小窗 {sec:.1f} 秒回来' + told(t, mark))
+    tidy('小窗开着', 1)
+    q.turn('')
+    wait(lambda: not windows(), 6, .1)
+    tidy('小窗收了', 0)
+    do('camSet', set={'turn': False})
+    do('stop', out='cluster')
+    q.gear('P')
+    q.say('speed', 0)
+    open_app('eyes')
+
+    # ---------------------------------------------------------------- 处理器占满
+    wait(four, 60, .3)
+    was, mark, t = rate(), len(said()), time.time()
+    most, n = still(30)
+    now = rate()
+    note(f'处理器占满 30 秒，看了 {n} 次，每一路最久几秒没动：{most}。一秒几张：之前 {was}，不占了以后 {now}' + told(t, mark))
+    say(n > 8 and max(most.values()) < 3, '处理器占满时，四路都还在动', f'{most} {n}')
+    say(len(now) == 4 and min(now) > min(was) * .6, '不占了就恢复原来的张数', f'{was} → {now}')
+    say(len(said()) - mark < 9, '没有换来换去', told(t, mark))
+    tidy('最后', 4)
+    do('camSet', set={'ring': False})
+    wait(lambda: not q.filming(), 40, .5)
 
 
 # ---------------------------------------------------------------- 鸣野那边
@@ -2072,7 +2297,7 @@ def soak(q, front=24, back=9):
 
 # ---------------------------------------------------------------- 开头和结尾
 
-PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, cams, ball, howl, capture, gone, crash, pages, phone, phoneeye, boot)}
+PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, cams, jam, ball, howl, capture, gone, crash, pages, phone, phoneeye, boot)}
 
 
 def ready(apk):

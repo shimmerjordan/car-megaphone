@@ -28,7 +28,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SDK = Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or ROOT / 'toolchain/sdk')
 AVD_HOME = Path(os.environ.get('ANDROID_AVD_HOME') or ROOT / 'emu/avd')
 NAME = 'tank400'
-SERIAL = 'emulator-5584'
+# 设了 EMU 就用那一台，要自己先开好。smoke.py 也认
+SERIAL = os.environ.get('EMU', 'emulator-5584')
 GRPC = 8584
 SCREENS = 47502
 IMAGE = 'system-images/android-28/android-automotive-playstore/x86/'
@@ -162,7 +163,9 @@ def screens(profile):
     s = wanted(profile)[1]
     adb('push', jar, '/data/local/tmp/screens.jar')
     want = ' '.join(f"{x['role']}:{x['w']}x{x['h']}/{x['dpi']}" for x in s)
-    adb('shell', f'CLASSPATH=/data/local/tmp/screens.jar nohup app_process / --nice-name=cockpit-screens com.cockpitlab.screens.Screens {want} '
+    # 系统要核对包名和身份，root 的模拟器上得换回 shell
+    who = 'su shell env ' if adb('shell', 'id -u', check=False) == '0' else ''
+    adb('shell', f'{who}CLASSPATH=/data/local/tmp/screens.jar nohup app_process / --nice-name=cockpit-screens com.cockpitlab.screens.Screens {want} '
                  '>/data/local/tmp/screens.log 2>&1 </dev/null &')
     for _ in range(30):
         time.sleep(0.4)
