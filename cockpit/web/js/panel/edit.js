@@ -31,9 +31,9 @@ const Edit = (function () {
   /* 大小变了的，里面重画。手指又按下来了就先不动，它按着的正是要换掉的；抬起来再说 */
   let due = 0, owed = false; const soon = ms => { owed = true; clearTimeout(due); due = setTimeout(() => { if (G.id == null) fresh(); }, ms); };
   function fresh() { clearTimeout(due); owed = false; const l = mods(); l.forEach((m, i) => { if (!m.stale) return; const n = Panel.make(items()[i], page().up); page().up.insertBefore(n.e, m.e); if (m.i.off) m.i.off(); m.e.remove(); l[i] = n; if (on()) veil(n); }); if (on()) l.forEach(bars); Panel.tally(page()); Panel.draw(); }
-  /* 换成另一份排法。前面几块还是原来那几块，挪了的滑过去，大小、种类变了的重画；多出来的是新加的 */
+  /* 换成另一份排法。前面几块还是原来那几块，挪了的滑过去，大小、种类变了的重画；多出来的是新加的。手指正拖着的到此为止：它记的还是换之前的几块 */
   function become(l) {
-    const old = items(), n = mods(); page().s.items = l; l.forEach((o, i) => { const m = n[i], a = old[i]; if (!m) { n[i] = Panel.make(o, page().up); if (on()) veil(n[i]); return; } m.stale = m.stale || a.k !== o.k || a.w !== o.w || a.h !== o.h; if (!same(a, o)) { m.e.classList.add('glide'); Panel.put(m.e, o); } }); Panel.tally(page()); Panel.turned(); soon(l.every((o, i) => !old[i] || same(old[i], o)) ? 0 : 200); save();
+    if (drag || knob) { cancel(); Panel.halt(); } const old = items(), n = mods(); page().s.items = l; l.forEach((o, i) => { const m = n[i], a = old[i]; if (!m) { n[i] = Panel.make(o, page().up); if (on()) veil(n[i]); return; } m.stale = m.stale || a.k !== o.k || a.w !== o.w || a.h !== o.h; if (!same(a, o)) { m.e.classList.add('glide'); Panel.put(m.e, o); } }); Panel.tally(page()); Panel.turned(); soon(l.every((o, i) => !old[i] || same(old[i], o)) ? 0 : 200); save();
   }
   function remove(i) { const old = items().slice(), l = Grid.drop(old, i), m = mods()[i]; if (m.i.off) m.i.off(); m.e.remove(); mods().splice(i, 1); old.splice(i, 1); page().s.items = old; become(l); }
 
