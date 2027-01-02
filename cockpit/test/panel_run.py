@@ -150,6 +150,13 @@ class Page(Tab):
         """l 是每根手指在哪儿，at 是什么时候按的，不写就是现在"""
         self.call('Input.dispatchTouchEvent', type=kind, touchPoints=[{'x': round(p[0]), 'y': round(p[1]), 'id': i} for i, p in enumerate(l)], **({'timestamp': at} if at else {}))
 
+    def ahead(self, p):
+        """照这边的钟写的时刻，到了网页那里快多少秒。快上几毫秒，“很快连点两下”就会判错；电脑的钟会慢慢走偏，所以每次现量。p 是随便碰一下也没事的地方"""
+        self.js("frames[0].addEventListener('touchstart', e => { felt = e.timeStamp; }, {capture: true, once: true, passive: true}); 1")
+        a = time.time(); self.touch('touchStart', p, at=a); self.touch('touchCancel'); l = []
+        for _ in range(5): b = time.time(); n = self.js('frames[0].performance.now()'); c = time.time(); l.append((c - b, n / 1000 - (b + c) / 2))
+        return self.js('felt') / 1000 - a - min(l)[1]
+
     def rest(self, ms):
         """按网页自己的钟等：比它早到点的事，这时都已经办了，电脑再慢也一样"""
         self.js(f'new Promise(r => frames[0].setTimeout(r, {ms}))')
@@ -329,8 +336,8 @@ def odd(t, url, shots):
 
     def twice(p):
         """很快连点两下，隔 0.09 秒。页面忙着换画面时第二下轮到得晚，手指还是那时候按的"""
-        at = time.time()
-        for s, k in ((0, 'touchStart'), (.03, 'touchEnd'), (.12, 'touchStart'), (.15, 'touchEnd')): time.sleep(max(0, at + s - time.time())); t.touch(k, *([p] if k == 'touchStart' else []), at=at + s)
+        late = t.ahead((SIDE + 6, 6)) + .003; at = time.time()
+        for s, k in ((0, 'touchStart'), (.03, 'touchEnd'), (.12, 'touchStart'), (.15, 'touchEnd')): time.sleep(max(0, at + s - time.time())); t.touch(k, *([p] if k == 'touchStart' else []), at=at + s - late)
         t.rest(400)
     edit = lambda: (t.js('T.Edit.begin(); 1'), t.rest(250)); go = lambda: t.js("T.Live.fix = {gear: 'D10', speed: 30}; 1"); home = lambda: (t.tap('#foot [data-do=home]'), t.till('T.sheet()')); scene = lambda: (t.tap('#edbar [data-do=scene]'), t.till('T.sheet()'))
     knob = lambda k: t.where(f"T.at(T.one('{k}').querySelector('.knob.r'))", '右边的竖条'); high = lambda h: (t.js(f"document.querySelector('iframe').style.height = '{h}px'; 1"), t.rest(200))

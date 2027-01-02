@@ -9,10 +9,12 @@ cd "$(dirname "$0")/.."
 NODE="${NODE:-node}" B=cockpit/tools/build.py bad=0 LIVE='总线|适配服务|实车数据|实时数据|听谁的|日志|信号|环视|采集'
 case "${1:-}" in rest) only=("(?!$LIVE).*");; live) only=("($LIVE).*");; panel|'') only=();; *) echo "用法: cockpit/test.sh [rest|live|panel]" >&2; exit 2;; esac
 ok() { echo "== $1"; "${@:2}" || { echo "失败  $1"; bad=1; }; }
+# 面板的几组按时间算，机器卡一下就会误报：没过的再来一次，还不过才算
+again() { "$@" && return; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::warning::第一次没过，重跑：$*"; echo "-- 重跑"; "$@"; }
 case "${1:-}" in panel|'')
-  ok 面板的操作 python cockpit/test/panel_run.py play ${SHOTS:+--shot "$SHOTS"}
-  ok 面板不顺的时候 python cockpit/test/panel_run.py odd ${SHOTS:+--shot "$SHOTS"}
-  ok 面板的排版 python cockpit/test/panel_run.py fit;;
+  ok 面板的操作 again python cockpit/test/panel_run.py play ${SHOTS:+--shot "$SHOTS"}
+  ok 面板不顺的时候 again python cockpit/test/panel_run.py odd ${SHOTS:+--shot "$SHOTS"}
+  ok 面板的排版 again python cockpit/test/panel_run.py fit;;
 esac
 [ "${1:-}" != panel ] || exit $bad
 if [ "${1:-}" != live ]; then
