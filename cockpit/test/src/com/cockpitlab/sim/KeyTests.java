@@ -344,6 +344,24 @@ final class KeyTests {
                     await("又问了", 9000, () -> r.k.asked.subList(n, r.k.asked.size()).contains(WISH));
                 }
             });
+            g.test("日志里一直没写油量、总里程：用这里问到的；日志写了再听日志的", () -> {
+                String oil = "car.basic.remain_fuel_percentage";
+                try (Rig r = new Rig(x -> x.car.putAll(Map.of(oil, "49", "car.basic.total_odometer", "12345", "car.ev_info.cur_battery_power_percentage", "72", "car.basic.avg_fuel_consumption", "7.6")))) {
+                    r.reads("fuel", 49);
+                    r.reads("odo", 12345);
+                    r.reads("soc", 72);
+                    r.reads("fuelAvg", 7.6);
+                    Hub h = r.c().hub();
+                    Rule said = r.c().car().lines.stream().filter(x -> x.what == What.fuel && !x.guess).findFirst().orElseThrow();
+                    h.on(Rule.Kind.LOG);
+                    h.log(said, new double[]{615, 0, 0, 0}, -1, r.c().pf.up(), false);
+                    r.reads("fuel", 61.5);
+                    int n = r.times(oil);
+                    r.until("又问过油量", () -> r.times(oil) > n);
+                    Thread.sleep(200);
+                    eq(61.5, ((Number) r.c().live.get("fuel")).doubleValue());
+                }
+            });
             g.test("日志里也有的听日志的；日志断了由它顶上，回来了再换回去", () -> {
                 try (Rig r = new Rig(x -> { })) {
                     r.says("正常：车窗、天窗、车外温度");
@@ -652,7 +670,8 @@ final class KeyTests {
                 want.addAll(spare);
                 eq(want, n.keySet());
                 for (String k : main) near(k.equals(TEMP) ? 60 : 600, n.get(k), 30);
-                for (String k : spare) near(30, n.get(k), 2);
+                // 总里程半分钟问一次就够
+                for (String k : spare) near(k.equals("car.basic.total_odometer") ? 20 : 30, n.get(k), 2);
                 yes(sum(n) < 600 * 3, "十分钟问了 " + sum(n) + " 句");
                 yes(m.gap.get(WIN) <= 1300 && m.least >= 100, "车窗最长隔 " + m.gap.get(WIN) + "，两句最短隔 " + m.least);
                 yes(m.most <= 4, "一秒里问了 " + m.most + " 句，没有匀开");

@@ -285,11 +285,10 @@
     {"what": "high", "key": "car.basic.high_beam_light_status", "every": 3, "on": "1", "off": "0", "spare": true},
     {"what": "outTemp", "key": "car.basic.outside_temp", "every": 10, "note": "在车上读到过 -15 到 24 度"},
     {"what": "baro", "key": "car.basic.baropressure", "every": 10, "scale": 0.1, "try": true, "note": "只读到过一个数，860 百帕"},
-    {"what": "fuel", "key": "car.basic.remain_fuel_percentage", "every": 15, "try": true, "note": "没和仪表对过"},
-    {"what": "soc", "key": "car.ev_info.cur_battery_power_percentage", "every": 10, "try": true, "note": "没和仪表对过"},
-    {"what": "range", "key": "car.basic.remain_odometer", "every": 10, "try": true, "note": "是只算油还是连电一起算，没和仪表对过"},
-    {"what": "odo", "key": "car.basic.total_odometer", "every": 30, "try": true, "note": "没和仪表对过"},
-    {"what": "fuelAvg", "key": "car.basic.avg_fuel_consumption", "every": 20, "min": 0.1, "try": true, "note": "没和仪表对过"}
+    {"what": "fuel", "key": "car.basic.remain_fuel_percentage", "every": 15, "spare": true, "note": "去掉了小数"},
+    {"what": "soc", "key": "car.ev_info.cur_battery_power_percentage", "every": 10, "spare": true},
+    {"what": "odo", "key": "car.basic.total_odometer", "every": 30, "spare": true, "note": "去掉了小数"},
+    {"what": "fuelAvg", "key": "car.basic.avg_fuel_consumption", "every": 20, "min": 0.1, "spare": true}
   ],
   "record": ["0x60", "0x8e", "0xbe", "0xf1", "0x111", "0x117", "0x137", "0x19b", "0x19c", "0x236", "0x238", "0x245", "0x246", "0x271", "0x285", "0x29d", "0x2ab", "0x2bb", "0x2fa", "0x319", "0x345", "0x351", "0x371", "0x385", "0x395"]
 }

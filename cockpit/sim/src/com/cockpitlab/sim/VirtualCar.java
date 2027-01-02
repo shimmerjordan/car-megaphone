@@ -134,7 +134,6 @@ public final class VirtualCar {
             case "car.basic.baropressure": return "1009";
             case "car.basic.remain_fuel_percentage": return whole("fuel");
             case "car.ev_info.cur_battery_power_percentage": return whole("soc");
-            case "car.basic.remain_odometer": return "" + Math.round(in("fuel") * 8.4);
             case "car.basic.total_odometer": return "" + (long) odo;
             case "car.basic.avg_fuel_consumption": return "5.8";
             default: return "<null>";
