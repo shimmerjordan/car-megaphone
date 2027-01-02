@@ -484,7 +484,9 @@ final class CapTests {
                 Set<String> ids = new HashSet<>();
                 for (String[] x : frames(t)) ids.add(x[1]);
                 yes(ids.contains("111") && ids.contains("60") && !ids.contains("109") && !ids.contains("3f1"), "总线录得不对 " + ids);
-                T.await("退出登录", 3000, () -> r.q.logins() == 0);
+                // 采完以后，平常读日志的马上又登录了。关掉它再数，采集那一条要是没退就还剩着
+                r.c.onUi(() -> { r.c.qnxLink(false); return null; });
+                T.await("退出登录", 9000, () -> r.q.logins() == 0);
             }
         });
         flow("行车采集忘了关，一小时自己停", () -> {
@@ -620,7 +622,7 @@ final class CapTests {
                 page(r, "采集_发送", "发给作者", "存到下载目录", "删除");
                 UiTests.tap(r.s, "发给作者");
                 UiTests.tap(r.s, "再点一次");
-                T.await("发出去", 8000, () -> !Json.str(r.c.reports.state(), "id", "").isEmpty());
+                T.await("发完", 8000, () -> !Json.bool(r.c.reports.state(), "busy", false));          // 先有编号，收拾完才算发完
                 page(r, null, "已发给作者，编号 R0102-AB2C");
                 Map<String, byte[]> sent = new TreeMap<>();
                 try (java.util.zip.ZipInputStream y = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(got[0]))) { for (ZipEntry e; (e = y.getNextEntry()) != null; ) sent.put(e.getName(), y.readAllBytes()); }
