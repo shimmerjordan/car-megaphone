@@ -321,12 +321,13 @@
     'me/get': function (b) { window.__phone.want = b; run({id: ++no, up: false, kind: b.kind, name: b.kind === 'pack' ? '鸣野_' + (b.id === 'mine' ? '我的声音' : '音色') + '.zip' : b.name, size: 482133, done: 0, state: 'run', why: '', tap: true, open: true}); },
     'me/up': function (b) {
       var u = d.up[b.who];
-      if (b.op === 'check') { u.state = 'check'; setTimeout(function () { u.state = q.get('net') === '0' ? 'bad' : ''; u.why = u.state ? '连不上 GitHub，请换个网络' : ''; if (!u.state) found(); me(); }, 700); }
+      if (b.op === 'check') { u.state = 'check'; car.after(700, 'check', function () { u.state = q.get('net') === '0' ? 'bad' : ''; u.why = u.state ? '连不上 GitHub，请换个网络' : ''; if (!u.state) found(); me(); }); }
       if (b.op === 'go') {
         if ('big' in b && u.full) u.big = u.like = b.big;
         var all = u.big ? u.full : u.size;
         u.state = 'get'; u.ask = u.fell = false; u.done = 0;
         u.t = setInterval(function () {
+          if (car.d.stay === 'get' && u.done >= all / 2) return;
           u.done = Math.min(all, u.done + all / 20);
           if (u.done < all) return;
           clearInterval(u.t);
@@ -348,7 +349,7 @@
       if (b.op === 'push') run({id: ++no, up: true, kind: d.version === '1.4.0' ? 'file' : 'update', name: 'car-megaphone-car-' + (d.up.car.big ? 'voices-' : '') + NEXT + '.apk', size: d.up.car.big ? d.up.car.full : d.up.car.size, done: 0, state: 'run', why: '', tap: old(6), open: false});
     },
     'me/logs': function (b) {
-      function tell(j) { j.state = 'run'; j.fail = ''; me(); setTimeout(function () { j.state = 'ok'; if (q.get('net') === '0' && !b.again) j.fail = '连接失败，请检查日期时间或换个网络'; else j.no = 'R1228-7KQM'; me(); }, 1500); }
+      function tell(j) { j.state = 'run'; j.fail = ''; me(); car.after(1500, 'tell', function () { j.state = 'ok'; if (q.get('net') === '0' && !b.again) j.fail = '连接失败，请检查日期时间或换个网络'; else j.no = 'R1228-7KQM'; me(); }); }
       if (b.again) { d.jobs.forEach(function (j) { if (j.fail) tell(j); }); return; }
       d.jobs = d.jobs.filter(function (j) { return j.kind !== 'log'; });
       window.__phone.say = b.say;
@@ -368,7 +369,7 @@
   };
   function run(j, then) {
     d.jobs.push(j);
-    var t = setInterval(function () { j.done = Math.min(j.size, j.done + j.size / 12); if (j.done >= j.size) { j.state = 'ok'; clearInterval(t); if (then) then(); } me(); }, 120);
+    var t = setInterval(function () { if (car.d.stay === 'run' && j.done >= j.size / 2) return; j.done = Math.min(j.size, j.done + j.size / 12); if (j.done >= j.size) { j.state = 'ok'; clearInterval(t); if (then) then(); } me(); }, 120);
   }
   window.__phone = {d: d, api: api, sent: sent, mind: mind, deck: cabin, deckAsk: deckAsk, disk: disk, spot: spot, eye: eye, eyeSay: eyeSay, cut: function () { gone = true; }};
   window.PhoneHost = {
