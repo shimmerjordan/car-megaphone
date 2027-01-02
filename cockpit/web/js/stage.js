@@ -207,12 +207,12 @@ function Stage(host, which, opt) {
     const o = D.faded && !opt.quiet; if (o !== old) { old = o; host.style.filter = o ? 'brightness(.6)' : ''; } const t = me.edit || opt.quiet ? '' : D.demo ? '演示数据' : !D.live && Live.mode && !hud ? '没有实车数据' : ''; if (t === tag) return; tag = t; tagV.style.display = t ? '' : 'none'; if (!t) return;
     const g = tagEl.getContext('2d'); g.clearRect(0, 0, TW, TH); P2.rr(g, 0, 0, TW, TH, TH / 2); g.fillStyle = D.demo ? 'rgba(255,170,30,.94)' : 'rgba(20,26,33,.8)'; g.fill(); P2.t(g, hud ? '演示' : t, TW / 2, TH / 2 + 1, hud ? 12 : 14, D.demo ? '#231500' : '#fff'); put(tagV);
   }
-  /* 每秒数一次帧，歇着的时候不数。车机一秒 55 帧，连着三秒不到 45 就改成一秒画 18 次，过一分钟再放开试试；试两回还不行，就一直这样。
+  /* 每秒数一次帧，歇着的时候不数。车机一秒 55 帧，连着三秒不到 45 就改成一秒画 18 次，过一分钟再放开试试；试两回还不行，就十分钟试一回。
      会动的背景开着还是很慢，就换成不动的 */
   let ticks = 0, done = 0, busy = 0, ft = 0, bad = 0, low = 0, told = 0, falls = 0, fell = 0;
   function pace(t0) {
     if (me.idle) ft = 0; if (!ft) { ft = t0; ticks = done = busy = 0; } if (t0 - ft <= 1000) return; const n = me.fps = Math.round(ticks * 1000 / (t0 - ft)); me.cost = busy / Math.max(1, done); ft = t0; ticks = done = busy = 0; low = low ? Math.min(low, n) : n; if (opt.now || me.edit || me.test || veil || t0 - bootAt < 5000) return;
-    bad = n < 45 ? bad + 1 : 0; if (me.slow) { if (falls < 3 && t0 - fell > 60000) { me.slow = false; bad = 0; } } else if (bad > 2) { me.slow = true; falls++; fell = t0; log('画面跟不上，一秒只有 ' + n + ' 帧，' + (falls < 3 ? '先' : '以后都') + '按一秒 18 次画'); } else if (falls && t0 - fell > 120000) falls = 0;
+    bad = n < 45 ? bad + 1 : 0; if (me.slow) { if (t0 - fell > (falls < 3 ? 60000 : 600000)) { me.slow = false; bad = 0; } } else if (bad > 2) { me.slow = true; falls++; fell = t0; log('画面跟不上，一秒只有 ' + n + ' 帧，先按一秒 18 次画，' + (falls < 3 ? '一' : '十') + '分钟后再试'); } else if (falls && t0 - fell > 120000) falls = 0;
     lag = (rolling || flow && th.drift) && n < 25 ? lag + 1 : 0; if (lag > 5) tire('画面一秒只有 ' + n + ' 帧'); if (tired && tries < 3 && t0 - tired > 300000) { tired = 0; me.wallError = ''; restart(); }
   }
   /* 从上次问到现在：帧数、最差的一秒、一帧要算多久，平均每秒画了几张画布、几次三维车、几个组件 */
