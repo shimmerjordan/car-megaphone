@@ -281,6 +281,7 @@ final class EyeView extends SurfaceView implements SurfaceHolder.Callback, EyeLi
 
     private final Runnable say = new Runnable() {
         @Override public void run() {
+            synchronized (EyeView.this) { if (over) return; }       // 已经退了，别说给接着打开的那一次听
             try {
                 JSONArray l = new JSONArray();
                 for (Cell c : all) {
@@ -509,8 +510,8 @@ final class EyeView extends SurfaceView implements SurfaceHolder.Callback, EyeLi
         return s;
     }
 
+    /** 排着队的不能清掉：界面可能正等着 away 放开画布，清掉它就白等半秒。后面的看到 dpy 是空的，什么也不做 */
     private void stop() {
-        h.removeCallbacksAndMessages(null);
         for (Cell c : all) {
             if (c.in != null) c.in.release();
             if (c.st != null) c.st.release();

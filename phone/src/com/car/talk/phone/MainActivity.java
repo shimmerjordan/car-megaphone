@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
     @SuppressLint("SetJavaScriptEnabled")
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);      // 横着看摄像头时界面重建了（网页的进程没了、折叠屏开合），系统还记着要横着
         hub = Hub.get(this);
         WebView.setWebContentsDebuggingEnabled(true);   // 插上数据线、开了 USB 调试才看得到，排障用
         web = new WebView(this);
@@ -368,10 +369,11 @@ public class MainActivity extends Activity {
     void bar(final String top, final String bottom, final boolean dark) {
         runOnUiThread(new Runnable() { @Override public void run() {
             Window w = getWindow();
-            try { w.setStatusBarColor(Color.parseColor(top)); w.setNavigationBarColor(Color.parseColor(bottom)); } catch (Exception e) { return; }
+            int low;
+            try { w.setStatusBarColor(Color.parseColor(top)); w.setNavigationBarColor(low = Color.parseColor(bottom)); } catch (Exception e) { return; }
             int f = w.getDecorView().getSystemUiVisibility() & ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
             if (!dark) f |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            if (!night()) f |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            if (Color.luminance(low) > .5f) f |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;       // 看摄像头时底下是黑的，浅色主题也要白的键
             w.getDecorView().setSystemUiVisibility(f);
             awake();
         } });

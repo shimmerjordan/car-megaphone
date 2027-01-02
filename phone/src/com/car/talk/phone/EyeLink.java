@@ -134,6 +134,7 @@ final class EyeLink {
                     }
                 }
             } catch (IOException | JSONException | RuntimeException e) {
+                synchronized (this) { if (over) return; }       // 不看了，自己断开的，不用记
                 if (w == null) why = say(e);
                 if (fails < 2) Log.w("EyeLink", "看摄像头的连接：" + e);
             } finally {

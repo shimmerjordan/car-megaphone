@@ -55,7 +55,9 @@ final class EyeTape {
     /** 最近来的一张；上一张解出来以后，又来的头一张，都是时间，0 是没有；从那时起来了几张。拿着 q 用 */
     private long came, owed;
     private int owes;
-    private final Runnable pump = new Runnable() { @Override public void run() { pump(); } };
+    /** pump 已经排上了，还没轮到。拿着 q 用 */
+    private boolean due;
+    private final Runnable pump = new Runnable() { @Override public void run() { synchronized (q) { due = false; } pump(); } };
 
     /** soft 是不用芯片里的解码器，用系统带的软件解 */
     EyeTape(Surface to, boolean soft, Handler on, Host host) {
@@ -80,11 +82,12 @@ final class EyeTape {
                 if (kind == 'K') { if (q.size() > LATE) skip(); broken = false; }
                 else if (q.size() >= MOST) { skip(); broken = true; return; }
                 q.add(new Frame(kind, us, data));
+                /* 几路合用一个线程，排上了就别再动：每来一张都重新排到最后，别的几路一忙，它就一直轮不到 */
+                if (due) return;
+                due = true;
             }
         }
-        if (jam) { host.bad(this, "解码器没有反应"); return; }
-        on.removeCallbacks(pump);
-        on.post(pump);
+        if (jam) host.bad(this, "解码器没有反应"); else on.post(pump);
     }
 
     /** 积着的都不要了，解码用的参数留下 */
@@ -142,6 +145,7 @@ final class EyeTape {
         head = c;
         mc = x;
         shownAt = now();
+        synchronized (q) { owed = 0; }       // 前面在等别的几路打开，不能算它没反应
     }
 
     private static MediaCodec software() throws IOException {
