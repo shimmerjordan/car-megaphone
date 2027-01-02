@@ -55,7 +55,8 @@ notes() {   # 版本 上一次
   [ -n "$(section "$base" < CHANGELOG.md)" ] || { echo "::error::CHANGELOG.md 里没写 $base" >&2; exit 1; }
   ! beta "$1" || echo "$SAID"
   for from in $([ -z "${2:-}" ] || git tag -l "${was[@]}" | sort -rV); do
-    new=$(git show "$to:CHANGELOG.md" | section "$base" | grep -vxFf <(git show "$from:CHANGELOG.md" | section "$base"; echo -) || true)
+    # 开头那封信里编了号的段落，改一个字也不算新添的
+    new=$(git show "$to:CHANGELOG.md" | section "$base" | grep -vxFf <(git show "$from:CHANGELOG.md" | section "$base"; echo -) | grep -vE '^[0-9]+\. ' || true)
     [ -n "$new" ] || new=$(git log --reverse --no-merges --format='- %s' "$from..$to" -- "${APP[@]}")
     printf '%s%s\n' "$head" "${new:-- 小修小补}"
     to=$from head=$(printf '\n%s 的改动：\n.' "$(show "${from#*[v-]}")"); head=${head%.}

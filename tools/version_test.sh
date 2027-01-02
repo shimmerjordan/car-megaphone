@@ -77,6 +77,8 @@ check "$(beta)" "1.99.1 19901 1.99.1 no" "只改了座舱的测试：不发"
 echo b > cockpit/web/a.js; put 仪表更顺
 check "$(beta)" "1.99.2 19902 1.99.1 yes" "座舱的网页改了：接着上一次加一"
 check "$(v notes 1.99.2 1.99.1)" "$(printf -- '%s\n- 仪表更顺\n\n2.0.0 内测 1 的改动：\n- 仪表盘' $said)" "说明先写这次改的，再写上一次的。写明是内测版的那一句只有开头有"
+sed -i 's/^- 仪表盘$/7. 谢谢大家\n\n- 仪表盘\n- 胎压/' CHANGELOG.md; put 信里改了一段
+check "$(v notes 1.99.2 1.99.1 | head -3)" "$(printf -- '%s\n- 胎压\n\n' $said)" "信里改了一个字的那一段，不当成新添的"
 check "$(now)" "2.0.0 20000 yes" "内测的标签不算正式发布过"
 for i in 2 3 4 5 6 7 8 9 10 11; do git tag beta-1.99.$i; done; echo c > cockpit/web/a.js; put 又改
 check "$(beta)" "1.99.12 19912 1.99.11 yes" "第十次以后也接得上"
