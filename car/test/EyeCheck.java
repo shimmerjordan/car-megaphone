@@ -250,19 +250,12 @@ public class EyeCheck {
             p.start("q4", "q5", "q6", "q7");
             wait(3000, new Callable<Boolean>() { public Boolean call() { return sum(p) > 60; } });
             p.asleep = true;
-            /* 各处的缓冲先填满。系统自己留的那几段有大有小（Windows Server 上一共要一秒），等到不动了再量 */
-            final long from = c.seat.wrote;
-            final long[] at = {from, System.currentTimeMillis()};
-            boolean full = wait(8000, new Callable<Boolean>() { public Boolean call() {
-                long w = c.seat.wrote, t = System.currentTimeMillis();
-                if (w != at[0]) { at[0] = w; at[1] = t; }
-                return t - at[1] > 600;
-            } });
-            check(full && at[0] - from < 4000000, "手机收不动，车机很快也停下来等（停之前收了 " + (at[0] - from) / 1024 + " KB）");
-            long heap = used();
-            Thread.sleep(2500);
-            long more = c.seat.wrote - at[0], grown = used() - heap;
-            check(more < 300000, "一直收不动，就一直等着，不再往里收（又收了 " + more / 1024 + " KB）");
+            /* 不停下来的话，五秒要收进来十兆。系统的缓冲里会留一点，留多少各处不一样：这里半兆多，GitHub 的 Windows Server 上
+               停住一两秒以后还会再放进来三百多 KB。所以量总数，不看它是不是一动不动 */
+            long from = c.seat.wrote, heap = used();
+            Thread.sleep(5000);
+            long more = c.seat.wrote - from, grown = used() - heap;
+            check(more < 5000000, "手机收不动的时候，车机停在那里等，不会一直往里收（五秒收了 " + more / 1024 + " KB）");
             check(grown < 3000000, "主进程里没有越积越多（多了 " + grown / 1024 + " KB）");
             final int keys = p.at[0].keys;
             p.asleep = false;
