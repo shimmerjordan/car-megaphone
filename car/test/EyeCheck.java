@@ -250,11 +250,19 @@ public class EyeCheck {
             p.start("q4", "q5", "q6", "q7");
             wait(3000, new Callable<Boolean>() { public Boolean call() { return sum(p) > 60; } });
             p.asleep = true;
-            Thread.sleep(700);          // 各处的缓冲先填满
-            long wrote = c.seat.wrote, heap = used();
+            /* 各处的缓冲先填满。系统自己留的那几段有大有小（Windows Server 上一共要一秒），等到不动了再量 */
+            final long from = c.seat.wrote;
+            final long[] at = {from, System.currentTimeMillis()};
+            boolean full = wait(8000, new Callable<Boolean>() { public Boolean call() {
+                long w = c.seat.wrote, t = System.currentTimeMillis();
+                if (w != at[0]) { at[0] = w; at[1] = t; }
+                return t - at[1] > 600;
+            } });
+            check(full && at[0] - from < 4000000, "手机收不动，车机很快也停下来等（停之前收了 " + (at[0] - from) / 1024 + " KB）");
+            long heap = used();
             Thread.sleep(2500);
-            long more = c.seat.wrote - wrote, grown = used() - heap;
-            check(more < 300000, "手机收不动的时候，车机停在那里等，不再往里收（又收了 " + more / 1024 + " KB）");
+            long more = c.seat.wrote - at[0], grown = used() - heap;
+            check(more < 300000, "一直收不动，就一直等着，不再往里收（又收了 " + more / 1024 + " KB）");
             check(grown < 3000000, "主进程里没有越积越多（多了 " + grown / 1024 + " KB）");
             final int keys = p.at[0].keys;
             p.asleep = false;
