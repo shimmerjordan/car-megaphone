@@ -1,4 +1,4 @@
-/* “设置”页：左边八项，右边是选中那一项。有的还能再进一层，标题旁边有“返回”。
+/* “设置”页：左边九项，右边是选中那一项。有的还能再进一层，标题旁边有“返回”。
    PAGES 里一项一个：[图标, 名字, 列表上的一句话, 标题下面的一句话, 内容, 底下的按钮]，都是函数，照 S 算出来。 */
 'use strict';
 const D = Live.D;
@@ -12,6 +12,8 @@ const broken = q => !!q.action && q.action !== '断开';
 const srcRow = (n, title, note) => { const q = source(n); return q ? row(title || n, note || q.state, q.action ? btn(esc(q.action), 'mend', n, broken(q) ? 'hi' : '') : '') : ''; };
 const heat = () => S.steerHeat || {};
 const heatText = h => h.busy ? '正在切换' : h.on === true ? '开着' : h.on === false ? '关着' : '不知道开没开';
+/* 手机连接归鸣野管，这里也放一份。不在鸣野里打开的没有这一项 */
+const phone = v => Mega.phoneDo(v || '').then(draw);
 const shownOn = () => S.outs.filter(o => o.state === 'on' || o.state === 'trial').map(o => o.id === 'hud' ? 'HUD' : '仪表');
 
 // ------------------------------------------------------------------ 每一项
@@ -46,6 +48,13 @@ const PAGES = {
   }],
   media: ['pic', '图片和视频', () => (S.media || []).length ? S.media.length + ' 个' : '还没有', () => '在仪表上轮着放', mediaList],
   files: ['file', '文件', () => { const r = Box.roots.filter(q => q.id === 'disk')[0]; return r && r.all > 0 ? '剩 ' + size(r.free) : '车机里的文件'; }, filesTitle, filesPage, filesBar],
+  phone: ['phone', '手机', () => { const p = Mega.phone(); return p.peer || (p.on ? '没有手机连接' : '不允许'); }, () => '手机和车机要在同一个热点或 Wi-Fi 下', () => {
+    const p = Mega.phone();
+    return row('允许手机连接', '用手机喊话、传文件、看摄像头', sw(p.on ? 'off' : 'on', p.on, 'phone'))
+      + (p.on ? row('当前连接', p.peer ? p.peer + (p.open ? '，麦克风常开' : '') : '没有手机连接', p.peer ? btn('断开', 'phone', 'kick') : '') : '')
+      + row('安装手机端', '扫码下载', btn('显示二维码', 'phone', 'qr', 'hi')) + row('网页传文件', '不装手机端也能传音效和歌', btn('显示二维码', 'phone', 'in'))
+      + p.list.map(q => row(q.name, '已允许，自动连接', btn('移除', 'phone', 'forget:' + q.id))).join('');
+  }],
   check: ['find', '诊断', () => { const n = S.sources.filter(broken).length; return S.safe ? '安全模式' : S.demo ? '正在演示' : n ? n + ' 项要处理' : '数据来源、测快慢'; }, () => '哪里不对，先看这里', () => {
     const b = S.bench || {}, l = (b.rows || []).filter(q => q.fps != null), bad = l.filter(q => q.fps < 45).map(q => q.name);
     const note = b.on ? '正在测“' + b.name + '”，第 ' + (b.done + 1) + ' 个，一共 ' + b.of + ' 个' : l.length ? (bad.length ? '跟不上的：' + bad.join('、') : '都跟得上') + '。' + b.when.slice(0, 11) + ' 测的' : '停好车、投着仪表的时候测，一共两分钟左右';
@@ -62,7 +71,7 @@ const PAGES = {
 const DEEP = {spec: ['车型配置', () => '写着车上哪个数是什么。每款车不一样，用错了数会不对', specPage], vals: ['车上读到的数据', () => S.demo ? '现在放的是演示数据，不是车上的' : '点一项，看它从哪读的', () => Values.html()]};
 
 function paint() {
-  put($('.list'), Object.keys(PAGES).map(k => { const q = PAGES[k]; return '<button class="item' + (k === at ? ' cur' : '') + '" data-do=at data-v=' + k + '><span class=ic>' + svg(q[0]) + '</span><div><div class=t>' + q[1] + '</div><div class="d cut">' + esc(q[2]()) + '</div></div></button>'; }).join(''));
+  put($('.list'), Object.keys(PAGES).filter(k => k !== 'phone' || Mega).map(k => { const q = PAGES[k]; return '<button class="item' + (k === at ? ' cur' : '') + '" data-do=at data-v=' + k + '><span class=ic>' + svg(q[0]) + '</span><div><div class=t>' + q[1] + '</div><div class="d cut">' + esc(q[2]()) + '</div></div></button>'; }).join(''));
   const q = deep ? DEEP[deep] : PAGES[at].slice(1, 2).concat(PAGES[at].slice(3)), car = at === 'car' && !deep;
   put($('.top'), '<div><h1>' + esc(q[0]) + '</h1><p>' + esc(q[1]()) + '</p></div>' + (deep ? btn('返回', 'up') : ''));
   dress($('.detail'), 'detail' + (car ? ' split' : ''));
@@ -71,7 +80,7 @@ function paint() {
   if (deep === 'vals') Values.tick($('.scroll'));
   spin(car); filesTick(); specHint();
 }
-function go(k, d) { at = k; deep = d || ''; $('.scroll').scrollTop = 0; $('.scroll').h = ''; if (k === 'car') carList(); if (k === 'files' && !d) filesIn(); if (d === 'spec') specIn(); if (d === 'vals') wake(); draw(); $('.scroll').scrollTop = 0; }
+function go(k, d) { at = k; deep = d || ''; $('.scroll').scrollTop = 0; $('.scroll').h = ''; if (k === 'car') carList(); if (k === 'phone') phone(); if (k === 'files' && !d) filesIn(); if (d === 'spec') specIn(); if (d === 'vals') wake(); draw(); $('.scroll').scrollTop = 0; }
 
 // ------------------------------------------------------------------ 我的车
 
@@ -123,6 +132,7 @@ Object.assign(DO, {
   restoreAll: () => run({act: 'restoreAll'}, '已经恢复原厂画面'), bench: v => run({act: 'bench', on: !!v}), tools: () => run({act: 'tools'}),
   navInfo: () => ask('转向、红绿灯、车道', '用高德地图车机版 9.5（公版），开始导航就有，不用另外设置。\n车上自带的高德不往外发这些数据。', [['知道了', null, 'hi']], null),
   heat: v => run({act: 'steerHeat', on: !!v}), heatOpen: () => Mega ? Mega.perm('heat').then(poll) : run({act: 'steerHeatSettings'}), heatDump: () => heat().service ? run({act: 'steerHeatDump'}) : say('先打开“无障碍”'),
+  phone,
   paint: v => web({paint: v}),
   skin(v) { if (v === 'my') { if (!S.set.wrap) return pickPic(true); web({wrapSkin: ''}); } else web(v ? {wrapSkin: v} : {wrap: '', wrapSkin: ''}); if (v && rig) rig.wrapSee(S.set.wrapHow); },
   wrapHow(v) { web({wrapHow: v, wrapX: 0, wrapY: 0, wrapSize: 1}); if (rig) rig.wrapSee(v); },

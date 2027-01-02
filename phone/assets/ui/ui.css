@@ -176,6 +176,8 @@ h1,h2,.b{font-family:H,sans-serif;font-weight:700}
 
 /* 一行放两组 */
 .duo{display:flex}
+.row>.seg{width:1.5rem}
+.row+.eyes{margin-top:.14rem}
 .duo .seg{flex:1;min-width:0}
 .duo .seg+.seg{margin-left:.08rem}
 

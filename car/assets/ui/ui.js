@@ -755,7 +755,7 @@ V.setup = {
 function ballView(b) {
   var d = ({s: 1.6, m: 2, l: 2.5}[b.size] || 2) * 0.62, q = S.quick, pic = b.pic ? 'background:url(' + b.pic + ') center/cover' : '';
   function disc(k, inner, st) { return '<div class="orb" style="width:' + d * k + 'rem;height:' + d * k + 'rem;' + (st || '') + '">' + inner + '</div>'; }
-  var mic = disc(1, b.pic ? '' : svg('mic'), pic);
+  var mic = disc(1, (b.pic ? '' : svg('mic')) + '<i>' + svg('x') + '</i>', pic);
   function word(i, k) { return disc(k, '<span style="font-size:' + d * k * 0.23 + 'rem">' + esc(short(q[i] ? q[i].name : '空')) + '</span>'); }
   var h = b.form === 'duo' ? word(0, 0.72) + mic + word(1, 0.72)
     : b.form === 'card' ? mic + '<div class="four">' + [0, 1, 2, 3].map(function (i) { return '<span style="width:' + d * 0.92 + 'rem;height:' + d * 0.46 + 'rem;font-size:' + d * 0.17 + 'rem">' + esc(q[i] ? q[i].name : '空') + '</span>'; }).join('') + '</div>' : mic;
@@ -768,7 +768,7 @@ var P = {
   ball: function () {
     var b = U.ball, deck = deckOn();
     return line('方向盘按键', U.model.wheel ? '长按语音键喊话' : '当前车型暂不支持', btn('page:key', '查看'))
-      + line('显示悬浮球', '按住喊话。声浪响起时，点红色悬浮球立即关闭声浪' + (deck ? '。在座舱里停在左下角' : ''), sw('set.ball', b.on))
+      + line('显示悬浮球', '按住喊话，点右上角的小叉也能关掉。声浪响时球变红，点一下就停' + (deck ? '。在座舱里停在左下角，没有小叉' : ''), sw('set.ball', b.on))
       + (b.on && !b.allowed ? line('缺少悬浮窗权限', '', btn('overlay', '去允许', 'hi')) : '')
       + '<div class="tune"><div class="try">' + ballView(b) + '</div><div>' + seg('set.ball_form', b.form, [['one', '单个球'], ['duo', '带两句'], ['card', '卡片']])
       + seg('set.ball_sz', b.size, [['s', '小'], ['m', '中'], ['l', '大']]) + lvl('ball_op', '闲置时的深浅', b.op) + '</div></div>'
@@ -868,6 +868,7 @@ var P = {
     var u = UP;
     return line('版本 ' + esc(U.version), u.ver ? '有新版 ' + esc(u.ver) + (u.fell ? '，更新失败，已退回' : u.skip ? '，已忽略' : '') : u.at ? '已是最新，' + ago(u.at) + '检查' : '',
       btn('update', u.ver ? '更新' : '检查更新', S.news ? 'hi' : ''))
+      + deckOften()
       + (u.cartalk ? line('请换用 Megaphone 安装包', 'CarTalk 将于 2027 年 1 月 12 日停止更新', btn('move', '查看', 'hi'))
         : u.old ? line('桌面名称更新为「鸣野」', '覆盖安装后，桌面名称和图标会一起更新', btn('autoAgain:icon', '重新安装')) : '')
       + line('调试模式', '仅供适配车型。允许手动识别信号和试车，应用重启后关闭', sw('set.debug', U.debug))

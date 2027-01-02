@@ -1527,6 +1527,7 @@ public class TalkHost {
         FloatBallService.restyle();
         BoardActivity a = ui;
         if (b.has("theme") && a != null) a.applyTheme();
+        if (b.has("deck_side") && deck.on()) lookAt(b.optBoolean("deck_side"));
         return ok();
     }
 
@@ -1739,10 +1740,16 @@ public class TalkHost {
 
     /** 下次打开界面，先到喊话那一边 */
     void talkFirst() { sp.edit().putBoolean("cockpit_side", false).apply(); }
+    /** 在手机上换车机显示哪一边。车机正开着别的软件时不跳出来挡住它，下次打开鸣野就是这一边 */
+    private void lookAt(boolean cockpit) {
+        sp.edit().putBoolean("cockpit_side", cockpit).apply();
+        BoardActivity a = ui;
+        if (a != null) a.evalJs("window.goSide && goSide('" + (cockpit ? "cockpit" : "talk") + "')");
+    }
 
     private JSONObject deckJson() throws Exception {
-        /* phone：手机能用它的哪一版。手机看到它，才知道可以问座舱的事、看摄像头 */
-        return deck.json().put("phone", 1).put("read", sp.getInt("cockpit_read", 0) >= COCKPIT_TERMS).put("side", sp.getBoolean("cockpit_side", false)).put("ball", sp.getBoolean("ball", true)).put("ver", AppVersion.CODE);
+        /* phone：手机能用它的哪一版。手机看到它，才知道可以问座舱的事、看摄像头。front：车机上正开着鸣野 */
+        return deck.json().put("phone", 1).put("front", BoardActivity.isForeground()).put("read", sp.getInt("cockpit_read", 0) >= COCKPIT_TERMS).put("side", sp.getBoolean("cockpit_side", false)).put("ball", sp.getBoolean("ball", true)).put("ver", AppVersion.CODE);
     }
 
     /** op: turn 开、关 / side 在看哪一边，edge = 左边那一列多宽，bay = 给悬浮球留的一块 [左, 上, 宽, 高] / full 整屏、退出整屏 / apps 车机里的软件，open 打开一个 / old 去卸载以前的「座舱工坊」 / again 没启动起来，再叫一次 */

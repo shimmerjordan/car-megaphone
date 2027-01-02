@@ -302,6 +302,10 @@ const STEPS = {
     await tap('[data-tab=deck]'); check(/连上车机才能用座舱/.test(await body()) && await js(`!!document.querySelector('[data-do=goTalk]')`), '没连着：说要先连接'); await shot('deck-none');
     await open('?deck=1'); await tap('[data-tab=deck]'); check(await till(`document.querySelectorAll('.cast').length===2&&document.querySelectorAll('.cast img').length===2`), '打开着：两块屏，各有现在样子的小图');
     check(!/正在读取/.test(await body()) && await js(`[].every.call(document.querySelectorAll('.cast img'),function(i){return i.complete&&i.naturalWidth>100})`), '小图从车机取来了'); await shot('deck');
+    const side = () => text('.row .seg .cur'), hint = () => js(`(document.querySelector('.scroll .row .d')||{textContent:''}).textContent`);
+    check(await side() === '喊话', '最上面写着车机正显示哪一边'); await tap(doing('carSide:1')); check(await till(`__mock.deck.side===true&&S.deck.side`) && await side() === '座舱', '在手机上能把车机换到座舱'); await tap(doing('carSide:0')); check(await till(`__mock.deck.side===false&&!S.deck.side`) && await side() === '喊话', '也能换回喊话');
+    await js(`__mock.deck.front=false;__me()`); check(await till(`/下次打开就是这一边/.test(document.querySelector('.scroll').textContent)`), '车机上没开着鸣野：说清楚下次打开才看得到'); await js(`__mock.deck.front=true;__me()`);
+    await js(`__phone.deck.down='座舱刚才断开了'`); await js('deckPull().then(deckPull).then(deckPull)'); check(await till(`!!document.querySelector('[data-do=deckAgain]')`) && await side() === '喊话', '座舱没有回话时也能换回喊话'); await js(`__phone.deck.down=''`); await tap(doing('deckAgain')); await till(`document.querySelectorAll('.cast img').length===2`);
     check(!/座舱看摄像头/.test((await tap('[data-tab=setup]'), await till(`/车机通用/.test(document.querySelector('.scroll').textContent)`), await body())), '打开着就不用在设置里再写一行'); await tap('[data-tab=deck]');
 
     /* 投屏 */

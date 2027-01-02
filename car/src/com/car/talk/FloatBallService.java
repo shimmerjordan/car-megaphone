@@ -380,7 +380,7 @@ public class FloatBallService extends Service {
 
     // ---------------------------------------------------------------- 状态与绘制
 
-    private static final int NONE = -2, MIC = -1;
+    private static final int SHUT = -3, NONE = -2, MIC = -1;
     private static final int IDLE = 0, WAIT = 1, TALK = 2, SOUND = 3, REC = 4, ROAR = 5;
     private static final String STOP_ROAR = "com.car.talk.STOP_ROAR";
 
@@ -431,7 +431,7 @@ public class FloatBallService extends Service {
         private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG), smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final RectF r = new RectF();
         private float level;
-        /** 手指按着哪里：MIC 喊话键，0~3 旁边的句子，NONE 没按 */
+        /** 手指按着哪里：MIC 喊话键，SHUT 右上角的小叉，0~3 旁边的句子，NONE 没按 */
         int pressed = NONE;
 
         Orb(Context c) {
@@ -499,6 +499,21 @@ public class FloatBallService extends Service {
                 mic(c, cx, cy, R * 1.02f, ink);
             }
             c.restore();
+            if (closable()) shut(c, R);
+        }
+
+        /** 右上角的小叉 */
+        private void shut(Canvas c, float R) {
+            float q = R * SHUT_R * (pressed == SHUT ? 0.9f : 1), x = cx + R * SHUT_AT, y = cy - R * SHUT_AT, a = q * 0.36f;
+            fill.setColor(pressed == SHUT ? LINE : DARK);
+            c.drawCircle(x, y, q, fill);
+            line.setColor(LINE);
+            line.setStrokeWidth(3);
+            c.drawCircle(x, y, q - 1.5f, line);
+            line.setColor(WHITE);
+            line.setStrokeWidth(q * 0.17f);
+            c.drawLine(x - a, y - a, x + a, y + a, line);
+            c.drawLine(x - a, y + a, x + a, y - a, line);
         }
 
         /** 旁边的一句。小球里放不下长的，四个字以上分两行 */
@@ -543,6 +558,33 @@ public class FloatBallService extends Service {
         }
     }
 
+    // ---------------------------------------------------------------- 小叉
+
+    /** 小叉的圆心离喊话键的圆心多远（横竖一样）、有多大，都是喊话键半径的几倍。一半压在球上，不超出给外圈留的地方 */
+    private static final float SHUT_AT = 0.8f, SHUT_R = 0.34f;
+
+    /** 闲着、没停在座舱那一格里才有小叉：响着的时候整个球都是停止 */
+    private boolean closable() { return dock == null && state() == IDLE; }
+
+    /** 开车时容易点错，先问一句，顺便说清楚以后在哪里打开。再点一下小叉就不问了 */
+    private void crossed() {
+        boolean asking = panel != null;
+        closePanel();
+        pop.run();
+        if (asking) return;
+        board("关掉悬浮球？\n要再打开：设置 → 悬浮球与按键", new String[]{"关掉", "不关"}, WHITE, 0, new Picked() {
+            @Override public void on(int which) {
+                closePanel();
+                if (which != 0) return;
+                Log.did("悬浮球", "点小叉关掉了");
+                sp.edit().putBoolean("ball", false).apply();
+                removeBall();
+                TalkHost.get(FloatBallService.this).applyBall();
+            }
+        });
+        ui.postDelayed(hidePanel, 8000);
+    }
+
     // ---------------------------------------------------------------- 手势
 
     private final class Touch implements View.OnTouchListener {
@@ -556,6 +598,7 @@ public class FloatBallService extends Service {
         private final Runnable hold = new Runnable() {
             @Override public void run() {
                 held = true;
+                orb.pressed = MIC;          // 按住小叉那里也是喊话
                 beginHold();
                 redraw();
             }
@@ -590,7 +633,7 @@ public class FloatBallService extends Service {
                         return true;
                     }
                     /* 车外正在响时按住：松手播出可以接着说下一句，别的方式松手就停 */
-                    if (orb.pressed == MIC && (state() == IDLE || state() == WAIT && Morph.busy() || state() == SOUND && !(ExtPlayer.get().busy() && TalkHost.get(FloatBallService.this).recMode()))) ui.postDelayed(hold, HOLD_MS);
+                    if ((orb.pressed == MIC || orb.pressed == SHUT) && (state() == IDLE || state() == WAIT && Morph.busy() || state() == SOUND && !(ExtPlayer.get().busy() && TalkHost.get(FloatBallService.this).recMode()))) ui.postDelayed(hold, HOLD_MS);
                     return true;
 
                 case MotionEvent.ACTION_MOVE: {
@@ -623,7 +666,8 @@ public class FloatBallService extends Service {
                             if (Howl.playing()) Howl.get(FloatBallService.this).emergency();
                             Log.did("悬浮球", "紧急关闭声浪");
                             redraw();
-                        } else if (on == MIC) tapped();
+                        } else if (on == SHUT) crossed();
+                        else if (on == MIC) tapped();
                         else if (on >= 0) { Log.did("悬浮球", "点第 " + (on + 1) + " 句"); TalkHost.get(FloatBallService.this).tap(refs[on]); redraw(); }
                     }
                     return true;
@@ -634,6 +678,8 @@ public class FloatBallService extends Service {
         }
 
         private int hit(float x, float y) {
+            float R = disc / 2f;
+            if (closable() && Math.hypot(x - cx - R * SHUT_AT, y - cy + R * SHUT_AT) <= R * SHUT_R * 1.15f) return SHUT;
             if (Math.hypot(x - cx, y - cy) <= disc / 2f + disc * 0.06f) return MIC;
             for (int i = 0; i < words; i++) if (spots[i].contains(x, y)) return i;
             return words == 0 ? MIC : NONE;
@@ -735,41 +781,48 @@ public class FloatBallService extends Service {
         closePanel();
         if (orb == null || orb.getVisibility() != View.VISIBLE) return;
         final RecShout rec = RecShout.get(this);
-        final int bw = Math.round(size * 1.05f), bh = Math.round(size * 0.68f), pad = Math.round(size * 0.12f);
-        LinearLayout box = new LinearLayout(this);
+        LinearLayout row = board(String.format(java.util.Locale.US, "已录 %.1f 秒", rec.durMs() / 1000f), new String[]{"试听", "播到车外", "取消"}, ORANGE, 1, new Picked() {
+            @Override public void on(int which) {
+                ui.removeCallbacks(hidePanel);
+                if (which == 0) { rec.togglePreview(); ui.postDelayed(hidePanel, 30000); return; }
+                closePanel();
+                if (which == 1) TalkHost.get(FloatBallService.this).sendTake();
+                else rec.discard();
+            }
+        });
+        if (row == null) return;
+        hear = (TextView) row.getChildAt(0);
+        ui.post(paintPanel);
+        ui.postDelayed(hidePanel, 30000);        // 不理它就收起来，录音留着，打开界面还能用
+    }
+
+    private interface Picked { void on(int which); }
+
+    /** 球旁边的一块：上面是字，下面一排按钮。hot 是最显眼的那个，底色是 color。返回那一排，放不上去是 null */
+    private LinearLayout board(String text, String[] names, int color, int hot, final Picked go) {
+        int bw = Math.round(size * 1.05f), bh = Math.round(size * 0.68f), pad = Math.round(size * 0.12f);
+        LinearLayout box = new LinearLayout(this), row = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(pad, pad, pad, pad);
         box.setBackground(round(0xFF1B1E22, size * 0.16f));
-        TextView t = label(String.format(java.util.Locale.US, "已录 %.1f 秒", rec.durMs() / 1000f), 0xFFB4BAC2, size * 0.15f);
+        TextView t = label(text, 0xFFB4BAC2, size * 0.15f);
         t.setPadding(pad / 2, 0, 0, pad);
         t.setGravity(Gravity.LEFT);
         box.addView(t);
-        LinearLayout row = new LinearLayout(this);
-        String[] names = {"试听", "播到车外", "取消"};
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < names.length; i++) {
             final int which = i;
-            TextView b = label(names[i], i == 1 ? INK : WHITE, size * 0.18f);
-            b.setBackground(round(i == 1 ? ORANGE : 0xFF2B3036, size * 0.1f));
-            if (i == 0) hear = b;
-            b.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    ui.removeCallbacks(hidePanel);
-                    if (which == 0) { rec.togglePreview(); ui.postDelayed(hidePanel, 30000); return; }
-                    closePanel();
-                    if (which == 1) TalkHost.get(FloatBallService.this).sendTake();
-                    else rec.discard();
-                }
-            });
+            TextView b = label(names[i], i == hot ? INK : WHITE, size * 0.18f);
+            b.setBackground(round(i == hot ? color : 0xFF2B3036, size * 0.1f));
+            b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { go.on(which); } });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(bw, bh);
             if (i > 0) p.leftMargin = pad / 2;
             row.addView(b, p);
         }
         box.addView(row);
         box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-        if (!beside(box, pad / 2)) return;
+        if (!beside(box, pad / 2)) return null;
         panel = box;
-        ui.post(paintPanel);
-        ui.postDelayed(hidePanel, 30000);        // 不理它就收起来，录音留着，打开界面还能用
+        return row;
     }
 
     private void closePanel() {

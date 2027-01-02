@@ -60,6 +60,11 @@ function deckImg(pic, hud) { return '<div class="im' + (hud ? ' hud' : '') + '">
 
 /* ---------- 各块 ---------- */
 
+/** 车机上正显示哪一边，这里也能换。以前的车机端还不会 */
+function sideRow() {
+  var d = S.deck;
+  return d.front == null ? '' : row('车机上显示', d.front ? '' : '车机上没有开着鸣野，下次打开就是这一边', seg('carSide', d.side ? 1 : 0, [[0, '喊话'], [1, '座舱']]));
+}
 /** 现在看不了摄像头是为什么，能看是空的 */
 function eyeWhy(c) {
   return !c.remote ? '车机上不让远程看。在车机「座舱 → 影像」里打开「手机远程看」'
@@ -119,8 +124,8 @@ var DeckView = {
     skin(css('--bg'), Q.dark);
     put($('.head'), sub ? '<button class="back" data-do="deckPage:">' + svg('back') + '</button><h1 class="cut">' + (DK.page === 'hud' ? 'HUD 的样子' : '仪表的样子') + '</h1>' : '<h1>座舱</h1>');
     if (!on()) { put($('.scroll'), offline('连上车机才能用座舱')); return; }
-    if (!s) { put($('.scroll'), DK.bad ? '<div class="note">' + esc(DK.bad) + '</div>' + btn('deckAgain', '再试一次', 'hi big') : '<div class="note">正在读取</div>'); return; }
-    put($('.scroll'), sub ? deckLooks() : eyeCard(s.cams) + heatRow(s.heat, s.parked) + '<div class="sub"><span>投屏</span></div>' + s.outs.map(castRows).join(''));
+    if (!s) { put($('.scroll'), sideRow() + (DK.bad ? '<div class="note">' + esc(DK.bad) + '</div>' + btn('deckAgain', '再试一次', 'hi big') : '<div class="note">正在读取</div>')); return; }
+    put($('.scroll'), sub ? deckLooks() : sideRow() + eyeCard(s.cams) + heatRow(s.heat, s.parked) + '<div class="sub"><span>投屏</span></div>' + s.outs.map(castRows).join(''));
     deckPics(deckWants());
   }
 };
@@ -228,6 +233,7 @@ addEventListener('resize', function () { eyePlace(); });
 
 var DeckDo = {
   deckAgain: function () { DK.bad = ''; deckShow(); deckPull(); },
+  carSide: function (v) { S.deck.side = v === '1'; deckShow(); api('car/settings', {deck_side: S.deck.side}).then(refresh); },
   deckPage: function (v) { if (v && !DK.looks) return; DK.page = v; $('.scroll').scrollTop = 0; deckShow(); },
   deckLook: function (v) {
     var i = v.indexOf(':'), kind = v.slice(0, i), id = v.slice(i + 1), set = {};

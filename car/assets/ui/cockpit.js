@@ -13,7 +13,7 @@
 var DECK = [['panel', '面板', 'panel', 'panel.html?'], ['cluster', '仪表', 'rev', 'center.html?page=cluster&'], ['hud', 'HUD', 'hud', 'center.html?page=hud&'],
   ['eyes', '影像', 'eye', 'center.html?page=eyes&'], ['set', '设置', 'setup', 'center.html?page=set&']];
 /* at 在看哪一页；talk 喊话那边上次在哪一页；frame 正看着的 iframe，kept 换走了先留着的那些；full 整屏；side 一打开要去哪一边；down 从什么时候起座舱没在运行。
-   ball 上次说的时候悬浮球开着没有。
+   ball 上次说的时候悬浮球开着没有；item 要直接打开「设置」里的哪一项，home 是从喊话那边的设置来的，返回键回那里。
    iframe 上记着：page 是哪一页，ok 画出来了，bad 出过错，came 文件都读完了，dark、mark 它知道的深浅色和鸣野那边的样子，left 什么时候换走的 */
 var DK = {at: 'panel', talk: 'talk', frame: null, kept: [], full: false, down: 0, side: (/[?&]side=(\w+)/.exec(location.search) || [])[1] || '', begun: false};
 
@@ -52,11 +52,17 @@ function deckFirst() {
 
 function deckGo(id) {
   if (!deckOn() || !deckPage(id)) return;
+  DK.home = false;
   DK.at = id;
   if (tab !== 'deck') return go('deck');
   at('deck:' + id);
   deckLoad();
   paint();
+}
+
+/** 座舱「设置」里常用的几项，喊话那边的「设置 → 通用」也放一份 */
+function deckOften() {
+  return deckOn() ? line('常用功能', '和「座舱 → 设置」里的一样', [['heat', '方向盘加热'], ['media', '图片和视频'], ['files', '文件']].map(function (x) { return btn('deckItem:' + x[0], x[1]); }).join('')) : '';
 }
 
 /** 悬浮球开着没有。关着就不给它留地方 */
@@ -108,7 +114,7 @@ var DeckPage = {
   },
   timer: deckDown,
   leave: function () {
-    DK.full = false;
+    DK.full = DK.home = false;
     deckWhole();
     deckRest();
     DK.kept.forEach(function (f) { f.left = Date.now(); });
@@ -128,26 +134,29 @@ function deckBox() {
 
 /** 换一页。还留着的接着看，没有的才从头打开。正在打开的就等它：又点了一下也从头来的话，点得越急开得越慢 */
 function deckLoad() {
-  var f = DK.frame, had;
+  var f = DK.frame, item = DK.item, had;
+  DK.item = '';
   if (f && f.page === DK.at && !f.bad && (f.ok || !f.came)) return;
   had = deckKept(DK.at);
   if (had) DK.kept.splice(DK.kept.indexOf(had), 1);
+  if (had && item && !had.ok) { deckDrop(had); had = null; }          // 还没画出来的，不知道要去哪一项
   deckRest();
-  f = DK.frame = had || deckMake(DK.at);
+  f = DK.frame = had || deckMake(DK.at, item);
   deckBox().classList.toggle('seen', !!f.ok);
   if (!f.ok) return;                                                  // 画好了它会说
   f.className = 'on';
   f.contentWindow.panelHold(false);
+  if (item) f.contentWindow.go(item);
   deckNews(true);
 }
 function deckKept(id) { return DK.kept.filter(function (f) { return f.page === id; })[0]; }
-function deckMake(id) {
+function deckMake(id, item) {
   var f = document.createElement('iframe');
   f.page = id;
   f.dark = S.dark;
   f.mark = deckMark();
   f.setAttribute('allowtransparency', 'true');
-  f.src = '/web/' + deckPage(id)[3] + 'in=1&dark=' + (S.dark ? 1 : 0) + '&v=' + encodeURIComponent(S.deck.ver || '');
+  f.src = '/web/' + deckPage(id)[3] + (item ? 'at=' + item + '&' : '') + 'in=1&dark=' + (S.dark ? 1 : 0) + '&v=' + encodeURIComponent(S.deck.ver || '');
   f.onload = function () { f.came = true; deckShow(f); };
   return deckBox().appendChild(f);
 }
@@ -202,7 +211,7 @@ document.addEventListener('visibilitychange', function () { if (document.hidden)
 /** 车机说内存不够了 */
 window.deckTrim = function () { deckAge(true); };
 
-function deckMark() { return JSON.stringify([Mega.now(), Mega.revNow(), S.quick, DK.full, S.deck.up]); }
+function deckMark() { return JSON.stringify([Mega.now(), Mega.revNow(), S.quick, DK.full, S.deck.up, S.phone.on, S.phone.peer, S.phone.open]); }
 function deckWin() { try { return DK.frame && DK.frame.contentWindow; } catch (e) { return null; } }
 
 /** 鸣野这边变了（开始喊话、换了深浅色），正看着的那一页要是关心就告诉它 */
@@ -229,12 +238,13 @@ function deckDown() {
 /** 座舱里 slot 那一格摄像头为什么没有画面，空的是有了 */
 window.deckEye = function (slot, text) { var w = deckWin(); if (w && w.eyeSaid) w.eyeSaid(slot, text); };
 
-/** 返回键：先让座舱的页面关它自己的弹层，再退出整屏，再回面板 */
+/** 返回键：先让座舱的页面关它自己的弹层，再退出整屏，再回来的地方，再回面板 */
 function deckBack() {
   if (tab !== 'deck') return false;
   var w = deckWin();
   try { if (w && w.goBack && w.goBack()) return true; } catch (e) { }
   if (DK.full) { deckFull(false); return true; }
+  if (DK.home) { deckSide('talk'); return true; }
   if (DK.at !== 'panel') { deckGo('panel'); return true; }
   return false;
 }
@@ -304,6 +314,14 @@ var Mega = window.Mega = {
   perm: function (id) { return api('permission', {id: id}); },
   full: deckFull,
   isFull: function () { return DK.full; },
+  /** 手机连接，和喊话那边的「设置 → 手机」是同一份。list 是允许过的手机，先 phoneDo('') 问一次才有 */
+  phone: function () { var p = S.phone; return {on: p.on, peer: p.peer, open: p.open, list: U ? U.phone.list : []}; },
+  /** on、off 允许不允许手机连接；qr、in 显示二维码，装手机端、网页传文件；别的见 Do.phoneOp */
+  phoneDo: function (op) {
+    var i = op.indexOf(':');
+    if (op === 'qr' || op === 'in') return Promise.resolve(phoneSheet(op));
+    return (!op ? Promise.resolve() : op === 'on' || op === 'off' ? api('settings', {phone: op === 'on'}) : api('phone', {op: i < 0 ? op : op.slice(0, i), id: i < 0 ? '' : op.slice(i + 1)})).then(refresh).then(pullSetup);
+  },
   /** 能不能直接把日志发给作者，自己编译的不能 */
   tell: function () { return !!(U && U.tell); },
   /** 换页。bug 是喊话那边「设置」里的上报问题 */
@@ -350,6 +368,7 @@ function deckSet() {
 
 var DeckDo = {
   deckSide: deckSide,
+  deckItem: function (id) { if (!deckOn()) return; DK.item = id; deckGo('set'); DK.home = true; },
   deckHelp: function () { faqShow('仪表盘功能'); },
   deckTurn: function (v) {
     if (v === '1' && S.deck.old) return sheet('先卸载「座舱工坊」', function () {

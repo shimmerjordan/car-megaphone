@@ -25,7 +25,7 @@
   };
   /* 仪表盘。?deck=1 开着、again 要重新安装、os 系统太旧；?side=1 上次在座舱那一边；?lack=mic,overlay 缺的权限 */
   var dk = q.get('deck') || '', lack = (q.get('lack') || '').split(',').filter(Boolean), deck = {want: dk === '1' || dk === 'again', can: dk === 'os' || dk === 'again' ? dk : '', read: dk === '1', side: q.has('side'), old: q.has('old'), ver: 1, full: false, eyes: [], calls: []};
-  function deckJson() { var on = deck.want && !deck.can; return {on: on, want: deck.want, can: deck.can, up: on && !deck.dead, worn: !!deck.worn, read: deck.read, side: deck.side, ball: d.set.ball, old: deck.old, ver: deck.ver, phone: 1}; }
+  function deckJson() { var on = deck.want && !deck.can; return {on: on, want: deck.want, can: deck.can, up: on && !deck.dead, worn: !!deck.worn, read: deck.read, side: deck.side, ball: d.set.ball, old: deck.old, ver: deck.ver, phone: 1, front: deck.front !== false}; }
   /* 接着仿真器时，数据从它那里来，攒着等网页来拿 */
   var stream = null, mail = [];
   function pull(after) {
@@ -567,7 +567,7 @@
       if (bad.length && !b.sure) return {ok: false, error: '调高上限可能损坏车外喇叭，需要确认后修改'};
       if (bad.some(function (x) { return x[1].indexOf(b[x[0]]) < 0; })) return {ok: false, error: '没有这一档'};
       delete b.sure;
-      Object.keys(b).forEach(function (k) { if (k === 'theme') d.theme = b.theme; else if (k === 'mode') d.sandbox = b.mode === 'sandbox'; else if (k === 'quick') d.quick = b.quick; else if (k === 'home') d.home = b.home; else if (k === 'guided' || k === 'noticed' || k === 'lettered') d[k] = b[k]; else if (/^said_/.test(k)) d.said[k.slice(5)] = b[k]; else if (k === 'phone') d.phone.on = b.phone; else d.set[k] = b[k]; });
+      Object.keys(b).forEach(function (k) { if (k === 'theme') d.theme = b.theme; else if (k === 'mode') d.sandbox = b.mode === 'sandbox'; else if (k === 'quick') d.quick = b.quick; else if (k === 'home') d.home = b.home; else if (k === 'guided' || k === 'noticed' || k === 'lettered') d[k] = b[k]; else if (/^said_/.test(k)) d.said[k.slice(5)] = b[k]; else if (k === 'phone') d.phone.on = b.phone; else if (k === 'deck_side') { deck.side = b.deck_side; if (!window.__phone && window.goSide) goSide(b.deck_side ? 'cockpit' : 'talk'); } else d.set[k] = b[k]; });
     },
     setup: function () {
       var s = d.set;

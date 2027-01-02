@@ -353,7 +353,7 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
     /* 设置，前三项：车辆数据、投屏、导航和音乐 */
     async dset() {
       await open('set');
-      check(await inn(`document.querySelectorAll('.item').length`) === 8 && await word('.top h1') === '车辆数据' && /只读/.test(await word('.top p')), '八项，先看车辆数据，写着只读');
+      check(await inn(`document.querySelectorAll('.item').length`) === 9 && await word('.top h1') === '车辆数据' && /只读/.test(await word('.top p')), '九项，先看车辆数据，写着只读');
       await shot('deck-set');
       await calm('设置');
       await line('读转速、油门和水温'); check((await last('bus')).on === false && await wait(`S.bus===false`) && /车上有异常就关掉它/.test(await note('读转速、油门和水温')), '能关掉读总线');
@@ -382,7 +382,7 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await clean('设置');
     },
 
-    /* 设置，后几项：我的车、方向盘加热、图片和视频、诊断 */
+    /* 设置，后几项：我的车、方向盘加热、图片和视频、手机连接、诊断 */
     async dcar() {
       await open('set');
       await item('car'); check(await wait(`rig||$('.rig')`), '三维车那一块在'); await sleep(900); await shot('deck-car');
@@ -397,6 +397,12 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await item('media'); await press(on('pickMedia')); check(await wait(`Sheet.is('choose')&&$('#sheet .shots svg')`), '图片和视频都列'); await sleep(300); await shot('deck-choose'); await press('.shots button'); check(await wait(`S.media.length===2`) && /山路\.mp4/.test((await last('takeMedia')).path), '加一段视频');
       await change(`S.slim={name:'山路.mp4',at:35}`); check(await wait(`/正在压小 35%/.test($('.scroll').textContent)`), '太大的在后台压小，写着压到哪了'); await change('S.slim=null');
       await press(on('mediaUp')); check((await last('mediaMove')).dir === -1 && await wait(`S.media[0].name==='山路.mp4'`), '能往前挪'); await press(on('mediaDrop', '山路.mp4')); await key('删除'); check(await wait(`S.media.length===1`), '能删'); await press('[data-k=mediaFit][data-v=contain]'); await webbed({mediaFit: 'contain'}, '整张都看到');
+      /* 手机连接：和喊话那边的是同一份 */
+      await item('phone'); check(await wait(`/小米 14已允许，自动连接/.test($('.scroll').textContent)`) && /没有手机连接/.test(await note('当前连接')), '手机连接：允许过的手机列着'); await shot('deck-phone');
+      await js(`__mock.d.phone.peer='小米 14';refresh();1`); check(await wait(`$('.item.cur .d').textContent==='小米 14'`) && /小米 14/.test(await note('当前连接')), '手机连上了，这里跟着变'); await line('当前连接'); check(await js(`__mock.d.phone.peer===''`) && await wait(`$('.item.cur .d').textContent==='没有手机连接'`), '能断开');
+      await line('允许手机连接'); check(await js('__mock.d.set.phone===false||__mock.d.phone.on===false') && await wait(`$('.item.cur .d').textContent==='不允许'`), '能不让手机连'); await line('允许手机连接'); check(await wait(`$('.item.cur .d').textContent==='没有手机连接'`), '再打开');
+      for (const [t, q] of [['安装手机端', '手机当话筒'], ['网页传文件', '手机传入']]) { await line(t); check(await till(`document.querySelector('#mask')&&/${q}/.test(document.querySelector('#sheet').textContent)&&document.querySelector('#sheet .qr')`), t + '：二维码盖在上面'); await sleep(250); await shot('deck-phone-' + (q === '手机传入' ? 'in' : 'qr')); await js('closeSheet();1'); await sleep(250); }
+      await line('小米 14'); check(await js('__mock.d.phone.list.length') === 0 && await wait(`!/小米 14/.test($('.scroll').textContent)`), '能移除允许过的手机');
       /* 诊断 */
       await item('check'); await press('[data-do=demo][data-v=trail]'); check((await last('demo')).scene === 'trail' && await wait(`$('[data-do=demo].cur').dataset.v==='trail'`), '演示越野，按钮亮的是它'); await press('[data-do=demo][data-v=""]'); check((await last('demo')).on === false, '关掉演示');
       await line('测画面快慢'); check(await wait(`/正在测“越野”，第 1 个，一共 12 个/.test($('.scroll').textContent)`), '测画面快慢，写着测到哪了'); await line('测画面快慢'); check(await wait(`/跟不上的：机甲舱/.test($('.scroll').textContent)&&/31 帧，卡/.test($('.scroll').textContent)`), '测完写着哪几套跟不上'); await shot('deck-check');
@@ -404,6 +410,13 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await clean('设置');
       check(!/上报问题/.test(await word('.scroll')), '不能直接发给作者的安装包：不放上报'); await js(`__mock.d.tell=true;pullSetup();1`); await item('media'); await item('check'); await line('上报问题');
       check(await till(`tab==='setup'&&page==='bug'&&/座舱数据不对/.test(document.querySelector('.detail .scroll').textContent)`), '诊断里点上报，直接到喊话那边的上报页');
+      /* 喊话那边的「设置 → 通用」也有常用的几项：直接打开，按返回键回来 */
+      await tap('[data-do="page:gen"]'); await till(`!!document.querySelector('[data-do="deckItem:heat"]')`); await sleep(150); await shot('deck-often');
+      for (const k of ['heat', 'files', 'media']) {
+        await tap('[data-do="deckItem:' + k + '"]'); check(await till(`tab==='deck'&&DK.at==='set'&&DK.frame&&DK.frame.className==='on'`) && await wait(`at==='${k}'&&!deep&&$('.item.cur').dataset.v==='${k}'`), '从通用直接打开：' + k); await sleep(150);
+        await js('deckBack();1'); check(await till(`tab==='setup'&&page==='gen'`), '返回键回到通用'); await js('deckAge(' + (k === 'files') + ');1');
+      }
+      await js(`Do.deckItem('heat');deckSide('talk');deckSide('deck');deckBack();1`); check(await till(`tab==='deck'&&DK.at==='panel'`), '自己换过边以后，返回键还是回面板');
     },
 
     /* 文件：进出文件夹、选、复制、移动、改名、删 */
@@ -493,7 +506,7 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
     await open('hud', `S.set.hudOem='mid';S.set.hudMid=true`, theme); await see(say + 'HUD'); await press(on('part', 'more')); await see(say + 'HUD 选项');
     await open('eyes', `S.cams.ring.sure=true;S.cams.set.turn=true;S.cams.set.float=true;S.cams.need='overlay'`, theme); await see(say + '影像'); if (theme) await shot('deck-light-eyes'); await inn(`DO.eye('q7');1`); await see(say + '一路'); await open('eyes', 'S.cams.ring.on=false', theme); await see(say + '影像没开');
     await open('set', `S.draw='';S.safe=true`, theme);
-    for (const k of ['data', 'cast', 'nav', 'car', 'heat', 'media', 'files', 'check']) { await inn(`DO.at('${k}');1`); await see(say + '设置 ' + k); if (theme && k === 'car') await shot('deck-light-car'); }
+    for (const k of ['data', 'cast', 'nav', 'car', 'heat', 'media', 'files', 'phone', 'check']) { await inn(`DO.at('${k}');1`); await see(say + '设置 ' + k); if (theme && k === 'car') await shot('deck-light-car'); }
     await inn(`DO.at('files');Box.pick={a:true};draw();1`); await see(say + '选中文件'); await inn(`DO.spec();1`); await see(say + '车型配置'); await inn(`DO.vals();1`); await sleep(500); await see(say + '读到的数据'); await inn(`DO.val('speed');1`); await see(say + '一个数');
     check(!seen.length, say + '按钮够大、字够大、没有切掉的', '\n          ' + seen.join('\n          '));
   }
