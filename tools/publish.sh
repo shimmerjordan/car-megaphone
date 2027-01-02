@@ -10,6 +10,37 @@ trap 'echo "::error::publish.sh 第 $LINENO 行出错：$BASH_COMMAND"' ERR
 CERT=c7299b89880322ae53c68fc40d9692e3127b1b92a6a17a4265be8a5cd1ce9201
 die() { echo "::error::没有发布：$1"; exit 1; }
 skip() { echo "::notice::$1"; exit 0; }
+LATER="GitHub 没有回答。等一会儿，点这一页右上角的 Re-run failed jobs"
+# 问 GitHub 一句。没有那样东西（404）就是空的；回 500 之类的歇一下再问，一直问不到才算出错。
+# gh 出错时会把错误内容也打印出来，不能当成答案
+ask() {   # 地址 取哪一项
+  local a i
+  for i in 1 2 3 4 5; do
+    if a=$(gh api "repos/$GITHUB_REPOSITORY/$1" --jq "$2" 2> /dev/null); then echo "$a"; return; fi
+    [[ $a != *'"Not Found"'* ]] || return 0
+    [ $i = 5 ] || sleep "${NAP:-5}"
+  done
+  return 1
+}
+# 这次的提交是不是分支上最新的
+newest() { local h; h=$(ask "git/ref/heads/${GITHUB_REF##*/}" .object.sha) || die "$LATER"; [ "$h" = "$GITHUB_SHA" ]; }
+# 这次不发，已经发出去的不动。安装包挪开，同步镜像的那一步看到没有就不传
+pass() { mkdir -p "$DIR/late"; mv "$DIR"/*.apk "$DIR/late/"; skip "$V 这次不发：$1"; }
+NEXT="beta 上又有了新的提交，由那一次来发。那一次没跑的话，在 Actions 页上选 beta 手动运行"
+# 把标签放到这次的提交上，没有就新建。提交里的 .github/workflows 和某个分支上的一样，GitHub 才让自带的令牌给它打标签：
+# 刚推上来的都一样，后来又推了新的就不一定
+tag() {   # 标签
+  local at i
+  for i in 1 2 3; do
+    at=$(ask "git/ref/tags/$1" .object.sha) || die "$LATER"
+    [ "$at" != "$GITHUB_SHA" ] || return 0
+    if [ -n "$at" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$1" -f sha="$GITHUB_SHA" -F force=true > /dev/null && return
+    else gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$1" -f sha="$GITHUB_SHA" > /dev/null && return; fi
+    [ $i = 3 ] || sleep "${NAP:-5}"
+  done
+  newest || pass "$NEXT"
+  die "标签 $1 没打上，原因见上一行。先点 Re-run failed jobs。一直是 403 或 404 的话，要换一个有 workflows 权限的令牌"
+}
 
 DIR=$1 V=$NAME
 CAR=car-megaphone-car-$V.apk PHONE=car-megaphone-phone-$V.apk
@@ -19,12 +50,22 @@ BETA='' MARK=v$V T=v$V J=update.json
 [ "${GITHUB_REF:-}" = "refs/heads/$([ -n "$BETA" ] && echo beta || echo main)" ] || die "$V 不能从 ${GITHUB_REF:-这里} 发：正式版只从 main，内测版只从 beta"
 # 1.8.0 pre1 和更早的软件只认 CarTalk- 开头的名字，内容和上面两个一样。带到 2027-01-12，留两周给它们更新，之后只发上面两个
 OLD=''; [ -n "$BETA" ] || [ "$(date -u +%Y%m%d)" -ge 20270112 ] || OLD=CarTalk
-! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$MARK" > /dev/null 2>&1 || skip "$V 已经发布过了"
+AT=$(ask "git/ref/tags/$MARK" .object.sha) || die "$LATER"
+# 内测版只发 beta 上最新的那个提交，跑着的时候又推了新的，就让给那一次
+[ -z "$BETA" ] || [ "$AT" = "$GITHUB_SHA" ] || newest || pass "$NEXT"
+# 正式版照发，免得后来那次没跑成就漏了。只有一种不发：对以前的某一次点了 Re-run all jobs。已经发布的那一版里就有这个提交，
+# 版本号却会接着往后编，大家会被换回旧代码。把 main 强推回旧提交的不算，它是 main 上最新的
+[ -n "$BETA" ] || [ -z "${LAST:-}" ] || ! git merge-base --is-ancestor "$GITHUB_SHA" "v$LAST" 2> /dev/null || newest ||
+  pass "这个提交比已经发布的 $LAST 还旧"
+# 重跑的是旧的那一次：同一个版本号，后来的推送已经发了。报错停下，免得接着拿旧包去换国内镜像上的
+[ -z "$AT" ] || [ "$AT" = "$GITHUB_SHA" ] || die "$V 已经由另一次提交（${AT:0:7}）发布了"
+# 内测版的标签最后才打，有它就是发完了。正式版看发布在不在：GitHub 建发布时回 500，会只留下标签
+[ -n "$BETA" ] || AT=$(ask "releases/tags/$MARK" .id) || die "$LATER"
+[ -z "$AT" ] || skip "$V 已经发布过了"
 [ -f "$DIR/$CAR" ] && [ -f "$DIR/$PHONE" ] ||
   skip "$V 还没有发布：仓库的 Secrets 里没有签名密钥。加上 SIGN_KEYSTORE_BASE64 和 SIGN_PASSWORD，再点这一页右上角的 Re-run all jobs"
 # 软件只会往新的换，版本号倒着走，谁也收不到
-latest() { gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2> /dev/null || true; }
-L=$(latest)
+L=$(ask releases/latest .tag_name) || die "$LATER"
 [ "$(printf '%s\n' "${L#v}" "$V" | sort -V | tail -1)" = "$V" ] || die "$V 比已经发布的 ${L#v} 还旧"
 
 check() {   # 安装包 包名
@@ -57,22 +98,23 @@ if [ -z "$BETA" ]; then
   gh release create "v$V" "${FILES[@]}" "$DIR/$J" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "鸣野 $SHOW" --notes "$P"
 else
   ON=(--repo "$GITHUB_REPOSITORY") HIDE=(--prerelease --latest=false --title "鸣野 $SHOW" --notes "$P")
-  if gh release view "$T" "${ON[@]}" > /dev/null 2>&1; then
+  # 先打标签。GitHub 不让的话就停在这里，车友看到的还是上一版
+  tag "$T"
+  # 上一次建到一半断了，会留下一个草稿，别人看不见它，往里放也没用。删掉重新建
+  D=$(gh release view "$T" "${ON[@]}" --json isDraft --jq .isDraft 2> /dev/null || true)
+  [ "$D" != true ] || gh release delete "$T" "${ON[@]}" --yes
+  if [ "$D" = false ]; then
     # 先放新的安装包，再换清单，最后才改说明：断在哪一步，装着内测版的看到的都是完整的一版
     gh release upload "$T" "${FILES[@]}" "${ON[@]}" --clobber
     gh release upload "$T" "$DIR/$J" "${ON[@]}" --clobber
-    gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$T" -f sha="$GITHUB_SHA" -F force=true > /dev/null
     gh release edit "$T" "${ON[@]}" "${HIDE[@]}"
-  else gh release create "$T" "${FILES[@]}" "$DIR/$J" "${ON[@]}" --target "$GITHUB_SHA" "${HIDE[@]}"; fi
-  # 内测版成了「最新」的话，所有人都会收到，马上撤下来。没问到的不算，等一下再问
-  for i in 1 2 3 4 5; do
-    now=$(latest)
-    [ "$now" != "$T" ] || { gh release delete "$T" "${ON[@]}" --yes; die "内测版被当成了最新的正式版，已经撤下来了"; }
-    [ -z "$now" ] || break
-    sleep "${NAP:-5}"
-  done
+  # 标签已经有了，不用写 --target。写了，GitHub 又要查一遍那个提交
+  else gh release create "$T" "${FILES[@]}" "$DIR/$J" "${ON[@]}" "${HIDE[@]}"; fi
+  # 内测版成了「最新」的话，所有人都会收到，马上撤下来。没问到的不算
+  now=$(ask releases/latest .tag_name) || now=''
+  [ "$now" != "$T" ] || { gh release delete "$T" "${ON[@]}" --yes; die "内测版被当成了最新的正式版，已经撤下来了"; }
   [ -n "$now" ] && echo "最新的正式版还是 $now" || echo "::warning::没问到最新的正式版是哪一个，去发布页看一眼"
-  gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$MARK" -f sha="$GITHUB_SHA" > /dev/null
+  tag "$MARK"
 fi
 
 # 发布页上不显示文件名，显示这几句话，一看就知道该下哪个。没标成也不碍事，已经发出去了
@@ -81,12 +123,12 @@ label() {
   id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$T" --jq ".assets[] | select(.name == \"$1\") | .id") &&
     gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/assets/$id" -f label="$2" > /dev/null || echo "::warning::$1 没标上说明"
 }
-label "$CAR" "车机装这个：$CAR"
-label "$PHONE" "手机装这个：$PHONE"
+label "$CAR" "${BETA:+内测版，}车机装这个：$CAR"
+label "$PHONE" "${BETA:+内测版，}手机装这个：$PHONE"
 label "$J" "不用下载：软件查新版用"
 if [ -n "$BETA" ]; then
   # 只留最近三次的安装包
-  for x in $(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$T" --jq '.assets[] | select(.name | endswith(".apk")) | "\(.id):\(.name)"' || true); do
+  for x in $(ask "releases/tags/$T" '.assets[] | select(.name | endswith(".apk")) | "\(.id):\(.name)"' || true); do
     n=${x%.apk}; n=${n##*.}
     [ "$n" -gt $((${V##*.} - 3)) ] || gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/${x%%:*}" > /dev/null || echo "::warning::${x#*:} 没删掉"
   done

@@ -21,7 +21,11 @@ BETA='' T=v$V BRANCH=main J=update.json
 CAR="car-megaphone-car-$V.apk"
 PHONE="car-megaphone-phone-$V.apk"
 
-[ -f "$DIR/$CAR" ] && [ -f "$DIR/$PHONE" ] || { echo "::notice::缺少正式签名包，跳过同步 CNB 镜像"; exit 0; }
+[ -f "$DIR/$CAR" ] && [ -f "$DIR/$PHONE" ] || { echo "::notice::这次没有要发的安装包，不同步 CNB 镜像"; exit 0; }
+
+# 重跑以前的某一次时，镜像上可能已经是更新的一版，别换回旧的。没问到就照常往下做
+WAS=$(curl -fsSL -m 30 "$CNB_HOST/$REPO/-/releases/$([ -n "$BETA" ] && echo "download/$T" || echo latest/download)/$J" 2> /dev/null | grep -oE '"ver": *"[0-9.]+"' | tr -dc '0-9.' || true)
+[ "$(printf '%s\n' "$WAS" "$V" | sort -V | tail -1)" = "$V" ] || { echo "::notice::镜像上已经是 $WAS，比 $V 新，不换回去"; exit 0; }
 
 OLD=''
 [ -n "$BETA" ] || [ "$(date -u +%Y%m%d)" -ge 20270112 ] || OLD=CarTalk
@@ -84,6 +88,35 @@ def call(method, url, payload=None, allow_404=False):
         print(f'::error::CNB API {method} {url} 返回 {e.code}（请检查 CNB_TOKEN 的 repo-release:rw 权限）: {err[:400]}', file=sys.stderr)
         sys.exit(1)
 
+def seen(where):
+    """匿名看一眼清单：它的地址，和里面的版本号。'' = 那里没有这个文件，None = 没问到"""
+    url, got = f'{host}/{repo}/-/releases/{where}', None
+    for i in range(4):
+        if i: time.sleep(float(os.environ.get('NAP', 5)))
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'CarTalk'}), timeout=30) as r:
+                return url, json.loads(r.read().decode('utf-8')).get('ver')
+        except urllib.error.HTTPError as e: got = '' if e.code == 404 else None
+        except (OSError, ValueError) as e: got = None; print(f'  {url} 没问到：{e}')
+    return url, got
+
+def top():
+    """镜像把哪个标签当成最新的。'' = 一个都没有，None = 没问到"""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f'{api}/-/releases/latest', headers=hdrs), timeout=30) as r:
+            return json.loads(r.read().decode('utf-8')).get('tag_name')
+    except urllib.error.HTTPError as e: return '' if e.code == 404 else None
+    except (OSError, ValueError): return None
+
+def down():
+    """内测版成了「最新」的话，所有人都会来问它：撤下来。撤了以后一个最新的都没有，就把原来的正式版标回去"""
+    call('DELETE', f'{api}/-/releases/{rid}')
+    if was and was != tag and top() == '':
+        _, old = call('GET', f'{api}/-/releases/tags/{was}')
+        call('PATCH', f'{api}/-/releases/{old["id"]}', {'make_latest': 'true'})
+    sys.exit(f'::error::内测版 {ver} 在 CNB 上被当成了最新的正式版，已经撤下来了。现在最新的是 {top() or "？去发布页看一眼"}')
+
+was = top() if beta else None
 status, rel = call('GET', f'{api}/-/releases/tags/{tag}', allow_404=True)
 form = {
     'name': title,
@@ -102,6 +135,8 @@ else:
     print(f'已更新 CNB Release: {tag} (id={rel["id"]})')
 
 rid = rel['id']
+# 刚建好就看一眼，别等几分钟的上传
+if beta and top() == tag: down()
 for path in files:
     name = os.path.basename(path)
     size = os.path.getsize(path)
@@ -130,24 +165,10 @@ for path in files:
     print(f'  完成 {name}')
 
 # 3. 匿名抽检一次国内直链是否立即可用
-def seen(where):
-    """清单的地址，和里面的版本号。'' = 那里没有这个文件，None = 没问到"""
-    url, got = f'{host}/{repo}/-/releases/{where}', None
-    for i in range(4):
-        if i: time.sleep(float(os.environ.get('NAP', 5)))
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'CarTalk'}), timeout=30) as r:
-                return url, json.loads(r.read().decode('utf-8')).get('ver')
-        except urllib.error.HTTPError as e: got = '' if e.code == 404 else None
-        except (OSError, ValueError) as e: got = None; print(f'  {url} 没问到：{e}')
-    return url, got
-
 if beta:
-    # 内测版成了「最新」的话，所有人都会来问它，马上撤下来。它的清单叫 beta.json，所以那里没有 update.json 也说明最新的是它。没问到的不算
+    # 照软件的问法再看一遍。最新的那里没有 update.json，可能是正式版正好也在上传；有 beta.json 才说明最新的成了内测版
     url, got = seen('latest/download/update.json')
-    if got == '' or got == ver:
-        call('DELETE', f'{api}/-/releases/{rid}')
-        sys.exit(f'::error::内测版 {ver} 在 CNB 上被当成了最新的正式版，已经撤下来了')
+    if got == ver or got == '' and seen('latest/download/beta.json')[1]: down()
     print(f'最新的正式版还是 {got}' if got else f'::warning::没问到最新的正式版是哪一个，打开 {url} 看一眼')
     # 只留最近三次的安装包。删不掉不碍事
     _, rel = call('GET', f'{api}/-/releases/tags/{tag}')

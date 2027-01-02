@@ -2,7 +2,7 @@ name: 测试和打包
 
 # 推到 main 上（合入 PR 也算），软件有改动的，测试全过以后自动发布，已经装着的软件下次打开就会问要不要更新。
 # 推到 beta 上的一样测、一样打包，但只发成内测版（beta-latest 那一个预发布），普通用户收不到，见 docs/development.md。
-# 提 PR 不触发，合入以后才跑。想先测的，在 Actions 页上选分支手动运行，不会发布。
+# 提 PR 不触发，合入以后才跑。想先测的，在 Actions 页上选别的分支手动运行，不会发布。
 # 发哪个版本号由 tools/version.sh 算：CHANGELOG.md 里写了新版本号就发它，没写新的就接着上一次加一个 pre 号
 
 on:
@@ -188,7 +188,7 @@ jobs:
     needs: [version, test, build, emulator]
     if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta') && needs.version.outputs.publish == 'yes'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30         # 传到国内镜像很慢，1.10.10 用了 8 分钟。半路掐断的话，镜像上最新的那一版会缺清单
     permissions:
       contents: write      # 建发布、打标签
     steps:
