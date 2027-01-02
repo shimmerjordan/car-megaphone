@@ -1674,8 +1674,8 @@ def eyeing(q, ours, wide):
     # ---------------------------------------------------------------- 只有一路
     touch('#eye .back')
     say(wait(lambda: not run('EY.on'), 5), '点左上角退出来')
-    run("DK.s.cams.list = DK.s.cams.list.filter(c => c.seat === 'left'); 1")
-    say(start(), '只有一路的车，也打得开', words())
+    run("DK.s.cams.list = DK.s.cams.list.filter(c => c.seat === 'left'); eyeOpen(); 1")       # 一口气做完，不然几秒一次的刷新又把四路带回来
+    say(wait(live, 40, .1), '只有一路的车，也打得开', words())
     a, l = check('只有一路', 1)
     touch('#eye .back')
     wait(lambda: not run('EY.on'), 5)
