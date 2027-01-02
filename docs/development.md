@@ -43,7 +43,7 @@ bash tools/test.sh                     # 全部测试，约十二分钟
 ```
 
 - 只运行一部分：`phone/test.sh` 后加 `logic` 或 `ui`，`car/test.sh` 后加 `logic`、`channel` 或 `ui`
-- 车外通道测试按真实时间播放，电脑太忙会误报，所以单独运行。Windows 进程不足时可用 `CHANNEL_SHARDS=1 bash tools/test.sh` 依次跑完同一批场景
+- 车外通道测试按真实时间播放，电脑太忙会误报，所以单独运行。Windows 进程不足时可用 `CHANNEL_SHARDS=1 bash tools/test.sh` 依次跑完同一批场景。在 GitHub 上由 `tools/limit.py` 看着，8 分钟没跑完就停掉重来
 - 界面测试前加 `SLOW=3`，浏览器减速三倍。GitHub 上的机器较慢，推送前先这样运行一次
 - 座舱的测试是 `cockpit/test.sh`，见 [cockpit.md](cockpit.md)
 - 座舱在车机模拟器里的检查是 `cockpit/tools/smoke.py`，GitHub 上不跑，改了 `cockpit/car` 就自己跑一次。怎么准备写在文件开头

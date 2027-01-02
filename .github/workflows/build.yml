@@ -54,15 +54,15 @@ jobs:
       cancel-in-progress: ${{ github.ref == 'refs/heads/beta' }}
     # 脚本是按 Windows 的 Git Bash 写的，和开发用的电脑一样
     runs-on: windows-latest
-    timeout-minutes: 35         # 平时两三分钟。碰上慢的机器，车外通道没过的要一个一个单独重跑
+    timeout-minutes: 35         # 平时两三分钟。碰上慢的机器，车外通道没过的要一个一个单独重跑；整个僵住的，见 tools/limit.py
     strategy:
       fail-fast: false
       matrix:
         include:
           - {name: 计算和接口, tools: jar28 json, run: bash tools/version_test.sh && bash tools/publish_test.sh && python tools/pack_test.py && python tools/leak.py && bash phone/test.sh logic && bash car/test.sh logic}
-          - {name: 车外通道 1/3, tools: jar28 json, run: 'bash car/test.sh channel:1/3'}
-          - {name: 车外通道 2/3, tools: jar28 json, run: 'bash car/test.sh channel:2/3'}
-          - {name: 车外通道 3/3, tools: jar28 json, run: 'bash car/test.sh channel:3/3'}
+          - {name: 车外通道 1/3, tools: jar28 json, run: 'python tools/limit.py 8 bash car/test.sh channel:1/3'}
+          - {name: 车外通道 2/3, tools: jar28 json, run: 'python tools/limit.py 8 bash car/test.sh channel:2/3'}
+          - {name: 车外通道 3/3, tools: jar28 json, run: 'python tools/limit.py 8 bash car/test.sh channel:3/3'}
           - {name: 车机界面, tools: jar28 chrome, run: bash car/test.sh ui, shots: car-ui}
           - {name: 手机界面, tools: chrome, run: bash phone/test.sh ui, shots: phone-ui}
           # 座舱读总线、录像的那几组卡时间，单独用一台机器
