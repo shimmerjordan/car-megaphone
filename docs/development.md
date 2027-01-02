@@ -86,7 +86,7 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 - 装着正式版的不会问它，所以收不到。装着内测版的两边都问，正式版发布后自动换成正式版
 - 内测版的车型配置从 `beta` 分支读
 - 推送用 `git push -u origin beta:beta`。别把 `beta` 推到 `main`：那就按 2.0.0 发给所有人了
-- 连着推几次，只发最后一次
+- 连着推几次，只发最后一次。新的一推上去，旧的那次还没测完就停掉
 - 测好后把 `beta` 合入 `main`，就按 2.0.0 正式发布
 - 内测版的清单叫 `beta.json`，正式版的叫 `update.json`。镜像上万一把内测版当成最新的，正式版也读不到它
 

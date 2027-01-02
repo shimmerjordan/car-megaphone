@@ -13,9 +13,11 @@ on:
 permissions:
   contents: read
 
+# main 上一次一次排着来，可能正在发布，别半路掐断。beta 上不排队：又推了新的，新的马上开测，旧的那次还没测完就停掉。
+# 正在发布的不停：「版本号」和「发布」排在同一个队里，新的一次等它发完再定号码
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/beta' }}      # 可能正在发布，别半路掐断
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/beta' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/beta' }}
 
 defaults:
   run:
@@ -27,6 +29,7 @@ env:
 jobs:
   version:
     name: 版本号
+    concurrency: {group: 'publish-${{ github.ref }}', cancel-in-progress: false}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -46,6 +49,9 @@ jobs:
 
   test:
     name: ${{ matrix.name }}
+    concurrency:
+      group: ${{ matrix.name }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref == 'refs/heads/beta' }}
     # 脚本是按 Windows 的 Git Bash 写的，和开发用的电脑一样
     runs-on: windows-latest
     timeout-minutes: 35         # 平时两三分钟。碰上慢的机器，车外通道没过的要一个一个单独重跑
@@ -90,6 +96,9 @@ jobs:
   build:
     name: 打包
     needs: version
+    concurrency:
+      group: 打包-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref == 'refs/heads/beta' }}
     runs-on: windows-latest
     timeout-minutes: 20
     env:
@@ -143,6 +152,9 @@ jobs:
   emulator:
     name: 装到模拟器（${{ matrix.name }}，Android ${{ matrix.android }}）
     needs: build
+    concurrency:
+      group: 模拟器-${{ matrix.who }}${{ matrix.android }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref == 'refs/heads/beta' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -187,6 +199,7 @@ jobs:
     name: 发布
     needs: [version, test, build, emulator]
     if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta') && needs.version.outputs.publish == 'yes'
+    concurrency: {group: 'publish-${{ github.ref }}', cancel-in-progress: false}
     runs-on: ubuntu-latest
     timeout-minutes: 30         # 传到国内镜像很慢，1.10.10 用了 8 分钟。半路掐断的话，镜像上最新的那一版会缺清单
     permissions:
