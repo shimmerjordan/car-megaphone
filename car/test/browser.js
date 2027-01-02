@@ -949,7 +949,7 @@ const STEPS = {
     check(await till(`__mock.d.lettered===LETTER.id&&GD.on`), '点了知道了：记下来，接着是引导');
     await tap(doing('guide:end')); check(await till(`sheetKind==='update'`), '最后才问更新');
     await mail('&letter=1&beta=1'); const f3 = await tight(); check(!f3 && /内测版/.test(await text('#sheet .ltr')), '内测版多一句去哪里说问题，也放得下 ' + f3); await shot('letter-beta');
-    await js('goBack()'); check(await till('__mock.d.lettered===LETTER.id') && await kind() === '', '按返回键关掉也算看过');
+    await js('goBack();refresh();1'); check(await till('__mock.d.lettered===LETTER.id') && await kind() === '', '按返回键关掉也算看过，这时正好来刷新也不会又弹出来');
     await js('refresh()'); await sleep(200); check(await kind() === '', '关掉以后不再出来');
     await go(base + '&letter=1&moving=1', '#stage'); await sleep(500); check(await kind() === '' && !await js('__mock.d.lettered'), '开着车：先不弹');
     await js('__mock.d.moving=false;refresh()'); check(await till(`sheetKind==='letter'`), '停下来再弹');
@@ -959,8 +959,8 @@ const STEPS = {
     check(await kind() === '' && !await js('__mock.d.noticed'), '正在喊话：先不弹');
     await js('__mock.d.talk.on=false;refresh()');
     check(await till(`sheetKind==='notice'`), '说完了再弹');
-    await sleep(700); await js('goBack()');
-    check(await till('__mock.d.noticed') && await kind() === '', '按返回键关掉也算看过');
+    await sleep(700); await js('goBack();refresh();1');
+    check(await till('__mock.d.noticed') && await kind() === '', '按返回键关掉也算看过，这时正好来刷新也不会又弹出来');
     await js('refresh()'); await sleep(200); check(await kind() === '', '关掉以后不再出来');
     await go(base + '&notice=1&theme=light', '#sheet .nt'); await sleep(300); await shot('notice-light');
   },

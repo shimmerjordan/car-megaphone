@@ -399,9 +399,10 @@ var SAY = {list: [], who: 'f', voice: null}, kind = 'say', M = null, K = null, m
 function pullSay() { return api('car/say', null, true).then(function (d) { if (d.ok) { SAY = d; again(); } }); }
 function songApi(path, b) { return api('car/music/' + path, b); }
 function songPull(list) {
+  var no = songNo;
   return api('car/music', {list: list, scanSeq: songs && songSeq}, true).then(function (d) {
     if (!d.ok || !on()) return;
-    M = d.play; K = d.sing || null; mAt = Date.now();
+    if (!M || no === songNo) { M = d.play; K = d.sing || null; mAt = Date.now(); }          // 问了以后又改过的不算，见 song.js
     if (d.list) { songs = d.list; songSeq = d.scanSeq; }
     if (S.ktv) lyricPull();
     songShow();
@@ -1554,9 +1555,9 @@ function level(k, v, el) {
   if (el && +$('b', el).textContent === v) return;
   if (el) { $('i', el).style.width = v * 10 + '%'; $('b', el).textContent = v; el.classList.toggle('hot', hot(k, v)); }
   var b = {};
-  if (k === 'level') { M.level = v; songApi('level', {v: v}); }
+  if (k === 'level') { M.level = v; songDid(songApi('level', {v: v})); }
   else if (k === 'sing') { Q.sing.vol = v; api('me/sing', {vol: v}); }
-  else if (/^k_/.test(k)) { K[k.slice(2)] = v; api('car/sing', {op: k.slice(2), v: v}); }
+  else if (/^k_/.test(k)) { K[k.slice(2)] = v; songDid(api('car/sing', {op: k.slice(2), v: v})); }
   else if (k === 'scene') { S.vol.scene = v; if (C) C.level = v; api('car/scene/set', {level: v}); }
   else if (k === 'bg_show') { ED.b.show = v; ED.draw(); }
   else if (k === 'ball_op') { U.ball.op = Math.max(3, v); api('car/settings', {ball_op: U.ball.op}); }
@@ -1627,7 +1628,7 @@ function release(e) {
   if (drag && drag.id === e.pointerId) {
     var d = drag;
     drag = null;
-    if (d.bar && M && M.track) { M.pos = d.v * M.dur; mAt = Date.now(); songApi('seek', {ms: Math.round(M.pos)}); }
+    if (d.bar && M && M.track) { M.pos = d.v * M.dur; mAt = Date.now(); songDid(songApi('seek', {ms: Math.round(M.pos)})); }
     paint();
     return;
   }

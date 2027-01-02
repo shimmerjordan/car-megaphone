@@ -10,8 +10,15 @@
 
 /** 放到第几毫秒了 */
 function songAt() { return Math.min(Math.max(1, M.dur), M.pos + (M.playing ? Date.now() - mAt : 0)); }
+/*
+ * 改过几次，改完也算一次。手机问车机要走网络，改之前问的可能改完才回来，写的还是老样子，拿来用就把刚改的盖掉了：
+ * songPull 问之前记下这个数，回来时变了就不用，等下一次的。车机上当场就答，没有这回事
+ */
+var songNo = 0;
+/** 改一样。sent = 发出去的那一句 */
+function songDid(sent) { songNo++; return sent.then(function (d) { songNo++; return d; }); }
 /** 改完了，马上按新的画出来，再去车机上拉一次 */
-function songSet(path, body) { return songApi(path, body).then(function (d) { setTimeout(function () { songPull(false); }, 150); return d; }); }
+function songSet(path, body) { return songDid(songApi(path, body)).then(function (d) { setTimeout(function () { songPull(false); }, 150); return d; }); }
 
 /** 放着的这首有什么要说的，没有就是空 */
 function songHow() {

@@ -44,7 +44,7 @@ var lettered = false;
  */
 function letterFirst(seen, busy) {
   if (seen === LETTER.id || lettered) return false;
-  if (!sheetPaint && !busy) letterSheet();
+  if (!sheetPaint && !busy && !shutting) letterSheet();
   return true;
 }
 function letterSheet() { mustSee(LETTER.name, letterPage, 'letter', function () { lettered = true; letterSeen(); }); }

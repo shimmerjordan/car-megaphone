@@ -231,14 +231,15 @@ const STEPS = {
     /* 点歌 */
     await tap(PLUS, 0); await tap(PLUS, 3); check(await till(`document.querySelectorAll('.item .ad b').length===2`) && String(await m('wait')) === 'm0,m3' && /已点 2/.test(await text('.shelf')), '加号点歌，写着排第几');
     await tap(doing('shelf:wait')); check(await till(`document.querySelectorAll('.scroll .item').length===2`), '已点的歌单独一栏'); await shot('song-wait');
-    await tap(doing('songTop:m3')); check(await till(`__mock.d.music.wait.join()==='m3,m0'`), '挪到最前面'); await tap(doing('songDrop:m0')); check(await till(`__mock.d.music.wait.join()==='m3'`), '取消一首'); await tap(doing('step:1')); check(await till(`__mock.d.music.track.id==='m3'&&!__mock.d.music.wait.length`), '切歌先放点了的');
+    await tap(doing('songTop:m3')); check(await till(`__mock.d.music.wait.join()==='m3,m0'&&document.querySelector('[data-do^="songDrop:"]').dataset['do']==='songDrop:m3'`), '挪到最前面'); await tap(doing('songDrop:m0')); check(await till(`__mock.d.music.wait.join()==='m3'`), '取消一首'); await tap(doing('step:1')); check(await till(`__mock.d.music.track.id==='m3'&&!__mock.d.music.wait.length`), '切歌先放点了的');
     await tap(doing('shelf:all')); await tap(doing('pickSheet')); await sleep(200);
     await js(`(function(){var e=document.querySelector('#songQ');e.value='gl';e.dispatchEvent(new Event('input',{bubbles:true}))})()`); check(await js(`document.querySelectorAll('.hits .item').length`) === 1 && /公路向西/.test(await text('.hits')), '点歌：拼音首字母也能找'); await shot('song-pick');
     const tall = () => js(`document.querySelector('#sheet').offsetHeight`), h0 = await tall(); await js(`(function(){var e=document.querySelector('#songQ');e.value='没有这首';e.dispatchEvent(new Event('input',{bubbles:true}))})()`); check(/没有找到/.test(await text('.hits')) && await tall() === h0, '找不到就说一声，弹层不忽高忽低');
     await js(`(function(){var e=document.querySelector('#songQ');e.value='';e.dispatchEvent(new Event('input',{bubbles:true}))})()`); await tap('.hits .item>button', 0); check(await till(`__mock.d.music.wait.join()==='m0'`) && await js('sheetKind') === 'pick' && /已点/.test(await text('#toast')), '点名字是排队，接着能点下一首'); await tap(doing('pickNow:m1')); check(await till(`__mock.d.music.track.id==='m1'&&!sheetPaint`), '三角是马上唱');
     /* 去原唱、升降调 */
-    await tap(doing('cut:1')); check(await till(`__mock.d.music.cut&&M.cut`), '去原唱'); await tap(doing('cut:1')); await sleep(200); check(await js(`document.querySelectorAll('.ways button').length`) === 3, '再点一下，换一种办法'); await shot('song-ways'); await tap(doing('songWay:1')); check(await till('__mock.d.music.way===1'), '换成左声道'); await tap(doing('close'));
+    await tap(doing('cut:1')); check(await till(`__mock.d.music.cut&&M.cut`), '去原唱'); await tap(doing('cut:1')); check(await till(`document.querySelectorAll('.ways button').length===3`), '再点一下，换一种办法'); await shot('song-ways'); await tap(doing('songWay:1')); check(await till('__mock.d.music.way===1'), '换成左声道'); await tap(doing('close'));
     await tap(doing('keyBy:-1')); await tap(doing('keyBy:-1')); check(await till('__mock.d.music.key===-2') && /−2/.test(await text('.pitch')), '降两个半音'); await tap(doing('keyBy:0')); check(await till('__mock.d.music.key===0'), '点中间回到原调');
+    check(await js(`(function(){var p=songPull(false);Do.keyBy('-1');Do.cut('0');level('k_song',3);return p.then(function(){return [M.key,M.cut,K.song].join()})})()`) === '-1,false,3', '改之前问车机的，改完才回来：不会把刚改的盖掉'); await js(`Do.keyBy('0')`);
     /* 当话筒 */
     await tap(doing('singGo')); check(await till(`document.querySelector('#stage')&&document.querySelector('#stage').dataset.s==='ear'`) && await js(`__phone.d.sing.to`) === 'song' && await js(`document.querySelectorAll('.home .keys button').length`) === 3 && await js(`!!document.querySelector('.home .tones')`), '点「当话筒唱」：到喊话页，重唱、切歌、升降调都在手边');
     await js(`__mock.d.music.pos=9000;__mock.d.music.at=Date.now();songPull(false)`); check(await till(`document.querySelector('#stage h1').textContent==='我们一路向着光'`) && await text('#stage p') === '山那边有海浪' && await text('#stage .top span') === '公路向西', '大字是正在唱的一句，小字是下一句'); await shot('mic-words');
@@ -864,7 +865,7 @@ const STEPS = {
     await tap('#sheet .foot .btn'); check(await till(`__phone.d.lettered===LETTER.id&&GD.on`), '点了知道了：记下来，接着是引导');
     await tap(doing('guide:end')); check(await till(`sheetKind==='up'`), '最后才问更新');
     await go(home + '&letter=1&theme=light', '#sheet .lt'); await sleep(500); await js(`document.querySelector('#sheet .body').scrollTop=99999`); await sleep(150); await shot('letter-light');
-    await js('goBack()'); check(await till('__phone.d.lettered===LETTER.id') && await kind() === '', '按返回键关掉也算看过');
+    await js('goBack();paint()'); check(await till('__phone.d.lettered===LETTER.id') && await kind() === '', '按返回键关掉也算看过，这时正好来刷新也不会又弹出来');
     await js(`go('setup');Do.page('about');1`); await sleep(200); await tap(doing('letter')); check(await kind() === 'letter', '「致谢」里随时能再看');
     /* 更新说明很长时 */
     await go(home + '&new=1&next=2.0.0&mail=1', '#sheet .notes'); await sleep(500); await shot('up-long');
@@ -872,7 +873,7 @@ const STEPS = {
     check(!r, '更新说明很长：只有它自己能滑，按钮一直看得到，网址不会切掉 ' + r);
     await go('http://127.0.0.1:' + HTTP + '/' + base + '&notice=1&theme=light', '#sheet .nt'); await sleep(500); await shot('notice-light');
     await js(`document.querySelector('#sheet .body').scrollTop=9999`); await sleep(100); await shot('notice-end');
-    await js('goBack()'); check(await till('__phone.d.noticed') && await kind() === '', '按返回键关掉也算看过');
+    await js('goBack();paint()'); check(await till('__phone.d.noticed') && await kind() === '', '按返回键关掉也算看过，这时正好来刷新也不会又弹出来');
     await js('__me()'); await sleep(300); check(await kind() === '', '关掉以后不再出来');
   },
   /* 第一次打开的引导：每一步都放得下，能进能退，在里面就能连上车机 */

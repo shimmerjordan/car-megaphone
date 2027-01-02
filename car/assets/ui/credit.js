@@ -56,14 +56,16 @@ var noticed = false;
  */
 function noticeFirst(seen, busy) {
   if (seen || noticed) return false;
-  if (!sheetPaint && !busy) noticeSheet();
+  if (!sheetPaint && !busy && !shutting) noticeSheet();
   return true;
 }
 function noticeSheet() { mustSee('使用声明', noticePage, 'notice', function () { noticed = true; noticeSeen(); }); }
+/* 刚关掉，还没轮到算是谁关的。这一下正好来刷新的话，先别弹，不然人点了「知道了」又弹出来 */
+var shutting = false;
 /** 要看过才算的弹窗。是人关掉的才算；被别的弹窗顶掉了，等那个关了再弹 */
 function mustSee(title, page, kind, seen) {
   sheet(title, page, 0, 'wide');
   sheetKind = kind;
   sheetAt = Date.now();
-  onClose = function () { setTimeout(function () { if (!sheetPaint) seen(); }, 0); };
+  onClose = function () { shutting = true; setTimeout(function () { shutting = false; if (!sheetPaint) seen(); }, 0); };
 }
