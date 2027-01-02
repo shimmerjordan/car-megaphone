@@ -957,9 +957,11 @@ final class AroundLive {
                     // 电脑正忙时个别的会慢，看多数
                     yes(middle(l) < 300, "慢了：" + l);
                     // 应用自己也记着，在车上照这个看
-                    List<String> said = new ArrayList<>();
-                    for (var x : c.s.app().box.after(0, 500)) if (x.msg.startsWith("中控的转向小窗等了")) said.add(x.msg.replaceAll("\\D", ""));
+                    List<String> said = new ArrayList<>(), how = new ArrayList<>();
+                    for (var x : c.s.app().box.after(0, 500)) if (x.msg.startsWith("中控的转向小窗等了")) { said.add(x.msg.replaceAll("\\D", "")); how.add(x.msg.replaceAll(".*，", "")); }
                     eq(7, said.size());
+                    eq("摄像头是现开的", how.get(0));
+                    eq(6, java.util.Collections.frequency(how, "摄像头早就开着"));
                     l.clear();
                     for (String x : said.subList(1, 7)) l.add(Long.parseLong(x));
                     yes(middle(l) < 300, "自己记的慢了：" + said);

@@ -92,8 +92,8 @@ public final class Cams implements Eyes.Back, Around.Host {
     private final Map<String, Spot> spots = new LinkedHashMap<String, Spot>();
     /** 每个小窗、每一块最后一次告诉它的话 */
     private final Map<String, String> said = new LinkedHashMap<String, String>();
-    /** 每个小窗、每一块从什么时候起在等第一张画面。打转向弹的从灯亮起来算 */
-    private final Map<String, Long> since = new ConcurrentHashMap<String, Long>();
+    /** 每个小窗、每一块从什么时候起在等第一张画面，那时候这一路在不在录：1 在，0 不在，-1 放的不是摄像头。打转向弹的从灯亮起来算 */
+    private final Map<String, long[]> since = new ConcurrentHashMap<String, long[]>();
     /** 几块的清单，给别的线程看的一份 */
     private volatile Spot[] ready = {};
     private volatile boolean cover, dirty = true, stopped, tried;
@@ -555,7 +555,7 @@ public final class Cams implements Eyes.Back, Around.Host {
             try {
                 // 这一路已经有画面，就不是“正要打开”，省下写盘的时间
                 if (p.what.equals(Eyes.CAM) && !p.same(o) && !around.alive(Around.index(p.cam))) mark(p.cam);
-                if (!p.same(o)) { said.remove(e.getKey()); since.put(e.getKey(), asked(e.getKey())); }
+                if (!p.same(o)) { said.remove(e.getKey()); since.put(e.getKey(), new long[]{asked(e.getKey()), !p.what.equals(Eyes.CAM) ? -1 : around.alive(Around.index(p.cam)) ? 1 : 0}); }
                 open.put(e.getKey(), p);
                 eyes.pane(p);
             } catch (Exception x) { drop(e.getKey(), x.getMessage() == null ? x.getClass().getSimpleName() : x.getMessage()); }
@@ -569,12 +569,12 @@ public final class Cams implements Eyes.Back, Around.Host {
         return up - t < 1000 ? t : up;
     }
 
-    /** 等了多久记下来，在车上就知道快不快 */
+    /** 等了多久记下来，在车上就知道快不快，慢是慢在开摄像头还是慢在解码 */
     @Override public void shown(final String where) {
         c.pf.runUi(new Runnable() { @Override public void run() { flops.remove(where); } });
-        Long t = since.remove(where);
+        long[] t = since.remove(where);
         String s = where.equals(Eyes.CENTER) ? "中控的转向小窗" : where.equals(Eyes.CLUSTER) ? "仪表的转向小窗" : where.equals(Eyes.FLOAT) ? "悬浮窗" : "画面里的 " + where.substring(where.indexOf(':') + 1);
-        if (t != null) c.box.info("小窗", s + "等了 " + (c.pf.up() - t) + " 毫秒有画面");
+        if (t != null) c.box.info("小窗", s + "等了 " + (c.pf.up() - t[0]) + " 毫秒有画面" + (t[1] < 0 ? "" : t[1] > 0 ? "，摄像头早就开着" : "，摄像头是现开的"));
     }
 
     private void tell(String where, String why) {
