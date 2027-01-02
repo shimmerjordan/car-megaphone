@@ -74,9 +74,9 @@ h1,h2,.b{font-family:H,sans-serif;font-weight:700}
 #rail #decks button{width:100%;height:1.12rem}
 /* 座舱里悬浮球停在这一块：球是盖在上面的另一个窗口，这里只画它的位置，拖走了看得出放回哪里。下面的「停止」缩成一条，没有球也停得了 */
 .bay{display:none}
-.deck .bay{display:flex;flex:1;min-height:0;align-items:center;justify-content:center}
+.deck.ball .bay{display:flex;flex:1;min-height:0;align-items:center;justify-content:center}
 .bay:after{content:"";width:1.3rem;height:1.3rem;border:.03rem dashed var(--s3);border-radius:50%}
-.deck #stop{flex:none;height:.9rem;padding:0;font-size:.26rem;line-height:1.35}
+.deck #stop{flex:none;height:.9rem;margin-top:auto;padding:0;font-size:.26rem;line-height:1.35}
 .deck #stop.live{display:flex;align-items:center;justify-content:center}
 .deck #stop svg{width:.36rem;height:.36rem;margin:0 .14rem 0 0}
 .deck #stop .b{font-size:.4rem}

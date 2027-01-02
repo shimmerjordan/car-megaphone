@@ -136,7 +136,7 @@ public class FloatBallService extends Service {
             redraw();
         }
         boolean boot = intent != null && intent.getBooleanExtra("boot", false);
-        boolean ball = wanted() && (!boot || sp.getBoolean("autostart", false) || CockpitLink.get(this).on());
+        boolean deck = CockpitLink.get(this).on(), ball = wanted() && (!boot || deck || sp.getBoolean("autostart", false));
         boolean scenes = Scenes.get(this).anyOn();
         if (scenes) Scenes.get(this).start();
         boolean phone = PhoneLink.wanted(this), key = VrKeyReceiver.isEnabled(this);
@@ -147,12 +147,12 @@ public class FloatBallService extends Service {
             else addBall();
         }
         if (!wanted()) removeBall();
-        if (!ball && !scenes && !phone && !key && !Howl.playing()) { stopForeground(true); stopSelf(); }
+        if (!ball && !deck && !scenes && !phone && !key && !Howl.playing()) { stopForeground(true); stopSelf(); }
         else TalkHost.get(this).standby();
         return START_STICKY;
     }
 
-    private boolean wanted() { return sp.getBoolean("ball", true) || CockpitLink.get(this).on(); }
+    private boolean wanted() { return sp.getBoolean("ball", true); }
 
     @Override public void onDestroy() {
         if (instance == this) instance = null;
@@ -173,7 +173,7 @@ public class FloatBallService extends Service {
         Notification.Builder notice = new Notification.Builder(this, "cartalk_ball")
                 .setSmallIcon(Own.icon(this))
                 .setContentTitle(roar ? "鸣野 · 声浪正在播放" : "鸣野正在运行")
-                .setContentText(roar ? "点「停止声浪」可立即关闭" : "悬浮球、场景音、手机连接、方向盘按键需要后台运行")
+                .setContentText(roar ? "点「停止声浪」可立即关闭" : "悬浮球、场景音、手机连接、方向盘按键、仪表盘需要后台运行")
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, BoardActivity.class), PendingIntent.FLAG_IMMUTABLE))
                 .setOnlyAlertOnce(true).setOngoing(true);
         if (roar) notice.addAction(0, "停止声浪", PendingIntent.getService(this, 1,

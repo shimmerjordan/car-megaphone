@@ -1585,6 +1585,9 @@ const STEPS = {
     await tap(doing('set.ball_sz:l'));
     await sleep(100);
     check(await js('__mock.d.set.ball_sz') === 'l', '悬浮球大小');
+    await tap(doing('set.ball:0'));
+    check(await js('__mock.d.set.ball') === false && await js(`!!document.querySelector('[data-do="set.ball:1"]')`), '悬浮球能关，也能再打开');
+    await tap(doing('set.ball:1'));
     await tap(doing('set.autostart:0'));
     check(await js('__mock.d.set.autostart') === false, '开关写回');
     for (const f of ['duo', 'card']) { await tap(doing('set.ball_form:' + f)); await sleep(150); await shot('setup-ball-' + f); }

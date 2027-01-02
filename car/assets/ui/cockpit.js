@@ -13,6 +13,7 @@
 var DECK = [['panel', '面板', 'panel', 'panel.html?'], ['cluster', '仪表', 'rev', 'center.html?page=cluster&'], ['hud', 'HUD', 'hud', 'center.html?page=hud&'],
   ['eyes', '影像', 'eye', 'center.html?page=eyes&'], ['set', '设置', 'setup', 'center.html?page=set&']];
 /* at 在看哪一页；talk 喊话那边上次在哪一页；frame 正看着的 iframe，kept 换走了先留着的那些；full 整屏；side 一打开要去哪一边；down 从什么时候起座舱没在运行。
+   ball 上次说的时候悬浮球开着没有。
    iframe 上记着：page 是哪一页，ok 画出来了，bad 出过错，came 文件都读完了，dark、mark 它知道的深浅色和鸣野那边的样子，left 什么时候换走的 */
 var DK = {at: 'panel', talk: 'talk', frame: null, kept: [], full: false, down: 0, side: (/[?&]side=(\w+)/.exec(location.search) || [])[1] || '', begun: false};
 
@@ -27,6 +28,7 @@ function deckRail() {
   document.body.classList.toggle('duo', on);
   document.body.classList.toggle('deck', deck);
   document.body.classList.toggle('whole', deck && DK.full);
+  document.body.classList.toggle('ball', deckBall());
   if (!on && DK.kept.length) deckAge(true);
   put($('#side'), on ? '<button class="' + (deck ? '' : 'cur') + '" data-do="deckSide:talk">喊话</button><button class="' + (deck ? 'cur' : '') + '" data-do="deckSide:deck">座舱</button>' : '');
   put($('#decks'), deck ? DECK.map(function (x) { return '<button data-tab="deck:' + x[0] + '" class="' + (x[0] === DK.at ? 'cur' : '') + '">' + svg(x[2]) + x[1] + '</button>'; }).join('') : '');
@@ -57,16 +59,20 @@ function deckGo(id) {
   paint();
 }
 
+/** 悬浮球开着没有。关着就不给它留地方 */
+function deckBall() { return deckOn() && S.deck.ball !== false; }
+
 /** 悬浮球停在哪一块：左边那一列空着的地方；整屏时没有那一列，是那一页自己留的。[左, 上, 宽, 高]，按这个窗口的像素 */
 function deckBay() {
   var w = DK.full && deckWin(), f = w ? DK.frame.getBoundingClientRect() : {left: 0, top: 0}, b = (w || window).document.querySelector('.bay'), r = b && b.getBoundingClientRect();
   return r && r.width ? [f.left + r.left, f.top + r.top, r.width, r.height].map(function (v) { return Math.round(v * devicePixelRatio); }) : null;
 }
-/** 正看着的那一页在不在整屏：整屏时它给球留一块地方 */
-function deckWhole() { var w = deckWin(); if (w) w.document.documentElement.classList.toggle('whole', DK.full); }
+/** 正看着的那一页在不在整屏：整屏、球又开着，它就给球留一块地方 */
+function deckWhole() { var w = deckWin(); if (w) w.document.documentElement.classList.toggle('whole', DK.full && deckBall()); }
 
 /** 告诉车机在看哪一边：悬浮球停在哪里、背景的视频停不停、数据要不要 */
 function deckSay() {
+  DK.ball = deckBall();
   var deck = tab === 'deck', rail = $('#rail').getBoundingClientRect().width;
   api('deck', {op: 'side', on: deck, edge: deck && !DK.full ? Math.round(rail * devicePixelRatio) : 0, bay: deck ? deckBay() : null});
 }
@@ -96,6 +102,7 @@ var DeckPage = {
   },
   paint: function () {
     if (!deckOn()) return go(DK.talk);              // 在别处关掉了
+    if (DK.ball !== deckBall()) { deckWhole(); deckSay(); }          // 在手机上开、关了悬浮球
     deckNews();
     deckDown();
   },

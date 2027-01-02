@@ -768,15 +768,15 @@ var P = {
   ball: function () {
     var b = U.ball, deck = deckOn();
     return line('方向盘按键', U.model.wheel ? '长按语音键喊话' : '当前车型暂不支持', btn('page:key', '查看'))
-      + line('显示悬浮球', deck ? '仪表盘打开时一直显示，在座舱里停在左下角' : '按住喊话。声浪响起时，点红色悬浮球立即关闭声浪', deck ? '' : sw('set.ball', b.on))
-      + ((b.on || deck) && !b.allowed ? line('缺少悬浮窗权限', '', btn('overlay', '去允许', 'hi')) : '')
+      + line('显示悬浮球', '按住喊话。声浪响起时，点红色悬浮球立即关闭声浪' + (deck ? '。在座舱里停在左下角' : ''), sw('set.ball', b.on))
+      + (b.on && !b.allowed ? line('缺少悬浮窗权限', '', btn('overlay', '去允许', 'hi')) : '')
       + '<div class="tune"><div class="try">' + ballView(b) + '</div><div>' + seg('set.ball_form', b.form, [['one', '单个球'], ['duo', '带两句'], ['card', '卡片']])
       + seg('set.ball_sz', b.size, [['s', '小'], ['m', '中'], ['l', '大']]) + lvl('ball_op', '闲置时的深浅', b.op) + '</div></div>'
       + (b.form === 'one' ? '' : line('旁边的句子', '用首页的前' + (b.form === 'duo' ? '两' : '四') + '句', btn('goPick', '选择')))
       + line('球面图片', b.pic ? '自己的图片' : '默认话筒图标', btn('ballPic', b.pic ? '更换' : '选图片'))
       + line('点一下', '按住始终是喊话', seg('set.ball_tap', b.tap, [['open', '打开界面'], ['talk', '直接开麦']]))
       + line('双击', '直接播放一段声音', btn('dbl', b.dbl_name || '未设置'))
-      + line('开机自动显示', '有的车机还要在「应用启动管理」里允许自启动', deck ? '' : sw('set.autostart', U.autostart));
+      + (deck ? '' : line('开机自动显示', '有的车机还要在「应用启动管理」里允许自启动', sw('set.autostart', U.autostart)));
   },
   voice: function () {
     return '<div class="vols">' + lvl('talk', '喊话、行车语', S.vol.talk) + lvl('sfx', '音效', S.vol.sfx) + lvl('scene', '场景音', S.vol.scene) + '</div>'

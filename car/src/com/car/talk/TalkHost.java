@@ -1742,7 +1742,7 @@ public class TalkHost {
 
     private JSONObject deckJson() throws Exception {
         /* phone：手机能用它的哪一版。手机看到它，才知道可以问座舱的事、看摄像头 */
-        return deck.json().put("phone", 1).put("read", sp.getInt("cockpit_read", 0) >= COCKPIT_TERMS).put("side", sp.getBoolean("cockpit_side", false)).put("ver", AppVersion.CODE);
+        return deck.json().put("phone", 1).put("read", sp.getInt("cockpit_read", 0) >= COCKPIT_TERMS).put("side", sp.getBoolean("cockpit_side", false)).put("ball", sp.getBoolean("ball", true)).put("ver", AppVersion.CODE);
     }
 
     /** op: turn 开、关 / side 在看哪一边，edge = 左边那一列多宽，bay = 给悬浮球留的一块 [左, 上, 宽, 高] / full 整屏、退出整屏 / apps 车机里的软件，open 打开一个 / old 去卸载以前的「座舱工坊」 / again 没启动起来，再叫一次 */
@@ -1753,6 +1753,8 @@ public class TalkHost {
             case "turn":
                 if (yes && !b.optBoolean("sure") && sp.getInt("cockpit_read", 0) < COCKPIT_TERMS) return errObj("要先看完说明");
                 if (b.optBoolean("sure")) sp.edit().putInt("cockpit_read", COCKPIT_TERMS).putLong("cockpit_read_at", System.currentTimeMillis()).commit();
+                // 座舱里没有喊话键，头一次打开时把悬浮球也带上。以后要不要由车主自己定
+                if (yes && !deck.on()) sp.edit().putBoolean("ball", true).apply();
                 deck.turn(yes);
                 if (yes) Perms.show(app);
                 applyBall();
@@ -1807,7 +1809,7 @@ public class TalkHost {
         }
     }
 
-    /** 按设置显示或收起悬浮球；场景音开着时服务也要一直在 */
+    /** 按设置显示或收起悬浮球；场景音、仪表盘开着时服务也要一直在 */
     void applyBall() {
         try { app.startForegroundService(new Intent(app, FloatBallService.class)); }
         catch (Exception e) { Log.w(TAG, "悬浮球启停失败: " + e); }

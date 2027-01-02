@@ -455,12 +455,23 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       if (!await till(`DK.at==='panel'&&DK.frame&&DK.frame.className==='on'`)) throw new Error('面板没有打开');
       await sleep(600); await fine('面板'); await shot('deck-ball-panel');
       await js('Mega.full(true);1'); await fine('面板铺满整屏'); await shot('deck-ball-full');
-      await js('goBack();1'); await fine('面板退出整屏');
+      /* 不想要就关掉：不留空位，「停止」还在最下面。在手机上关，正开着的这一页也跟着变 */
+      await js('__mock.d.set.ball=false;1');
+      check(await till(`__mock.deck.bay===null`) && !await inn(`(document.querySelector('.bay')||{offsetWidth:0}).offsetWidth`), '面板铺满时关掉悬浮球：底栏不给它留地方'); await shot('deck-ball-off-full');
+      await js('goBack();1'); await sleep(350);
+      const low = await js(`(function(){var a=document.querySelector('#stop').getBoundingClientRect(),r=document.querySelector('#rail').getBoundingClientRect(),b=document.querySelector('.bay').getBoundingClientRect();return [b.width,Math.round(r.bottom-a.bottom)]})()`);
+      check(low[0] === 0 && low[1] >= 0 && low[1] < 40 && await js('__mock.deck.bay===null&&__mock.deck.edge>0'), '关掉以后：左边不留空位，「停止」还在最下面', JSON.stringify(low)); await shot('deck-ball-off');
+      await js('__mock.d.set.ball=true;1'); check(await till(`__mock.deck.bay`), '又打开：位置回来'); await fine('面板退出整屏');
       await js('Mega.full(true);1'); await sleep(100); await js(`go('talk');1`); await sleep(100);
       check(await js('__mock.deck.bay===null&&__mock.deck.edge===0&&!DK.full'), '到了喊话那一边，没有它的地方'); await js(`go('deck');1`); await fine('从喊话回来');
       /* 响着的时候，左下角照样能停 */
       await js(`Mega.say(S.quick[0].ref);1`); check(await till(`document.querySelector('#stop.live')`), '车外响着，左下角是「停止」'); await shot('deck-ball-live');
       await tap('#stop.live'); check(await till(`!document.querySelector('#stop.live')`), '点一下就停');
+      /* 仪表盘开着时，也在老地方关它 */
+      await js(`go('talk');go('setup');1`); await till(`U&&document.querySelector('.list .item')`); await tap('[data-do="page:ball"]');
+      check(await till(`document.querySelector('[data-do="set.ball:0"]')`) && await js(`!document.querySelector('[data-do^="set.autostart"]')`), '仪表盘开着：悬浮球照样能关'); await shot('deck-ball-set');
+      await tap('[data-do="set.ball:0"]'); check(await till(`__mock.d.set.ball===false&&document.querySelector('[data-do="set.ball:1"]')`), '关掉了');
+      await js(`go('deck');1`); check(await till(`S.deck.ball===false&&tab==='deck'`) && await till(`!document.querySelector('.bay').offsetWidth`) && await js('__mock.deck.bay===null'), '回座舱：没有给它留的空位');
     },
     async dfit() { await fits(''); },
     async dlight() { await fits('&theme=light'); }
