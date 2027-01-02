@@ -26,6 +26,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -770,10 +771,10 @@ def still(sec=25):
     return most, k
 
 
-def inner(name):
-    """一个页面除去系统栏，自己能画的那一块：左上右下"""
+def inner(name, what='content'):
+    """一个页面除去系统栏，自己能画的那一块：左上右下。整屏时 content 还是原来那么大，要看 visible"""
     b = next((b for b in sh('dumpsys window windows').split('Window #') if f'.{name}}}' in b.split('\n')[0]), '')
-    m = re.search(r' content=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', b)
+    m = re.search(rf'\b{what}=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', b)
     return tuple(map(int, m.groups())) if m else (0, 0, 0, 0)
 
 
@@ -1005,26 +1006,188 @@ def cams(q):
 # ---------------------------------------------------------------- 鸣野那边
 
 
+UNDER = """((l, t, r, b) => { const k = devicePixelRatio, f = DK.frame, o = f.getBoundingClientRect(), hit = new Set();
+  for (let i = 0; i < 169; i++) {
+    const x = (l + (r - l) * (i % 13 + .5) / 13) / k, y = (t + (b - t) * (Math.floor(i / 13) + .5) / 13) / k; let e = document.elementFromPoint(x, y);
+    if (e === f) e = f.contentDocument.elementFromPoint(x - o.left, y - o.top);
+    e = e && e.closest('button,a,input,.sw,[data-do],[data-tab],[data-hold]'); if (e) hit.add((e.textContent || e.dataset.do || e.className).trim().slice(0, 12));
+  }
+  return Array.from(hit).join('、'); })"""
+
+
+def under(box):
+    """屏幕上这一块，底下压着哪些能点的"""
+    x, y = inner('BoardActivity', 'visible')[:2]
+    return APP.run(f'{UNDER}({box[0] - x}, {box[1] - y}, {box[2] - x}, {box[3] - y})')
+
+
+def watch(act, sec=3):
+    """办一件事，同时一秒几十次地看悬浮球在哪。返回 [(办了以后第几毫秒, 在哪)]，没挪的只记头一次，没露面的不记"""
+    got = []
+    t = threading.Thread(target=lambda: got.append(sh(f'e=$(($(date +%s) + {sec + 1})); while [ $(date +%s) -lt $e ]; do echo "== $(date +%s%N)"; '
+                                                      f'dumpsys window windows | grep -E "Window #|mFrame=|mHasSurface=|isVisible="; done', sec + 30)))
+    t.start()
+    time.sleep(.6)
+    began = int(sh('date +%s%N')[:13])
+    act()
+    t.join()
+    r = []
+    for one in got[0].split('== ')[1:]:
+        b = next((b for b in one.split('Window #') if re.match(rf'\d+ Window\{{\w+ u\d+ {CAR}\}}', b)), '')
+        f = re.search(r'mFrame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', b)
+        if f and 'mHasSurface=true' in b and 'isVisible=false' not in b and f[1] != f[3]:
+            f = tuple(map(int, f.groups()))
+            if not r or r[-1][1] != f:
+                r.append((int(one[:13]) - began, f))
+    return r
+
+
 def ball(q):
-    """仪表盘开着，离开应用就有悬浮球，不管它自己的开关；关掉仪表盘，按原来的开关"""
+    """仪表盘开着，离开应用就有悬浮球，不管它自己的开关；关掉仪表盘，按原来的开关。
+    座舱里它停在页面留给它的那一块，底下什么也不压；拖走了停在拖到的地方，放回左边那一列就归位"""
     # 投在仪表、HUD 上的画面，窗口也叫这个名字。球是中控上的
     there = lambda: windows(CAR, 0)
+    at = lambda: (there() or [('', 0, 0, 0, 0)])[0][1:]
+    near = lambda a, b: a[2] > a[0] and max(abs(m - n) for m, n in zip(a, b)) < 3
+    mid = lambda a: ((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)
+
+    def bay():
+        """页面给它留的那一块，在屏幕的哪里"""
+        b, (x, y, *_) = json.loads(APP.run('JSON.stringify(deckBay() || [0, 0, 0, 0])')), inner('BoardActivity', 'visible')
+        return x + b[0], y + b[1], x + b[0] + b[2], y + b[1] + b[3]
+
+    def home(what, shot=''):
+        ok = wait(lambda: near(at(), bay()), 8)
+        a = at()
+        say(ok and not under(a), f'{what}：球停在留给它的地方，底下没有能点的', f'球 {a}，地方 {bay()}，压着“{under(a)}”')
+        if shot:
+            look('悬浮球-' + shot, 'center')
+
+    def moved(act, what):
+        """系统的栏收起、出来以后，球多快停到新的地方"""
+        r = watch(act)
+        ok = bool(r) and near(r[-1][1], bay())
+        say(ok and r[-1][0] < 1000, f'{what}：球跟着到位，{r[-1][0] if r else "-"} 毫秒', r)
+        note(f'{what}，球走过 {r}')
+
+    def drag(x, y):
+        sh('input swipe %d %d ' % mid(at()) + f'{x} {y} 500')
+        time.sleep(.8)
+        return at()
+
+    def share(box, color):
+        """这一块里，这种颜色占几成"""
+        p = pixels('center', box)
+        return sum(max(abs(m - n) for m, n in zip(x, color)) < 40 for x in p) / len(p)
 
     def away(want, what):
         leave()
         ok = wait(there, 6) if want else not wait(there, 3)
         say(ok, what, there())
         return there()
-    api('settings', ball=True)
-    away(True, '仪表盘开着、悬浮球开着：离开应用，球在')
+    api('settings', ball=True, ball_sz='m', ball_form='one')
+    for n, what in (('panel', '面板'), ('cluster', '仪表'), ('hud', 'HUD'), ('eyes', '影像'), ('set', '设置')):
+        page(n)
+        home(what, what)
+    # 服务刚起来，头一次露面
+    sh(f'am force-stop {CAR}')
+    r = watch(lambda: sh(f'am start -n {CAR}/.BoardActivity'), 14)
+    open_app('panel')
+    say(len(r) == 1 and near(r[0][1], bay()), '刚打开就进座舱：球一露面就在对的地方，没有跳', (r, bay()))
+    for z, what in (('s', '小的'), ('l', '大的')):
+        api('settings', ball_sz=z)
+        home(what, what)
+    moved(lambda: APP.run('Mega.full(true); 1'), '面板铺满整个屏')
+    home('面板铺满整个屏，大的', '铺满大的')
+    api('settings', ball_sz='m')
+    home('面板铺满整个屏', '铺满')
+    moved(lambda: APP.run('goBack(); 1'), '面板退出整屏')
+    home('面板退出整屏')
+    for n, what in (('cluster', '仪表'), ('hud', 'HUD')):
+        page(n)
+        moved(lambda: APP.run("DK.frame.contentWindow.eval('Editor.open(PAGE); 1')"), f'{what}进编辑')
+        home(f'{what}的编辑画面', f'编辑{what}')
+        moved(lambda: APP.run("DK.frame.contentWindow.eval('Editor.close(); 1')"), f'{what}退出编辑')
+        home(f'{what}退出编辑')
+    # 拖走。停在右边，三种样子都要整个看得见，换页、去别的软件再回来也不动
+    page('panel')
+    for form, what in (('one', '单个球'), ('duo', '带两句'), ('card', '卡片')):
+        api('settings', ball_form=form, ball_sz='m')
+        home(f'{what}，停着的时候只有喊话键')
+        a = drag(2000, 560)
+        look(f'悬浮球-拖走{what}', 'center')
+        say(a[0] > 1400, f'{what}：拖到右边就停在右边', a)
+        page('cluster')
+        time.sleep(1)
+        b = at()
+        leave()
+        c = wait(there, 6) and at()
+        open_app('panel')
+        time.sleep(1)
+        say(b == a == at() and c and c != a, f'{what}：换页、去别的软件再回来，还在拖到的地方', (a, b, c, at()))
+        for size, big in (('s', '小'), ('m', '中'), ('l', '大')):
+            api('settings', ball_sz=size)
+            time.sleep(.5)
+            l, t, r, b = inner('BoardActivity', 'visible')
+            for y in (90, 1070):
+                a = drag(2100, y)
+                # 喊话键外面那一圈声波可以伸出去，是直径的 12%。卡片有底板，要整个在里面
+                x = 0 if form == 'card' else (a[2] - a[0]) * .1
+                z = x if form == 'one' else 0
+                say(a[0] > 1400 and a[1] >= t - z and a[3] <= b + z and a[2] <= r + x, f'{what}，{big}，拖到右边最{"上" if y < 500 else "下"}面：整个看得见', f'球 {a}，页面 {(l, t, r, b)}')
+        look(f'悬浮球-右下{what}', 'center')
+        drag(150, 700)
+        home(f'{what}：拖回左边那一列')
+    api('settings', ball_sz='m', ball_form='one')
+    # 按住说话，车外那一头是假的
+    port = next(p for p in range(2399, 2300, -1) if p not in PORT.values() and not taken(p))
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+        far = subprocess.Popen([sys.executable, '-I', str(ROOT.parent / 'car/test/fakeqnx/fake_qnx.py'), '--port', str(port), '--dir', d],
+                               env=dict(os.environ, FAKE_DEV=str(port + 30000)), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            api('channel/set', host='10.0.2.2', port=port)
+            say(wait(lambda: APP.run('!S.noext'), 20), '接上了假的车外喇叭', APP.run('String(S.noext)'))
+            a, live, orange, white = at(), lambda: APP.run("!!document.querySelector('#stop.live')"), (255, 106, 19), (242, 243, 245)
+
+            def hold(mode, color, what):
+                api('shout_mode', mode=mode)
+                t = threading.Thread(target=sh, args=('input swipe %d %d %d %d 6000' % (mid(a) * 2),))
+                t.start()
+                say(wait(lambda: share(a, color) > .25, 4), what, share(a, color))
+                look('悬浮球-按着，' + mode, 'center')
+                t.join()
+
+            def stop(what):
+                """响着：球是橙的，左下角有「停止」，球没有盖住它，点一下就停"""
+                say(wait(lambda: live() and share(a, orange) > .25, 12), f'{what}：球变橙，左下角有「停止」', share(a, orange))
+                look('悬浮球-' + what, 'center')
+                b, (x, y, *_) = json.loads(APP.run("JSON.stringify((b => [b.left, b.top, b.right, b.bottom].map(v => v * devicePixelRatio))(document.querySelector('#stop').getBoundingClientRect()))")), inner('BoardActivity', 'visible')
+                say(y + b[1] >= at()[3] - 2, '球没有盖住「停止」', (at(), b))
+                tap(x + (b[0] + b[2]) / 2, y + (b[1] + b[3]) / 2)
+                say(wait(lambda: not live() and share(a, orange) < .02, 4), '点一下「停止」就停', share(a, orange))
+            hold('send', white, '松手播出，按住球：在录，是白的')
+            stop('松手以后在播')
+            APP.run('Mega.say(S.quick[0].ref); 1')
+            stop('放一句')
+            # 放在最后：刚换成假的那一头，实时要用的几条连接还得备一会儿
+            hold('live', orange, '实时喊话，按住球：变橙')
+            say(wait(lambda: share(a, orange) < .02, 4), '松手：不说了', share(a, orange))
+            api('shout_mode', mode='send')
+        finally:
+            api('channel/reset')
+            far.kill()
+
+    # 它自己的开关
+    w = away(True, '仪表盘开着、悬浮球开着：离开应用，球在')
+    say(w and w[0][1] < 60 and abs(mid(w[0][1:])[1] - 540) < 60, '别的软件里，球在左边中间', w)
+    look('悬浮球-别的软件里', 'center')
     open_app()
     APP.run("deckSide('talk'); 1")
     say(wait(lambda: not there(), 6), '回到喊话这边，球就藏起来', there())
     api('settings', ball=False)
     w = away(True, '仪表盘开着、悬浮球关着：离开应用，球也在')
-    look('悬浮球', 'center')
     if w:
-        tap((w[0][1] + w[0][3]) / 2, (w[0][2] + w[0][4]) / 2)
+        tap(*mid(w[0][1:]))
         say(wait(lambda: 'BoardActivity' in front(), 8), '点一下就回来了', front())
     open_app()
     turn(False)
