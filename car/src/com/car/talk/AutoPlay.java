@@ -19,6 +19,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
 
+import com.car.talk.link.Clean;
 import com.car.talk.link.Log;
 
 import org.json.JSONArray;
@@ -111,7 +112,7 @@ final class AutoPlay {
         List<AutoRule> due = new ArrayList<AutoRule>();
         for (AutoRule a : l) if (a.when.equals(when)) due.add(a);
         for (AutoRule a : AutoRule.pick(due, (c.get(Calendar.DAY_OF_WEEK) + 5) % 7, c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE))) {
-            Log.did("自动播放", (AutoRule.PLACE.equals(when) ? "到了一处地点：" : "上车：") + a.name);
+            Log.did("自动播放", (AutoRule.PLACE.equals(when) ? "到了一处地点：" : "上车：") + Clean.name(a.name));
             play(a, false);
         }
     }
@@ -126,8 +127,8 @@ final class AutoPlay {
 
     private void note(AutoRule a, String text) {
         synchronized (notes) { notes.put(a.id, text); }
-        Log.i(TAG, a.name + "：" + text);
-        Log.did("自动播放", a.name + "：" + text);
+        Log.i(TAG, Clean.name(a.name) + "：" + text);
+        Log.did("自动播放", Clean.name(a.name) + "：" + text);
     }
 
     // ---------------------------------------------------------------- 电台和播客

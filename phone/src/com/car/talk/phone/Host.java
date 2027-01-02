@@ -78,9 +78,9 @@ final class Host {
             JSONObject b0 = r.optJSONObject("body");
             final JSONObject b = b0 == null ? new JSONObject() : b0;
             if (!look(path, b)) {
-                String few = brief(path, b), more = " " + (few == null ? b : few);
-                Log.i("点了", path + (more.length() > 400 ? more.substring(0, 400) + "…" : more));
-                Log.did("手机", path + (few == null ? Log.brief(b) : " " + few));
+                String few = brief(path, b), more = few == null ? Log.brief(b) : " " + few;
+                Log.i("点了", path + more);
+                Log.did("手机", path + more);
                 if (!path.equals("me/up")) hub.acted = SystemClock.elapsedRealtime();
             }
             if (path.startsWith("car/")) {

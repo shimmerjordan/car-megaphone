@@ -407,7 +407,7 @@ public class AiCheck {
         s = Mind.noId("secure/android.car.BLUETOOTH_AUTOCONNECT_DEVICES = 02:AA:BB:11:22:46,02:11:96:aa:bb:E6\nvin=LTEST4A50NF123456" + keep);
         check(s.equals("secure/android.car.BLUETOOTH_AUTOCONNECT_DEVICES = （网卡地址）,（网卡地址）\nvin=（车架号）" + keep), "日志里不留手机的蓝牙地址、车架号，别的一个字不动：" + s);
         StringBuilder kept = new StringBuilder(), lost = new StringBuilder();
-        for (String x : new String[]{"gwm_login_id=Abcdef_x1", "gwm_license_plate_number=京A00000", "gwm_device_name=小明的车", "Abcdef_x1y2z3x1y2z3x1y2z3x1y2z3driver_seat_location_memory_mode_status=1", "OnlineVideo.USER_PROTOCOL_123456789012345=1", "gwm_car_owner=x1y2z3x1y2z3x1y2z3x1y2z3", "driver_seat_memory_mode1=小王", "gwm_last_seat=x1y2z3x1y2z3x1y2z3x1y2z3"})
+        for (String x : new String[]{"gwm_login_id=Abcdef_x1", "gwm_license_plate_number=京A00000", "gwm_device_name=小明的车", "some_wifi_car_ssid=TANK_5G", "Abcdef_x1y2z3x1y2z3x1y2z3x1y2z3driver_seat_location_memory_mode_status=1", "OnlineVideo.USER_PROTOCOL_123456789012345=1", "gwm_car_owner=x1y2z3x1y2z3x1y2z3x1y2z3", "driver_seat_memory_mode1=小王", "gwm_last_seat=x1y2z3x1y2z3x1y2z3x1y2z3"})
             if (!Mind.whose(x.split("=")[0], x.split("=")[1])) kept.append(x).append(' ');
         for (String x : new String[]{"car_wireless_charge_setting_voice_prompt=1", "driver_seat_location_memory_mode_status1=1", "android.car.VOLUME_GROUP/0=22", "car.light_setting.ambient_light.multicolor_color_config=3", "gwm_settings_sentinel_mode_disabled_region_status=[0, 0, 0]", "unlock_sound=/product/media/audio/ui/Unlock.ogg", "gwm_first_boot_privacy=1", "vendor.gwm.cfg.audio.headrest.speaker.support=0"})
             if (Mind.whose(x.split("=")[0], x.split("=")[1])) lost.append(x).append(' ');

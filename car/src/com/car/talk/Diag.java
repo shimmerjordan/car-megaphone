@@ -9,6 +9,7 @@ import android.provider.Settings;
 import android.util.DisplayMetrics;
 
 import com.car.talk.link.AppVersion;
+import com.car.talk.link.Clean;
 import com.car.talk.link.Mind;
 import com.car.talk.link.Update;
 
@@ -139,6 +140,6 @@ final class Diag {
             for (String l; (l = r.readLine()) != null; ) s.append(l).append('\n');
             r.close();
         } catch (Exception e) { s.append("读不到：").append(e.getMessage()); }
-        return s.toString();
+        return Clean.log(s.toString());
     }
 }

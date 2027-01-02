@@ -6,6 +6,7 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 
 import com.car.talk.link.AppVersion;
+import com.car.talk.link.Clean;
 import com.car.talk.link.Log;
 import com.car.talk.link.Mind;
 import com.car.talk.link.Pair;
@@ -431,7 +432,7 @@ final class PhoneLink {
         Session(Wire w, Pair.Peer p, int v) { wire = w; id = p.id; name = p.name; version = v; }
 
         void run() throws Exception {
-            Log.w(TAG, "手机连上了：" + name + (version > 0 ? "，版本 " + version : ""));
+            Log.w(TAG, "手机连上了：" + Clean.name(name) + (version > 0 ? "，版本 " + version : ""));
             Log.did("手机", "连上了");
             wire.send(Wire.JSON, new JSONObject().put("t", "hi").put("car", carName()).put("version", AppVersion.NAME)
                     .put("android", Build.VERSION.SDK_INT).toString());
@@ -536,7 +537,7 @@ final class PhoneLink {
             PhoneMic m = mic;
             mic = null;
             if (m != null) BallTalk.endPhone(m, false);
-            Log.w(TAG, "手机断开了：" + name);
+            Log.w(TAG, "手机断开了：" + Clean.name(name));
             Log.did("手机", "断开了");
         }
     }

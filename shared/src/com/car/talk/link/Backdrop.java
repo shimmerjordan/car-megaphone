@@ -197,7 +197,7 @@ public final class Backdrop {
             write(fresh, m);
             return show(m, "new").put("frame", frame());
         } catch (IOException | RuntimeException | OutOfMemoryError e) {
-            Log.w(TAG, "收不下「" + name + "」: " + e);
+            Log.w(TAG, "收不下" + Clean.name(name) + ": " + e);
             wipe(fresh);
             String why = e instanceof IOException ? e.getMessage() : null;          // 系统自己报的是英文，只留在日志里
             throw new IOException(why != null && why.matches("(?s).*[\\u4e00-\\u9fa5].*") ? why : vid ? "视频无法播放，请换一个 MP4" : "图片打不开，请换一张 JPG 或 PNG");

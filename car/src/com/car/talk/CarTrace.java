@@ -1,5 +1,6 @@
 package com.car.talk;
 
+import com.car.talk.link.Clean;
 import com.car.talk.link.Mind;
 
 import java.util.LinkedHashMap;
@@ -60,29 +61,6 @@ final class CarTrace {
         return m.find() ? m.group() : NUM.matcher(s).replaceAll("#");
     }
 
-    // ---------------------------------------------------------------- 个人信息
-
-    /** 电话、短信、歌曲、导航、位置、账号：整行不要 */
-    private static final Pattern PRIVATE = Pattern.compile("(?i)phone|contact(?!or)|caller|(?<![a-z])call(?:s|er|ing|_?(?:num|name|log))?(?![a-z])|(?:incoming|outgoing|missed)_?call|(?<![a-z])dial(?:ed|ing|_?num)?(?![a-z])|(?<!u)sms(?!g)"
-            + "|lyric|song|artist|album|track_?(?:name|title)|music|(?<!im)media|title|navi|(?<!b)road|street|(?<![a-z])poi(?![a-z])|poi_?(?:name|info)|destination|latitude|longitude|(?<![a-z])(?:lat|lon|lng|gps)(?![a-z])|(?<!al)location"
-            + "|ssid|wifi|passw|token|account|user_?name|e-?mail|nickname|iccid|imei|imsi|(?<![a-z])vin(?![a-z])");
-    /** 中文之类的字、手机号、一长串字节 */
-    private static final Pattern WORDS = Pattern.compile("[^\\x00-\\x7f]+|(?<!\\d)1[3-9]\\d{9}(?!\\d)|(?:\\b[0-9a-fA-F]{2} ){12,}");
-    private static final Pattern FINE = Pattern.compile("(?<![\\d.])(\\d{2,3})\\.(\\d{4,}[1-9])0*(?!\\d)");
-
     /** 去掉个人信息。整行都不能留的返回空 */
-    static String clean(String s) {
-        if (PRIVATE.matcher(s).find() || place(s)) return "";
-        return Mind.noId(WORDS.matcher(s).replaceAll("…"));
-    }
-
-    /** 一行里既有像经度的、又有像纬度的 */
-    private static boolean place(String s) {
-        boolean east = false, north = false;
-        for (Matcher m = FINE.matcher(s); m.find(); ) {
-            int d = Integer.parseInt(m.group(1));
-            if (d >= 73 && d <= 135) east = true; else if (d >= 17 && d <= 54) north = true;
-        }
-        return east && north;
-    }
+    static String clean(String s) { return Clean.heard(s); }
 }

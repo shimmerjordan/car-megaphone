@@ -297,7 +297,7 @@ public final class Mind {
     /** 认得出是谁的手机、哪辆车的：蓝牙和网卡的地址、车架号。查问题用不上，日志里也不留 */
     public static String noId(String s) { return VIN.matcher(MAC.matcher(s).replaceAll("（网卡地址）")).replaceAll("（车架号）"); }
 
-    private static final Pattern WHOSE = Pattern.compile("(?i)login|account|user_?(id|name|phone)|mobile|phone_?num|licen[cs]e|plate|device_name|bluetooth|nick|owner|token|\\d{12}|[a-z0-9]{24}|[^\\x00-\\x7f]");
+    private static final Pattern WHOSE = Pattern.compile("(?i)login|account|user_?(id|name|phone)|mobile|phone_?num|licen[cs]e|plate|device_name|ssid|bluetooth|nick|owner|token|\\d{12}|[a-z0-9]{24}|[^\\x00-\\x7f]");
 
     /** 这一项系统设置看得出车主是谁：账号、车牌、设备名，还有账号编号那样的长串，有的车机写在名字里；写着中文的多半是人名（座椅记忆叫「小王」）。日志里不收 */
     public static boolean whose(String name, String value) { return WHOSE.matcher(name + "=" + value).find(); }

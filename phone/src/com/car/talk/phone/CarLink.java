@@ -10,6 +10,7 @@ import android.os.Build;
 import android.provider.Settings;
 
 import com.car.talk.link.AppVersion;
+import com.car.talk.link.Clean;
 import com.car.talk.link.Log;
 import com.car.talk.link.Pair;
 import com.car.talk.link.Wire;
@@ -172,7 +173,7 @@ final class CarLink {
                 phase(FIND, null);
                 final List<Finder.Car> now = new ArrayList<Finder.Car>();
                 List<Finder.Car> all = Finder.search(app, cars(), new Finder.Found() {
-                    @Override public void on(Finder.Car x) { Log.i(TAG, "找到 " + x.host + " " + x.name); }
+                    @Override public void on(Finder.Car x) { Log.i(TAG, "找到 " + Clean.name(x.host + " " + x.name)); }
                 });
                 if (!live(my)) return;
                 for (Finder.Car x : all) { now.add(x); if (x.known && c == null) c = x; }
@@ -406,7 +407,7 @@ final class CarLink {
                 } else if ("hi".equals(t)) {
                     version = o.optString("version");
                     sp.edit().putString("car_version", version).apply();
-                    Log.i(TAG, "连上了 " + carName + "，车机端 " + version);
+                    Log.i(TAG, "连上了 " + Clean.name(carName) + "，车机端 " + version);
                     phase(ON, "");
                 } else if ("sig".equals(t)) {
                     long now = System.currentTimeMillis();

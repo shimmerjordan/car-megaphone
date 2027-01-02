@@ -16,6 +16,7 @@ import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
 
 import com.car.talk.link.AppVersion;
+import com.car.talk.link.Clean;
 import com.car.talk.link.Give;
 import com.car.talk.link.Log;
 import com.car.talk.link.Pack;
@@ -329,7 +330,7 @@ final class Files {
                 j.done = j.size;
                 if (j.pack != null) j.pack.delete();
             } catch (Exception e) {
-                Log.w(TAG, "传「" + j.name + "」: " + e);
+                Log.w(TAG, "传" + Clean.name(j.name) + ": " + e);
                 j.state = "bad";
                 if (j.quit && j.pack != null) { j.pack.delete(); j.pack = null; }          // 不要了，连上车机时也不再传
                 j.why = j.quit ? "已取消" : e instanceof Said ? e.getMessage() : link.on() ? e instanceof IOException && e.getMessage() != null && e.getMessage().matches(".*[\\u4e00-\\u9fa5].*") ? e.getMessage() : "传输中断，请重试" : "没连上车机";
@@ -385,7 +386,7 @@ final class Files {
             if (f == null) throw new IOException();
             if (f.getLength() >= 0) j.size = f.getLength();
             return f.createInputStream();
-        } catch (IOException | RuntimeException e) { Log.w(TAG, "打不开「" + j.name + "」: " + e); throw new Said("文件读取失败，请重新选择"); }
+        } catch (IOException | RuntimeException e) { Log.w(TAG, "打不开" + Clean.name(j.name) + ": " + e); throw new Said("文件读取失败，请重新选择"); }
     }
 
     private JSONObject push(Wire w, String kind, String name, InputStream in, long size, Job j, JSONObject more) throws IOException, JSONException {

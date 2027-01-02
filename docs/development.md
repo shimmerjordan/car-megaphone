@@ -278,8 +278,9 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 ## 日志
 
 - 用 `com.car.talk.link.Log`，不要用 `android.util.Log`，后者无法导出。用户的操作用 `Log.did` 记录
-- 不要记录用户打的字、密码和 AI 密钥。写进日志包的内容都要经过 `Mind.noId`，去掉蓝牙地址和车架号
-- 日志包由 `LogPack`（车机）和 `Report`（手机）生成，包括车辆状态、操作记录、运行记录、检查结果、车机情况、车辆信号记录、车外系统日志、车型配置、信号记忆库
+- 不要记录用户打的字、密码和 AI 密钥，字只记有几个。用户自己起的名字（文件、歌、场景、手机）用 `Clean.name` 包上再写
+- 日志包由 `LogPack`（车机）和 `Report`（手机）生成，包括车辆状态、操作记录、运行记录、检查结果、车机情况、车辆信号记录、车外系统日志、车型配置、信号记忆库、座舱的报告
+- 日志包里的每个文件都经过 `Clean.file`：去掉打过的字、歌名、文件名、手机名称、局域网地址、手机号、邮箱、车架号、位置、总里程和密钥，以前的版本写下的也认得。增加会带这些内容的日志时，在 `car/test/CleanCheck.java` 里加一行，运行 `car/test/pure_test.sh clean`
 
 ## AI 助手
 

@@ -2,6 +2,7 @@ package com.car.talk;
 
 import android.content.Context;
 
+import com.car.talk.link.Clean;
 import com.car.talk.link.Log;
 
 import org.json.JSONException;
@@ -29,6 +30,7 @@ import java.util.zip.ZipOutputStream;
 /**
  * 排查问题用的一包，手机来取、上报问题时才现做：
  * 车上各处的状态、车辆信号的流水、车外系统的日志、软件的操作记录和运行记录、检查结果、车机情况、车型配置、信号记忆库、黑匣子，开过仪表盘的还有座舱的报告和日志。
+ * 每个文件都先从 {@link Clean} 过：打过的字、歌名、文件名、手机名称、局域网地址、位置、总里程不带出去。
  */
 final class LogPack {
     /** 上报最多收 8 MB，手机还要加上它自己的。黑匣子从新到旧放，放到这么大为止 */
@@ -49,10 +51,11 @@ final class LogPack {
         try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(f))) {
             if (say.length() > 0) put(z, "哪里不对.txt", say + "\n");
             put(z, "车机/车辆状态.txt", car.parts());
-            z.putNextEntry(new ZipEntry("车机/操作记录.txt"));
-            Log.copyActs(z);
-            z.putNextEntry(new ZipEntry("车机/运行记录.txt"));
-            Log.copy(z);
+            ByteArrayOutputStream acts = new ByteArrayOutputStream(), log = new ByteArrayOutputStream(), flow = new ByteArrayOutputStream();
+            Log.copyActs(acts);
+            put(z, "车机/操作记录.txt", acts.toString("UTF-8"));
+            Log.copy(log);
+            put(z, "车机/运行记录.txt", log.toString("UTF-8"));
             put(z, "车机/检查结果.txt", Diag.text(c));
             put(z, "车机/车机情况.txt", HeadUnit.text(c));
             put(z, "车机/车机指纹.json", CarProbe.fingerprintJson(c, Cars.now(c).id, VehicleMonitor.discoveredCount(), VehicleMonitor.toy()));
@@ -60,8 +63,8 @@ final class LogPack {
             catch (TimeoutException e) { deep.cancel(true); put(z, "车机/深度探测.txt", "深度探测超时未完成（12s）\n"); }
             catch (InterruptedException | ExecutionException e) { Log.w("LogPack", "深度探测没放进去: " + e); }
             for (Map.Entry<String, String> e : HeadUnit.sounds().entrySet()) put(z, "车机/声音配置/" + e.getKey(), e.getValue());
-            z.putNextEntry(new ZipEntry("车机/车辆信号记录.txt"));
-            CarState.copyFlow(z);
+            CarState.copyFlow(flow);
+            put(z, "车机/车辆信号记录.txt", flow.toString("UTF-8"));
             try { put(z, "车机/车外系统日志.txt", dump.get(30, TimeUnit.SECONDS)); }
             catch (TimeoutException e) { dump.cancel(true); put(z, "车机/车外系统日志.txt", "车外系统日志读取超时未完成（30s）\n"); }
             catch (InterruptedException | ExecutionException e) { Log.w("LogPack", "车外系统的日志没放进去: " + e); }
@@ -75,9 +78,7 @@ final class LogPack {
             for (File s : all) {
                 z.closeEntry();
                 if (f.length() > ROOM) break;
-                z.putNextEntry(new ZipEntry("车机/" + s.getName()));
-                InputStream in = new FileInputStream(s);
-                try { byte[] b = new byte[16384]; for (int k; (k = in.read(b)) > 0; ) z.write(b, 0, k); } finally { in.close(); }
+                try (InputStream in = new FileInputStream(s)) { put(z, "车机/" + s.getName(), text(in)); }
             }
         } catch (IOException | RuntimeException e) { f.delete(); throw e; }
         return f;
@@ -113,6 +114,6 @@ final class LogPack {
 
     private static void put(ZipOutputStream z, String name, String text) throws IOException {
         z.putNextEntry(new ZipEntry(name));
-        z.write(text.getBytes("UTF-8"));
+        z.write(Clean.file(name, text).getBytes("UTF-8"));
     }
 }

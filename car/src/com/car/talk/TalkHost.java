@@ -19,6 +19,7 @@ import com.car.talk.link.Again;
 import com.car.talk.link.AppVersion;
 import com.car.talk.link.Backdrop;
 import com.car.talk.link.CarShop;
+import com.car.talk.link.Clean;
 import com.car.talk.link.Log;
 import com.car.talk.link.Mind;
 import com.car.talk.link.Own;
@@ -643,7 +644,7 @@ public class TalkHost {
             JSONObject o = a.optJSONObject(i);
             if (name.equals(o.optString("name")) || name.equals(o.optString("id"))) ref = "say:" + o.optString("id");
         }
-        if (ref.length() == 0) { Log.w(TAG, "广播要放的「" + name + "」不存在"); return; }
+        if (ref.length() == 0) { Log.w(TAG, "广播要放的" + Clean.name(name) + "不存在"); return; }
         tap(ref);
     }
 

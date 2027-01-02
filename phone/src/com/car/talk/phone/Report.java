@@ -12,6 +12,7 @@ import android.os.PowerManager;
 import android.os.Process;
 
 import com.car.talk.link.AppVersion;
+import com.car.talk.link.Clean;
 import com.car.talk.link.Give;
 import com.car.talk.link.Log;
 import com.car.talk.link.Mind;
@@ -19,11 +20,13 @@ import com.car.talk.link.Update;
 
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.text.SimpleDateFormat;
@@ -36,7 +39,7 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * 导出日志：车机给的那一包（车机端的 LogPack），加上手机自己的情况和运行记录，合成一个 zip。
- * 只在手机上做，发不发出去由用户自己点。配对钥匙不写进去。
+ * 只在手机上做，发不发出去由用户自己点。配对钥匙不写进去；打过的字、歌名、文件名、手机名称、局域网地址、位置、总里程由 {@link Clean} 去掉。
  */
 final class Report {
     private Report() { }
@@ -48,30 +51,31 @@ final class Report {
         for (File f : old == null ? new File[0] : old) if (f.getName().endsWith(".zip")) f.delete();       // 只留最近一份，「下载」里的不动
         File out = new File(dir, name);
         try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(out))) {
-            if (say != null) {
-                z.putNextEntry(new ZipEntry("哪里不对.txt"));
-                z.write((say.optString("what") + "\n" + say.optString("text") + "\n\n联系方式：" + say.optString("reach") + "\n").getBytes("UTF-8"));
-            }
-            z.putNextEntry(new ZipEntry("手机/手机情况.txt"));
-            z.write(about(c, link, why).getBytes("UTF-8"));
-            z.putNextEntry(new ZipEntry("手机/操作记录.txt"));
-            Log.copyActs(z);
-            z.putNextEntry(new ZipEntry("手机/运行记录.txt"));
-            Log.copy(z);
+            if (say != null) put(z, "哪里不对.txt", say.optString("what") + "\n" + say.optString("text") + "\n\n联系方式：" + say.optString("reach") + "\n");
+            put(z, "手机/手机情况.txt", about(c, link, why));
+            ByteArrayOutputStream acts = new ByteArrayOutputStream(), log = new ByteArrayOutputStream();
+            Log.copyActs(acts);
+            put(z, "手机/操作记录.txt", acts.toString("UTF-8"));
+            Log.copy(log);
+            put(z, "手机/运行记录.txt", log.toString("UTF-8"));
+            /* 车机端可能还是没去干净的旧版，到这里再去一遍 */
             if (car != null) try (ZipInputStream in = new ZipInputStream(new FileInputStream(car))) {
-                for (ZipEntry e; (e = in.getNextEntry()) != null; ) {
-                    if (!e.getName().startsWith("车机/") || e.getName().contains("..")) continue;
-                    z.putNextEntry(new ZipEntry(e.getName()));
-                    pour(in, z);
-                }
+                for (ZipEntry e; (e = in.getNextEntry()) != null; ) if (e.getName().matches("(?:车机|座舱)/.*") && !e.getName().contains("..")) put(z, e.getName(), text(in));
             }
         }
         return out;
     }
 
-    private static void pour(InputStream in, ZipOutputStream z) throws IOException {
+    private static void put(ZipOutputStream z, String name, String text) throws IOException {
+        z.putNextEntry(new ZipEntry(name));
+        z.write(Clean.file(name, text).getBytes("UTF-8"));
+    }
+
+    private static String text(InputStream in) throws IOException {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
         byte[] b = new byte[16384];
-        for (int n; (n = in.read(b)) > 0; ) z.write(b, 0, n);
+        for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
+        return o.toString("UTF-8");
     }
 
     private static String about(Context c, CarLink link, String why) {
@@ -89,7 +93,7 @@ final class Report {
         s.append("设置：");
         for (String k : new String[]{"mode", "defer", "sense", "nr", "awake"}) s.append(k).append('=').append(sp.contains(k) ? sp.getAll().get(k) : "默认").append(' ');
         Finder.Car car = link.car;
-        s.append("\n车机：").append(link.on() ? "连着" : "没连着（" + link.phase + " " + link.why + "）").append(car == null ? "" : " " + car.host).append("，车机端 ").append(link.version.length() == 0 ? "没见过" : AppVersion.show(link.version)).append('\n');
+        s.append("\n车机：").append(link.on() ? "连着" : "没连着（" + link.phase + " " + link.why + "）").append("，车机端 ").append(link.version.length() == 0 ? "没见过" : AppVersion.show(link.version)).append('\n');
         s.append("AI 助手：").append(Hub.get(c).mind.about()).append('\n');
         s.append("车机的记录：").append(why.length() == 0 ? "在「车机」文件夹里" : "没有，" + why).append('\n');
 
@@ -98,7 +102,7 @@ final class Report {
             for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!n.isUp() || n.isLoopback()) continue;
                 s.append(n.getName());
-                for (InterfaceAddress a : n.getInterfaceAddresses()) if (a.getAddress().isSiteLocalAddress()) s.append(' ').append(a.getAddress().getHostAddress()).append('/').append(a.getNetworkPrefixLength());
+                for (InterfaceAddress a : n.getInterfaceAddresses()) if (a.getAddress().isSiteLocalAddress()) s.append(" /").append(a.getNetworkPrefixLength()).append(car == null ? "" : near(a, car.host) ? "，和车机同一个网段" : "，和车机不在一个网段");
                 s.append('\n');
             }
         } catch (Exception e) { s.append("读不到：").append(e).append('\n'); }
@@ -114,6 +118,16 @@ final class Report {
             s.append(o.toString("UTF-8"));
         } catch (IOException e) { s.append("读不到：").append(e).append('\n'); }
         return Mind.noId(s.toString());
+    }
+
+    /** 连不上车机，多半是两边不在一个网里。地址不写进日志，只说是不是一个网段 */
+    private static boolean near(InterfaceAddress a, String host) {
+        if (!host.matches("\\d+(?:\\.\\d+){3}")) return false;
+        try {
+            byte[] x = a.getAddress().getAddress(), y = InetAddress.getByName(host).getAddress();
+            for (int i = 0; i < a.getNetworkPrefixLength(); i++) if (x.length != y.length || ((x[i / 8] ^ y[i / 8]) >> 7 - i % 8 & 1) != 0) return false;
+            return true;
+        } catch (IOException e) { return false; }
     }
 
     private static String has(Context c, String perm) { return c.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED ? "有" : "没有"; }

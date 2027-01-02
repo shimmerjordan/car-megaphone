@@ -180,11 +180,11 @@ public final class KeyPlan {
 
     private static final List<String> PLAIN = Arrays.asList("true", "false", "null", "<null>");
 
-    /** 给报告：每个键答过几次、最后一次原样是什么。不像数的只留开头，长串的字母数字可能是车架号，涂掉 */
+    /** 给报告：每个键答过几次、最后一次原样是什么。不像数的只留开头，长串的字母数字可能是车架号，涂掉；总里程不写 */
     public synchronized Map<String, Object> facts() {
         Map<String, Object> m = new LinkedHashMap<String, Object>();
         for (Ask a : asks) {
-            String s = a.last;
+            String s = a.key.contains("total_odometer") && a.last != null ? "已隐藏" : a.last;
             if (s != null && !PLAIN.contains(s) && !s.matches("[-{}\\d., ]{1,80}")) s = (s.length() > 40 ? s.substring(0, 40) + "…" : s).replaceAll("[A-Z0-9]{6,}", "**");
             m.put(a.key, a.n == 0 ? null : a.n + "：" + s + (a.bad > 0 ? "，报错 " + a.bad + " 次" : ""));
         }

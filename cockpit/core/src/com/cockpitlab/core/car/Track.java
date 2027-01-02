@@ -145,7 +145,7 @@ public final class Track {
         return all;
     }
 
-    /** 给报告，一条规则一行，没听到过的只列名字：次数/变了几次/最后的原始数/换算的/最小/最大/最长隔几秒/多少秒以前/不合理/说没有/一样/不一样 */
+    /** 给报告，一条规则一行，没听到过的只列名字：次数/变了几次/最后的原始数/换算的/最小/最大/最长隔几秒/多少秒以前/不合理/说没有/一样/不一样。总里程只写两个来源差多少 */
     public synchronized Map<String, Object> facts(long now) {
         Map<String, Object> heard = new LinkedHashMap<String, Object>();
         List<Object> never = new ArrayList<Object>();
@@ -154,9 +154,13 @@ public final class Track {
             String k = r.what.name() + " " + r.from().substring(3) + (r.guess ? " ?" : "");
             if (o.n + o.bad + o.none == 0) { never.add(k); continue; }
             StringBuilder s = new StringBuilder();
-            s.append(o.n).append('/').append(o.turns).append('/').append(say(o.raw)).append('/').append(o.word != null ? o.word : say(o.v)).append('/').append(say(o.lo)).append('/').append(say(o.hi))
-                    .append('/').append(o.gap / 1000).append('/').append(o.n == 0 ? "" : "" + (now - o.last) / 1000).append('/').append(o.bad).append('/').append(o.none).append('/').append(o.same).append('/').append(o.off);
-            if (o.off > 0 && r.what.words == null) s.append("，").append(say(o.mine)).append(" 和 ").append(say(o.other));
+            boolean odo = r.what == What.odo;
+            s.append(o.n).append('/').append(o.turns).append('/');
+            if (odo) s.append("已隐藏///");
+            else s.append(say(o.raw)).append('/').append(o.word != null ? o.word : say(o.v)).append('/').append(say(o.lo)).append('/').append(say(o.hi));
+            s.append('/').append(o.gap / 1000).append('/').append(o.n == 0 ? "" : "" + (now - o.last) / 1000).append('/').append(o.bad).append('/').append(o.none).append('/').append(o.same).append('/').append(o.off);
+            if (o.off > 0 && odo) s.append("，差 ").append(say(round(o.mine - o.other)));
+            else if (o.off > 0 && r.what.words == null) s.append("，").append(say(o.mine)).append(" 和 ").append(say(o.other));
             heard.put(heard.containsKey(k) ? k + " #" + r.no : k, s.toString());
         }
         return Json.map("car", car.id, "rev", car.rev, "how", "次数/变几次/原始/换算/最小/最大/最长隔秒/多少秒前/不合理/说没有/和前面的一样/不一样", "heard", heard, "never", never);
