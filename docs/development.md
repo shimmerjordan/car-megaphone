@@ -50,7 +50,7 @@ bash tools/test.sh                     # 全部测试，约十二分钟
 
 推送到 `main` 或 `beta`（合入 PR 也算）后，GitHub Actions 会运行全部测试、打包，再装进 Android 9 和 14 的模拟器，测试打开、从上一版更新、覆盖安装、更新到下一版（见 `tools/make-ladder.sh`）。Android 9 上还会走一遍仪表盘：打开、五个页面、投两块屏、各个进程坏掉后能不能自己回来、关掉（`tools/smoke-cockpit.js`）。安装包在 [Actions](https://github.com/shimmerjordan/car-megaphone/actions/workflows/build.yml) 里，文件名带 `-testkey` 的用临时密钥签名，不能和正式版互相覆盖。
 
-提 PR 不会触发。想在合入前先测，在 Actions 页点「Run workflow」选分支运行，不会发布。
+提 PR 不会触发。想在合入前先测，在 Actions 页点「Run workflow」，选 `main`、`beta` 以外的分支，不会发布。选这两个和推送上去一样，会发布。
 
 界面改动后重新生成截图：
 
@@ -74,6 +74,7 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 - **更新说明**：取 `CHANGELOG.md` 里对应的一节。发 pre 版时，新添的几条排在最前面；没有添加就用提交标题
 - **pre 版**也是正式发布，所有用户都会收到更新提醒。标签和文件名里写成 `v1.9.0.1`
 - **不要删除标签重新发布**，已更新的用户收不到。有问题就修改后再推送一次
+- **发到一半失败了**，点 Re-run failed jobs，会接着发。不要点 Re-run all jobs
 - 不想发布时推送到其他分支，合入 `main` 后才会发布
 
 ### 内测版
@@ -84,8 +85,9 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 - 安装包都在 [beta-latest](https://github.com/shimmerjordan/car-megaphone/releases/tag/beta-latest) 这一个预发布里，只留最近三次。第一次要手动安装，以后自己更新
 - 装着正式版的不会问它，所以收不到。装着内测版的两边都问，正式版发布后自动换成正式版
 - 内测版的车型配置从 `beta` 分支读
+- 推送用 `git push -u origin beta:beta`。别把 `beta` 推到 `main`：那就按 2.0.0 发给所有人了
+- 连着推几次，只发最后一次
 - 测好后把 `beta` 合入 `main`，就按 2.0.0 正式发布
-
 - 内测版的清单叫 `beta.json`，正式版的叫 `update.json`。镜像上万一把内测版当成最新的，正式版也读不到它
 
 `tools/publish_test.sh` 会检查内测版没有被标成最新。发布以后再到 [GitHub](https://github.com/shimmerjordan/car-megaphone/releases/latest) 和镜像的发布页看一眼，最新的应该还是正式版。
