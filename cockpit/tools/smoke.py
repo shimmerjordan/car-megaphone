@@ -3,8 +3,8 @@
 开关仪表盘、进程坏了自己回来、换新版这些，tools/smoke-cockpit.js 已经看过，这里没有。
 
   python cockpit/tools/smoke.py 车机.apk              全部，除了 soak
-  python cockpit/tools/smoke.py 车机.apk heat ring    只看这几样：heat media motion charge music navi can feeder why ring cams jam ball howl
-                                                      capture gone crash pages phone phoneeye boot
+  python cockpit/tools/smoke.py 车机.apk heat ring    只看这几样：heat media motion charge music navi can feeder why ring lamp cams jam ball
+                                                      howl capture gone crash pages phone phoneeye boot
   python cockpit/tools/smoke.py 车机.apk soak         投着两块屏放 33 分钟，一分钟记一次内存、线程、打开的文件、处理器，看有没有漏
   python cockpit/tools/smoke.py - heat                不重装，用模拟器里已经有的，数据清空重来
 
@@ -391,7 +391,7 @@ class Qnx:
     """假的 QNX。转向灯和真车一样，0.36 秒亮、0.36 秒灭"""
 
     def __init__(self):
-        self.log, self.side, self.road = OUT / 'qnx.txt', '', False
+        self.log, self.side, self.road, self.lag = OUT / 'qnx.txt', '', False, 0
         self.start()
         threading.Thread(target=self.blink, daemon=True).start()
 
@@ -423,7 +423,9 @@ class Qnx:
             time.sleep(.36)
             on, n = 1 - on, n + 1
             for k in ('turnL', 'turnR'):
-                self.say(k, on if k == self.side else 0)
+                self.say(k, on if self.side in (k, 'both') else 0)
+                # 双闪时两边的灯是一前一后报上来的，实车录像里差 4 到 23 毫秒
+                time.sleep(self.lag)
             if self.road:
                 v = 50 + 40 * abs(n % 200 / 100 - 1)
                 self.say('speed', round(v, 1))
@@ -433,7 +435,7 @@ class Qnx:
         self.say('lever', {'P': 0, 'D': 5, 'N': 6, 'R': 7}[g])
 
     def turn(self, side):
-        self.side = {'左': 'turnL', '右': 'turnR', '': ''}[side]
+        self.side = {'左': 'turnL', '右': 'turnR', '双闪': 'both', '': ''}[side]
 
     def filming(self):
         """仪表系统里正开着几路录像"""
@@ -898,6 +900,150 @@ def ring(q):
     open_app()
 
 
+def lamp(q):
+    """打转向的小窗：多快有画面，靠在哪，盖没盖住别的，打双闪弹不弹"""
+    opts = lambda **k: do('camSet', set=k)
+    at = lambda title: next((x[1:] for x in windows() if x[0] == title), None)
+
+    def blink(name, f, sec=8):
+        """打一边，等到 f，再回正，等小窗收掉。问得太勤会拖慢它"""
+        q.turn(name)
+        r = wait(f, sec, .2)
+        q.turn('')
+        wait(lambda: not windows(), 6, .1)
+        time.sleep(1)
+        return r
+    around(q)
+    # 顺利打开过一次，左右两路才会先热着
+    page('eyes')
+    say(wait(lambda: len(tiles()) == 4 and not any(x[0] for x in tiles().values()), 60, .3), '影像页四路都有画面', tiles())
+    do('camSure')
+    cast()
+    opts(turn=True, turnAt='both', turnKeep=0, turnPos='side', turnSize=1)
+    leave()
+    q.gear('D')
+    q.say('speed', 30)
+    say(wait(lambda: all(runs()[k]['live'] for k in ('left', 'right')), 40), '开着车，左右两路先热着', runs())
+    time.sleep(12)
+
+    # ---------------------------------------------------------------- 多快
+    def took(how):
+        """{哪一块: 从灯亮起来到有画面，几毫秒}"""
+        o = {}
+        for x in logs('小窗'):
+            m = re.match(r'(中控|仪表)的转向小窗等了 (\d+) 毫秒有画面，(.*)', x)
+            if m and how in m[3]:
+                o.setdefault(m[1], []).append(int(m[2]))
+        return o
+    mid = lambda l: sorted(l)[len(l) // 2]
+    for i in range(20):
+        blink('左右'[i % 2], lambda: [len(x) for x in took('').values()] == [i + 1, i + 1])
+    l = took('早就开着')
+    for k, x in l.items():
+        note(f'{k}，摄像头开着的时候打转向，灯亮到有画面：一半不到 {mid(x)} 毫秒，最慢 {max(x)}。{x}')
+    say(len(l) == 2 and all(len(x) == 20 for x in l.values()), '左右各十次，中控和仪表次次都有画面', f'{l} {took("现开")}')
+    say(all(mid(x) < 350 for x in l.values()), '一多半 0.35 秒内就有画面', l)
+    for i in range(3):
+        opts(ring=False)
+        wait(lambda: not q.filming(), 40, .5)
+        opts(ring=True)
+        wait(lambda: state()['cams']['ring']['on'], 20, .1)
+        # 关掉环视，小窗也跟着关了
+        opts(turn=True)
+        blink('左右'[i % 2], lambda: [len(x) for x in took('现开').values()] == [i + 1, i + 1], 20)
+    l = took('现开')
+    note(f'摄像头现开的，灯亮到有画面：{l}')
+    say(len(l) == 2 and all(len(x) == 3 for x in l.values()), '现开的三次，也都有画面', l)
+    wait(lambda: all(runs()[k]['live'] for k in ('left', 'right')), 40)
+
+    # ---------------------------------------------------------------- 靠在哪
+    for pos in ('side', 'mid'):
+        for z in range(3):
+            opts(turnPos=pos, turnSize=z)
+            for name in '左右':
+                def both():
+                    c, d = at(SIDE), at(DASH)
+                    return c and d and rich(pixels('cluster', d)) and (c, d)
+                q.turn(name)
+                r = wait(both, 8, .1)
+                time.sleep(.5)
+                look(f'转向-{pos}{z}{name}')
+                look(f'转向-{pos}{z}{name}-中控', 'center')
+                q.turn('')
+                wait(lambda: not windows(), 6, .1)
+                if not say(r, f'{pos} {z} {name}：两个小窗都有', r):
+                    continue
+                c, d = r
+                note(f'{pos} {z} {name}：仪表上 {d}，中控上 {c}')
+                if pos == 'side':
+                    say(d[0] == 150 and c[0] < 100 if name == '左' else d[2] == 1756, f'大小 {z}，{name}转靠最{name}边', r)
+                    # 最大的那种会伸进中间一点，只在那里没放摄像头的时候
+                    say(z == 2 or d[2] <= 612 or d[0] >= 1302, f'大小 {z}，{name}转不进仪表中间那一块', d)
+
+    # ---------------------------------------------------------------- 别处已经放着摄像头
+    opts(turnPos='side', turnSize=2)
+    do('web', set={'cluster': 'cams'})
+    wait(lambda: SKY['left'](*sky('cluster', (612, 130, 952, 356))), 30)
+    for name in '左右':
+        q.turn(name)
+        d = wait(lambda: at(DASH), 8, .1)
+        time.sleep(1.5)
+        look(f'转向-仪表放着摄像头{name}')
+        q.turn('')
+        wait(lambda: not windows(), 6, .1)
+        say(d and (d[2] <= 612 or d[0] >= 1302), f'仪表上放着摄像头，最大的小窗{name}转也不盖住它', d)
+    plain()
+    opts(turnSize=1)
+    open_app('eyes')
+    say(wait(lambda: len(tiles()) == 4 and not any(x[0] for x in tiles().values()), 60, .3), '影像页四路都有画面', tiles())
+    page('eyes')
+
+    def pops(name, sec=3):
+        """打一边，这几秒里中控和仪表各弹没弹"""
+        q.turn(name)
+        t, got = time.time(), set()
+        while time.time() - t < sec:
+            got |= {x[0] for x in windows()}
+        look(f'转向-影像页{name}', 'center')
+        q.turn('')
+        wait(lambda: not windows(), 6, .1)
+        return got
+    for name in '左右':
+        got = pops(name)
+        say(SIDE not in got and DASH in got, f'中控正看着影像页，打{name}转：中控不弹，仪表照弹', got)
+    APP.run(f"DK.frame.contentDocument.querySelector('.cam[data-v={SEATS['right']}]').click()")
+    say(wait(lambda: len(tiles()) == 1, 5), '影像页只看右边那一路', tiles())
+    say(SIDE in pops('左'), '页上没有左边的画面，打左转就弹')
+    say(SIDE not in pops('右'), '右边正放大着，打右转不弹')
+    APP.run("DK.frame.contentDocument.querySelector('.cam').click()")
+    wait(lambda: len(tiles()) == 4, 5)
+    do('camTry', side='left')
+    say(wait(lambda: at(SIDE), 6, .1), '点“试一下”，看着影像页也弹', windows())
+    say(wait(lambda: not windows(), 14, .2), '八秒后自己收', windows())
+
+    # ---------------------------------------------------------------- 双闪
+    page('cluster')
+    leave()
+    q.lag = .02
+    for i, sec in enumerate((10, 3.2, 3.4, 3.6, 3.8)):
+        got = set()
+        q.turn('双闪')
+        t = time.time()
+        while time.time() - t < sec + 2:
+            if time.time() - t > sec:
+                q.turn('')
+            got |= {x[0] for x in windows()}
+        say(not got, f'打双闪 {sec} 秒再关，没有弹小窗', got)
+    q.lag = 0
+    opts(turn=False)
+    opts(ring=False)
+    wait(lambda: not q.filming(), 40, .5)
+    do('stop', out='cluster')
+    q.gear('P')
+    q.say('speed', 0)
+    open_app()
+
+
 def why(q):
     """没有画面时说清卡在哪；要先敲门的防火墙；应用突然没了，下次启动收拾干净。以前来过画面的就不敲门了，所以排在别的环视前面"""
     words = lambda: [x[0] for x in tiles().values()]
@@ -1268,8 +1414,9 @@ def watch(act, sec=3):
 
 
 def ball(q):
-    """仪表盘开着，离开应用就有悬浮球，不管它自己的开关；关掉仪表盘，按原来的开关。
-    座舱里它停在页面留给它的那一块，底下什么也不压；拖走了停在拖到的地方，放回左边那一列就归位"""
+    """悬浮球听自己的开关，仪表盘开着也一样；从关到开地打开仪表盘时，跟着打开一次。
+    座舱里它停在页面留给它的那一块，底下什么也不压；拖走了停在拖到的地方，放回左边那一列就归位；关掉了那一块也收起来。
+    闲着、没停在那一块时右上角有小叉，点了先问一句再关"""
     # 投在仪表、HUD 上的画面，窗口也叫这个名字。球是中控上的
     there = lambda: windows(CAR, 0)
     at = lambda: (there() or [('', 0, 0, 0, 0)])[0][1:]
@@ -1304,6 +1451,17 @@ def ball(q):
         """这一块里，这种颜色占几成"""
         p = pixels('center', box)
         return sum(max(abs(m - n) for m, n in zip(x, color)) < 40 for x in p) / len(p)
+
+    def fork(a, form='one'):
+        """小叉在屏幕的哪里：(横, 竖, 半径)，照球的窗口 a 算。窗口比喊话键大一圈，是它的 1.24 倍"""
+        d = (a[3] - a[1] if form == 'card' else a[2] - a[0]) / 1.24
+        return a[0] + d * 1.02, a[1] + d * (.87 if form == 'duo' else .22), d * .17
+
+    def forked(a, form='one'):
+        """看得见小叉：正中是白的，四边是黑的"""
+        s, (x, y, r) = snap(), fork(a, form)
+        lum = lambda x, y: (lambda p: sum(sum(c[:3]) for c in p) / 3 / max(1, len(p)))(dots(s, (x - 2, y - 2, x + 3, y + 3), 1))
+        return lum(x, y) > 190 and lum(x - r * .62, y) < 90 and lum(x, y + r * .62) < 90
 
     def away(want, what):
         leave()
@@ -1392,6 +1550,26 @@ def ball(q):
                 say(wait(lambda: not live() and share(a, orange) < .02, 4), '点一下「停止」就停', share(a, orange))
             hold('send', white, '松手播出，按住球：在录，是白的')
             stop('松手以后在播')
+            # 在别的软件里：按住小叉那里也是喊话，响着的时候没有小叉，点球就停
+            leave()
+            wait(there, 6)
+            time.sleep(1)
+            a, home_at = at(), a
+            x, y, _ = fork(a)
+            say(forked(a), '别的软件里有小叉', a)
+            t = threading.Thread(target=sh, args=(f'input swipe {x:.0f} {y:.0f} {x:.0f} {y:.0f} 5000',))
+            t.start()
+            say(wait(lambda: share(a, white) > .25, 4), '按住小叉不放：也是喊话', share(a, white))
+            look('悬浮球-按住小叉', 'center')
+            t.join()
+            say(wait(lambda: share(a, orange) > .25, 8) and not forked(a), '松手以后在播，没有小叉', share(a, orange))
+            look('悬浮球-别的软件里在播', 'center')
+            tap(*mid(a))
+            say(wait(lambda: share(a, orange) < .02 and forked(a), 4), '点一下球就停，小叉又有了', share(a, orange))
+            say(CAR not in front(), '停的时候没有打开鸣野', front())
+            a = home_at
+            open_app('panel')
+            wait(lambda: near(at(), a), 6)
             APP.run('Mega.say(S.quick[0].ref); 1')
             stop('放一句')
             # 放在最后：刚换成假的那一头，实时要用的几条连接还得备一会儿
@@ -1402,23 +1580,93 @@ def ball(q):
             api('channel/reset')
             far.kill()
 
-    # 它自己的开关
-    w = away(True, '仪表盘开着、悬浮球开着：离开应用，球在')
+    # ---------------------------------------------------------------- 右上角的小叉
+    page('panel')
+    time.sleep(1)
+    a = at()
+    say(near(a, bay()) and not forked(a), '停在座舱里的时候没有小叉', a)
+    w = away(True, '离开应用，球在')
     say(w and w[0][1] < 60 and abs(mid(w[0][1:])[1] - 540) < 60, '别的软件里，球在左边中间', w)
-    look('悬浮球-别的软件里', 'center')
+    for form, what in (('one', '单个球'), ('duo', '带两句'), ('card', '卡片')):
+        for z, big in (('s', '小'), ('m', '中'), ('l', '大')):
+            api('settings', ball_form=form, ball_sz=z)
+            time.sleep(.8)
+            a = at()
+            say(forked(a, form), f'{what}，{big}：在左边，有小叉', fork(a, form))
+            cut = []
+            for x, y, where in ((2700, 10, '右上角'), (2700, 1070, '右下角'), (100, 10, '左上角')):
+                a = drag(x, y)
+                look(f'悬浮球-小叉{what}{big}{where}', 'center')
+                fx, fy, r = fork(a, form)
+                cut.append(round(max(fx + r - 2880, r - fy, 0)))
+                say(forked(a, form), f'{what}，{big}：{where}，有小叉', (a, fork(a, form)))
+            note(f'{what}，{big}：小叉伸到屏幕外面，右上、右下、左上各 {cut} 个点')
+            drag(100, 540)
+    api('settings', ball_form='one', ball_sz='m')
+    time.sleep(.8)
+    a = at()
+
+    def ask(what=''):
+        """点小叉，返回问话的那一块在哪、两个按钮在哪。没有出来是 None"""
+        tap(*fork(a)[:2])
+        b = wait(lambda: next((x[1:] for x in there() if x[1:] != a), None), 3, .1)
+        if not b:
+            return None
+        d = (a[2] - a[0]) / 1.24
+        x, y = b[0] + d * .645, b[3] - d * .46
+        return b, (x, y), (x + d * 1.11, y)
+    only = lambda: [x[1:] for x in there()] == [a]
+    r = ask()
+    time.sleep(.3)
+    look('悬浮球-问一句', 'center')
+    if say(r, '点小叉，出来一块问要不要关', there()):
+        tap(*r[2])
+        say(wait(only, 2, .1) and APP.run('S.deck.ball !== false'), '点“不关”就收起，球还在', there())
+        ask()
+        t = time.time()
+        gone = wait(only, 12, .1)
+        say(gone and 6 < time.time() - t < 10, '不理它，八秒自己收起', f'{time.time() - t:.1f} {there()}')
+        ask()
+        tap(*fork(a)[:2])
+        say(wait(only, 2, .1), '再点一下小叉，也收起', there())
+        tap(*ask()[1])
+        say(wait(lambda: not there(), 2, .1), '点“关掉”，球没了', there())
+
+    # ---------------------------------------------------------------- 它自己的开关
+    empty = lambda: APP.run('deckBay() === null')
+    off = lambda: APP.run('refresh().then(() => S.deck.ball === false)')
+    open_app('panel')
+    say(off() and empty() and not there(), '回到座舱：还是关着的，左下角那一块也收起来了', (APP.run('JSON.stringify(deckBay())'), there()))
+    look('悬浮球-关着，面板', 'center')
+    page('cluster')
+    look('悬浮球-关着，仪表', 'center')
+    sh(f'am force-stop {CAR}')
+    r = watch(lambda: sh(f'am start -n {CAR}/.BoardActivity'), 14)
+    open_app('panel')
+    say(not r and off() and empty(), '重新打开软件，座舱开着：还是关着的，球没有露过面', r)
+    away(False, '离开应用也没有球')
+    open_app('panel')
+    t = time.time()
+    api('settings', ball=True)
+    ok = wait(lambda: near(at(), bay()), 4, .05)
+    say(ok and time.time() - t < 1.5, '在设置里再打开，马上回到座舱左下角', f'{time.time() - t:.1f} {at()} {bay()}')
+    note(f'再打开，{time.time() - t:.1f} 秒后球在座舱左下角')
+    r = watch(lambda: api('settings', ball=False))
+    say(wait(lambda: not there() and empty(), 3, .1), '座舱开着时关掉：球没了，那一块收起来', (r, APP.run('JSON.stringify(deckBay())')))
+    APP.run("deckSide('talk'); 1")
+    time.sleep(1)
+    say(not there(), '喊话这边也没有', there())
+    turn(False)
+    away(False, '仪表盘也关了：没有球')
     open_app()
+    say(turn(True) and wait(lambda: APP.run('refresh().then(() => S.deck.ball !== false)'), 5), '从关到开地打开仪表盘：悬浮球跟着打开')
+    w = away(True, '离开应用，球在')
+    look('悬浮球-别的软件里', 'center')
+    tap(*mid(w[0][1:]))
+    say(wait(lambda: 'BoardActivity' in front(), 8), '点一下就回来了', front())
     APP.run("deckSide('talk'); 1")
     say(wait(lambda: not there(), 6), '回到喊话这边，球就藏起来', there())
-    api('settings', ball=False)
-    w = away(True, '仪表盘开着、悬浮球关着：离开应用，球也在')
-    if w:
-        tap(*mid(w[0][1:]))
-        say(wait(lambda: 'BoardActivity' in front(), 8), '点一下就回来了', front())
-    open_app()
     turn(False)
-    away(False, '仪表盘关了、悬浮球关着：没有球')
-    open_app()
-    api('settings', ball=True)
     away(True, '仪表盘关了、悬浮球开着：球在')
     open_app()
     say(turn(True), '仪表盘又打开了')
@@ -1452,6 +1700,16 @@ def howl(q):
     say(not no and api('rev')['rev']['on'], '仪表盘开着，声浪跟上了', no)
     say(wait(lambda: near(1800, 42, 30), 15), '车速、转速、油门是座舱读到的', now())
     say(links() == base > 0, '没有另连总线', f'{base} → {links()}')
+    leave()
+    w = wait(lambda: windows(CAR, 0), 6)
+    time.sleep(1)
+    look('悬浮球-声浪响着', 'center')
+    tap((w[0][1] + w[0][3]) / 2, (w[0][2] + w[0][4]) / 2)
+    say(wait(lambda: not api('rev')['rev']['on'], 5), '声浪响着，在别的软件里点一下悬浮球就停', w)
+    time.sleep(1)
+    look('悬浮球-声浪停了', 'center')
+    open_app()
+    api('rev', op='follow', on=True)
     t = time.time()
     drive(2600, 42, 55)
     say(wait(lambda: near(2600, 42, 55), 8, .1), '踩油门，跟着变', now())
@@ -2297,7 +2555,7 @@ def soak(q, front=24, back=9):
 
 # ---------------------------------------------------------------- 开头和结尾
 
-PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, cams, jam, ball, howl, capture, gone, crash, pages, phone, phoneeye, boot)}
+PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, lamp, cams, jam, ball, howl, capture, gone, crash, pages, phone, phoneeye, boot)}
 
 
 def ready(apk):
