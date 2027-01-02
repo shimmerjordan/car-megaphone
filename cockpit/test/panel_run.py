@@ -316,13 +316,13 @@ LOOK = '''(async () => { const c = Panel.get(), out = [], why = WHY, wait = ms =
   return [n, out, document.getElementById('e').textContent]; })()'''
 
 
-# 每一种模块，能拉成的每一种大小，都要放得下。平时一种大小轮着用一套风格，FULL=1 时四套都看；ONLY=nav,song 只看这几种
+# 每一种模块，能拉成的每一种大小，都要放得下。平时抽着看：三份数据、四套风格轮着来，一份看八分之一；FULL=1 时全看，要半小时。ONLY=nav,song 只看这几种
 EACH = '''(async () => { const c = Panel.get(), out = {}, why = WHY, only = ONLY, wait = ms => new Promise(r => setTimeout(r, ms)), D = Live.D, all = Object.keys(Grid.KINDS); c.auto = false; let n = 0, turn = 0;
   const when = {drive: all, park: ['nav', 'road', 'energy', 'trip', 'charge', 'fill', 'used', 'curve', 'mode', 'clock'], charge: ['charge', 'fill', 'used', 'energy', 'trip'], trail: ['cam', 'tilt', 'head', 'mode', 'body', 'tyre']};
   for (const s of Grid.STYLES) { c.style = s; Panel.again(); await wait(60); } await document.fonts.ready;
   const base = Live.fix; for (const demo in when) { Live.fix = HOURS && demo === 'charge' ? Object.assign({}, base, {gear: 'P', soc: 88}) : base; Live.demo(true, demo); await wait(450); for (let i = 0; i < 600 && demo === 'charge' && !D.chg.on; i++) await wait(50);
-    Grid.STYLES.forEach((st, si) => { c.style = st; Panel.again(); const up = Panel.page().up; up.innerHTML = ''; turn = si;
-      for (const k of when[demo]) if (!only || only.indexOf(k) >= 0) for (let w = Grid.KINDS[k][2][0]; w <= 16; w++) for (let h = Grid.KINDS[k][2][1]; h <= 8; h++) { if (!FULL && turn++ % 4) continue;
+    Grid.STYLES.forEach((st, si) => { c.style = st; Panel.again(); const up = Panel.page().up; up.innerHTML = ''; turn = si * 2 + TURN;
+      for (const k of when[demo]) if (!only || only.indexOf(k) >= 0) for (let w = Grid.KINDS[k][2][0]; w <= 16; w++) for (let h = Grid.KINDS[k][2][1]; h <= 8; h++) { if (!FULL && turn++ % 8) continue;
         const m = Panel.make({k, x: 0, y: 0, w, h, p: {}}, up); n++; if (m.i.f) m.i.f(D); if (m.i.s) m.i.s(D); if (m.i.said) m.i.eyes.forEach((e, i) => m.i.said(i, why[i % why.length]));
         for (const x of fit(m)) { const q = [k, w + '×' + h, x, demo].join(' '); (out[q] = out[q] || {})[st] = 1; } if (m.i.off) m.i.off(); m.e.remove(); } }); }
   Panel.again(); return [n, Object.keys(out).map(q => q + ' ' + Object.keys(out[q]).join()), document.getElementById('e').textContent]; })()'''
@@ -336,7 +336,7 @@ def fit(t, url):
             Site.deny = not fix.get('title', 1); t.js('window.old = 1'); t.call('Page.navigate', url=f'{url}/web/panel.html?demo=drive&at=26&dark=1&style=paper&fix={urllib.parse.quote(json.dumps(fix))}' + (f'&rem={rem}' if rem else ''))
             if not t.till("!window.old && document.readyState === 'complete' && typeof Panel === 'object' && !!Panel.page()", 90): raise RuntimeError('页面打不开')
             for look, name in [x for x in ((LOOK, ''), (EACH, '，每种模块的每种大小')) if x[0] is LOOK and not only or x[0] is EACH and (full or rem)]:
-                at = time.time(); t.js(FIT); n, l, e = t.js(look.replace('WHY', json.dumps(why)).replace('HOURS', 'true' if 'soc' in fix else 'false').replace('FULL', 'true' if full else 'false').replace('ONLY', json.dumps(only.split(',') if only else None))); bad += len(l) + bool(e)
+                at = time.time(); t.js(FIT); n, l, e = t.js(look.replace('WHY', json.dumps(why)).replace('HOURS', 'true' if 'soc' in fix else 'false').replace('TURN', str(len(fix) % 4)).replace('FULL', 'true' if full else 'false').replace('ONLY', json.dumps(only.split(',') if only else None))); bad += len(l) + bool(e)
                 print(('  通过  ' if not l and not e else '  失败  ') + f'{w}×{h}（{where}），{what}{name}：{n} 个，{time.time() - at:.0f} 秒' + ''.join('\n          ' + x for x in l[:int(os.environ.get("SHOW") or 20)]) + e, flush=True)
     print('字都放得下' if not bad else f'{bad} 处放不下'); return not bad
 

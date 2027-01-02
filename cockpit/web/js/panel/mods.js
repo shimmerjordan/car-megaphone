@@ -140,7 +140,7 @@ const Mods = (function () {
   /* 停着的时候用掉的电 */
   me.used = m => {
     const big = m.h > 2.4 && m.w > 3.6; cls(m, big ? 'big' : 'small'); size(m, min(1.3, m.h * (big ? .34 : .4), m.w * .22)); const r = K.fill(m.e, `<div class=main><div class=lb data-r=name>这次停车用了</div>${vl('sum', 'kWh')}</div>${big ? `<div class=cells>${one('现在', 'now', 'kW')}${m.w > 5 ? one('空调', 'ac', 'kW') : ''}${one('还能用', 'left', '')}</div>` : ''}`); const k = m.w > 5 ? 3 : 2; m.q.css('--n', k).css('--f', RE(min(.62, m.w / k * .33)));
-    return {s(D) { const u = D.us; r.name.set(u.kind === 'charge' ? `${u.time ? u.time : '这次'}充进` : (u.name || '这次停车') + (u.time ? ` ${u.time}，` : '') + '用了'); r.sum.set(u.sum || '--'); if (big) { r.now.set(u.now || '--'); if (r.ac) r.ac.set(u.ac || '--'); r.left.mix(u.left || '--'); } }};
+    return {s(D) { const u = D.us; r.name.fit(u.kind === 'charge' ? `${u.time ? u.time : '这次'}充进` : (u.name || '这次停车') + (u.time ? ` ${u.time}，` : '') + '用了', m.w, .34, .24); r.sum.set(u.sum || '--'); if (big) { r.now.set(u.now || '--'); if (r.ac) r.ac.set(u.ac || '--'); r.left.mix(u.left || '--'); } }};
   };
   return me;
 })();
