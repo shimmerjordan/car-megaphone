@@ -89,6 +89,8 @@ public final class Pages {
         try {
             if (path.contains("..")) return null;
             if (path.startsWith("/web/")) return Part.answer(PageFiles.type(path), Pack.open(path.substring(1)), 0, -1, false);
+            // 网页的播放器用的也是显卡里的解码器
+            if (PageFiles.type(path).startsWith("video/") && Lull.left(app, true) > 0) return null;
             File f = PageFiles.find(new File(app.getFilesDir(), "cockpit"), path);
             return f == null ? null : Part.answer(PageFiles.type(path), f, head);
         } catch (java.io.IOException e) { return null; }

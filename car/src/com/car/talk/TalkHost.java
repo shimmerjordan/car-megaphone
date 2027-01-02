@@ -135,6 +135,7 @@ public class TalkHost {
         back = new Backdrop(app, "bg", false, true, new Backdrop.Ear() {
             @Override public void changed() { BoardActivity a = ui; if (a != null) a.applyTheme(); repaint(); }
             @Override public boolean busy() { return BallTalk.CURRENT != null || rec.recording() || howl.on(); }
+            @Override public long calm() { return CockpitLink.get(app).calm(); }
         });
         deck = CockpitLink.get(app);
         deck.ear(new CockpitLink.Ear() {

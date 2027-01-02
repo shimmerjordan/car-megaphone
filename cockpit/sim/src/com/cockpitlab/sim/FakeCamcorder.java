@@ -61,27 +61,30 @@ final class FakeCamcorder extends Thread {
         /**
          * 几路合用一头的脾气，实车上都见过，平常都有：
          * 最早开的那一路没了，别的过一秒全停住，程序还在。这时候又开新的，从此哪一路都一声不响就退，直到车机重启（spoilt）；
-         * 一路崩了，十五秒半以内再开它，一声不响就退；
-         * 崩的时候别的一路也没在跑，这十五秒半里又开哪一路，整台车机都卡住（stalls 数着），崩了以后十七秒才有画面。
+         * 一共四个位子。程序没了，崩的、停掉的都一样，位子十五秒半以后才空出来；占满了又去开（full 数着），一声不响就退；
+         * 那边一路也没在跑、刚没的还占着位子，这时候去开，整台车机都卡住（stalls 数着），十七秒才有画面。
          * hurt 是应用先停了最早开的，一共连累过几路。
          */
         volatile boolean real = true, spoilt;
-        final AtomicInteger stalls = new AtomicInteger(), hurt = new AtomicInteger();
+        final AtomicInteger stalls = new AtomicInteger(), hurt = new AtomicInteger(), full = new AtomicInteger();
+        /** 按 Ctrl-C 请它停会怎样，没有实车试过：0 和 kill 一样；1 收拾好再退，不占位子；2 不理 */
+        volatile int ctrl;
         /** 按哪只钟算 */
         volatile LongSupplier clock = () -> System.nanoTime() / 1000000;
         private static final long AFTER = 1000, DUMP = 15500, STALL = 17000;
-        /** 在跑的，先开的在前；哪一路什么时候崩的；最近一次崩的时候只有它一路，是什么时候 */
+        /** 在跑的，先开的在前；刚没了的几个，各到什么时候才空出位子 */
         private final List<FakeCamcorder> crew = new ArrayList<>();
-        private final Map<Integer, Long> crashed = new HashMap<>();
-        private long lonely = Long.MIN_VALUE / 4;
+        private final List<Long> ghosts = new ArrayList<>();
 
         /** 又开了一路，是什么下场：见 next，0 是好好录 */
         private synchronized char join(FakeCamcorder x) {
             long t = clock.getAsLong();
             if (real && x.ours) {
                 if (crew.stream().anyMatch(y -> y.still != Long.MAX_VALUE)) spoilt = true;
-                if (spoilt || t - crashed.getOrDefault(x.cam, Long.MIN_VALUE / 4) < DUMP) return 'q';
-                if (crew.isEmpty() && t - lonely < DUMP) { stalls.incrementAndGet(); x.late = lonely + STALL; }
+                ghosts.removeIf(g -> g <= t);
+                if (spoilt) return 'q';
+                if (crew.size() + ghosts.size() > 3) { full.incrementAndGet(); return 'q'; }
+                if (crew.isEmpty() && !ghosts.isEmpty()) { stalls.incrementAndGet(); x.late = ghosts.get(ghosts.size() - 1) + STALL - DUMP; }
             }
             char how = taken > 0 ? 'q' : fate(x.cam);
             if (how != 'q' && x.ours) crew.add(x);
@@ -94,8 +97,8 @@ final class FakeCamcorder extends Thread {
             int k = crew.indexOf(x);
             if (k < 0) return;
             crew.remove(k);
-            if (crash) { crashed.put(x.cam, t); if (crew.isEmpty()) lonely = t; }
-            else if (real && k == 0 && x.frames > 0) for (FakeCamcorder y : crew) { y.still = Math.min(y.still, t + AFTER); if (x.asked) hurt.incrementAndGet(); }
+            if (!x.neat) ghosts.add(t + DUMP);
+            if (!crash && real && k == 0 && x.frames > 0) for (FakeCamcorder y : crew) { y.still = Math.min(y.still, t + AFTER); if (x.asked) hurt.incrementAndGet(); }
         }
 
         /** 第 cam 路接下来几次开始，一次一个字，用完就好好录：c 发两个包就崩，q 150 毫秒就退、什么也不说 */
@@ -129,7 +132,8 @@ final class FakeCamcorder extends Thread {
     private final Gate gate;
     private final Random dice = new Random(7);
     volatile boolean dead;
-    private volatile boolean asked;
+    /** 请它停了；它会收拾好再退 */
+    private volatile boolean asked, neat;
     /** 是鸣野开的；到这时候才有画面；从这时候起停住 */
     private final boolean ours;
     private volatile long late, still = Long.MAX_VALUE;
@@ -275,6 +279,11 @@ final class FakeCamcorder extends Thread {
     /** 自己没了、跟着登录没了 */
     void kill() { dead = true; interrupt(); }
 
-    /** 请它停。不理的那几路当没听见 */
-    void ask() { if ((bad.deaf >> cam & 1) == 0 && !asked) { asked = true; interrupt(); } }
+    /** 请它停，ctrl 是按 Ctrl-C。不理的那几路当没听见 */
+    void ask(boolean ctrl) {
+        if ((bad.deaf >> cam & 1) != 0 || asked || ctrl && bad.ctrl == 2) return;
+        neat = ctrl && bad.ctrl == 1;
+        asked = true;
+        interrupt();
+    }
 }

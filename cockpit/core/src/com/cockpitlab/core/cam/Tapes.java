@@ -9,6 +9,7 @@ import java.util.List;
  *
  * 显卡里的解码器和仪表系统合用一套硬件：那边的录像程序开、停、崩的时候，它会跟着停住，叫它收也不一定收得回来。用处理器解不碰那套硬件，
  * 所以先用处理器；处理器忙不过来了，再分一部分给显卡。坏了就悄悄换，两种都不行才说出来。
+ * 录像程序刚停、刚崩的那十几秒，显卡里的一个也不开，见 VideoRest。
  */
 public final class Tapes {
     public static final int SOFT = 0, HARD = 1;
@@ -23,6 +24,9 @@ public final class Tapes {
     private static final long LATE = 2000;
     private static final int[] MOST = {8, 1};
     private static final int ALL = 4;
+    /** 两种都试过，接连这么多次、这么久，一张都没解出来：再换也没用了。隔了这么久没再坏的，不连着算 */
+    private static final int BLANK = 4;
+    private static final long GONE = 20000, APART = 120000;
 
     /** 正开着几个；连着坏了几次；坏了以后到什么时候再用；最近一次坏 */
     private final int[] on = new int[2], times = new int[2];
@@ -32,6 +36,11 @@ public final class Tapes {
     /** 处理器同时最多解几路，到 roomEnd 为止 */
     private int room = ALL;
     private long roomEnd, moved = Long.MIN_VALUE / 2;
+    /** 这以前不开显卡里的 */
+    private long calm;
+    /** 没有一路有画面，接连几个解码器坏了；从什么时候起；是哪几种 */
+    private int blanks, tried;
+    private long blankAt, blankEnd;
 
     /** 一个正在用的解码器 */
     public final class Use {
@@ -62,6 +71,9 @@ public final class Tapes {
             }
         }
 
+        /** 画面出来了 */
+        public void fine() { synchronized (Tapes.this) { blanks = tried = 0; } }
+
         /** 它自己报错了，或者解出来的用不了 */
         public void failed(long up) { synchronized (Tapes.this) { if (!left) bad(this, up, FAIL); } }
 
@@ -88,6 +100,12 @@ public final class Tapes {
         public void ended() { synchronized (Tapes.this) { gone = true; ending.remove(this); } }
     }
 
+    /** until 以前不开显卡里的，已经开着的不管 */
+    public synchronized void rest(long until) { calm = until; }
+
+    /** 车机的视频解码停了：哪一种都解不出来，已经有一阵了。实车上见过，重启车机才好 */
+    public synchronized boolean dead(long up) { return tried == 3 && blanks >= BLANK && up - blankAt >= GONE; }
+
     /** 新开一个。收不完的攒得太多、再开也是卡住的时候是 null，过一会儿再来 */
     public synchronized Use open(long up) {
         boolean s = fit(SOFT, up), h = fit(HARD, up);
@@ -106,12 +124,16 @@ public final class Tapes {
         return n;
     }
 
-    private boolean fit(int k, long up) { return up >= until[k] && stuck(k, up) < MOST[k]; }
+    private boolean fit(int k, long up) { return up >= until[k] && (k == SOFT || up >= calm) && stuck(k, up) < MOST[k]; }
 
     private int room(long up) { return up < roomEnd ? room : ALL; }
 
     private void bad(Use u, long up, long[][] hold) {
         int k = u.kind;
+        if (up - blankEnd > APART) blanks = tried = 0;
+        if (blanks++ == 0) blankAt = up;
+        blankEnd = up;
+        tried |= 1 << k;
         long w = up - badAt[k];
         // 换上来的新的又坏，不算同一件事
         if (times[k] > 0 && w < SAME && u.at <= badAt[k]) return;

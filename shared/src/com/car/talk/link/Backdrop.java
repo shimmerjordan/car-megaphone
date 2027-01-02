@@ -65,6 +65,8 @@ public final class Backdrop {
         void changed();
         /** 正在喊话、录音：视频先停住，把力气留给声音 */
         boolean busy();
+        /** 视频还要等多少毫秒才能开，先停在头一帧上；0 是现在就能开 */
+        default long calm() { return 0; }
     }
 
     private final Context app;
@@ -752,6 +754,8 @@ public final class Backdrop {
                 place();
             }
             if (!screen.isAvailable()) return;
+            long ms = ear == null ? 0 : ear.calm();
+            if (ms > 0) { main.removeCallbacks(retry); main.postDelayed(retry, Math.min(ms, 1000)); return; }
             final MediaPlayer x = mp = new MediaPlayer();
             prepared = false;
             try {

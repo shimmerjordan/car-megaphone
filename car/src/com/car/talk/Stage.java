@@ -30,6 +30,7 @@ final class Stage implements TextureView.SurfaceTextureListener {
     static Stage get() { return I; }
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    private Context app;
     private TalkHost host;
     private FrameLayout box;
     private TextureView screen;
@@ -49,6 +50,7 @@ final class Stage implements TextureView.SurfaceTextureListener {
     // ---------------------------------------------------------------- 只在界面线程用
 
     View view(Context activity, TalkHost t) {
+        app = activity.getApplicationContext();
         host = t;
         asked = false;
         clear();
@@ -154,6 +156,8 @@ final class Stage implements TextureView.SurfaceTextureListener {
             }
             if (f == null) return;
             shape(f, f, me);
+            for (long ms; me == turn && (ms = CockpitLink.get(app).calm()) > 0; ) nap((int) Math.min(ms, 300));
+            if (me != turn) return;
             c = MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME));
             c.configure(f, to, null, 0);
             c.start();

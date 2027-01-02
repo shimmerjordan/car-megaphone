@@ -1,6 +1,10 @@
 package com.cockpitlab.core.cam;
 
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 环视四路什么时候开、什么时候停、没成隔多久再试。这里只算不动手，时刻（毫秒）都由外面给，用假的钟就能试。
@@ -8,8 +12,10 @@ import java.util.List;
  * 车自带的录像程序有几样脾气，都是实车上见过的：
  *   最早开的那一路一停，别的几路过一秒就全停住，程序还在。这时候又去开新的，以后哪一路都开不成，要重启车机。
  *   所以最早开的总是最后才停，要换它就几路一起换；有停住的还在那边，就不开新的。
- *   十次里有三次一开就崩。崩了十六秒以内再开这一路，一声不响就退；崩的时候别的一路也没在跑，这十几秒里又开哪一路，整台车机都可能卡住。
- *   所以崩了先歇够。
+ *   十次里有三次一开就崩。
+ *   车上的摄像头服务只给我们四个位子。程序没了，崩的也好、请它停的也好，它十五秒以后才发现，这期间位子还占着。
+ *   占满了又去开，一声不响就退，有时候还连累好好的几路停住。所以在跑的加上刚没的满了四个，就等位子空出来。
+ *   那边一路也没在跑、刚没的还占着位子，这时候去开，整台车机可能卡住十几秒，视频硬件也可能坏掉，要重启车机才好。所以等位子都空出来。
  *
  * 开一次、停一次，都可能拖住安卓和仪表合用的显卡和编码器。所以能不开就不开，能不停就不停；要动一次只动一路，动完歇一下；
  * 看着像硬件被拖住了，先停手；原厂在用摄像头的时候，什么也不动。
@@ -27,8 +33,9 @@ final class AroundPlan {
     private static final long HICCUP = 300;
     /** 两次开始之间至少隔多久；上一路还没有画面，最多等它多久，头一路要等到有画面；停过、崩过以后歇多久；退出时来不及，歇得短一点 */
     static final long GAP = 2200, TURN = 4000, REST = 2500, HURRY = 1000;
-    /** 崩了多久以后才能再开。实车上 13.3 秒还不行，16.3 秒就行了 */
-    static final long SORE = 17500;
+    /** 我们一共有几个位子；程序没了多久，它的位子才空出来。实车上 15.2 秒 */
+    private static final int PLACES = 4;
+    static final long EMPTY = 17500;
     /** 没成的隔多久再试：有人等着看的，只是热着的。到头以后一直照最后一个来 */
     private static final int[] EAGER = {2500, 2500, 3000, 5000, 8000, 12000, 20000, 30000}, LAZY = {5000, 10000, 20000, 40000, 60000, 120000};
     /** 像是硬件被拖住了，停手多久；停不掉的那一路，隔多久再请它停一次 */
@@ -72,8 +79,8 @@ final class AroundPlan {
         long left = NEVER, cooled = NEVER, begun = NEVER, until, gone, seen, again, off;
         /** 停不掉的，再去看它是不是自己没了，不早于这时候 */
         long peek = NEVER;
-        /** 崩过，这以前不能开它；什么时候坏的 */
-        long sore = NEVER, lost = NEVER;
+        /** 什么时候坏的 */
+        long lost = NEVER;
         /** 连着几次没成；请了几次都停不掉 */
         int tries, deaf;
         String why;
@@ -90,13 +97,15 @@ final class AroundPlan {
     /** 开过几次了；最近开的是哪一路；最近断的是哪一路，什么时候 */
     private int opened, last = -1, broke = -1;
     private long brokeAt = NEVER;
-    /** 这以前不动：刚停过、崩过；硬件像是被拖住了；登录不进去。raw 以前不开，停可以停：几路停住过，刚都停掉 */
-    private long hush = NEVER, pause = NEVER, door = NEVER, raw = NEVER;
-    /** 几路要一起重开，正在一路一路停；有几路停住过，都停掉以后要多歇一会儿；上次是什么时候这样做的 */
+    /** 这以前不动：刚停过、崩过；硬件像是被拖住了；登录不进去 */
+    private long hush = NEVER, pause = NEVER, door = NEVER;
+    /** 刚没了的程序：第几个开的，什么时候没的。负的是不知道哪一个 */
+    private final Map<Integer, Long> ends = new HashMap<Integer, Long>();
+    /** 几路要一起重开，正在一路一路停；有几路停住过，要都停掉再开；上次是什么时候这样做的 */
     private boolean anew, tired;
     private long redone = NEVER;
-    /** 那边可能有上次留下的，还没看清是哪几路、谁先开的；没人要看的话到 tidy 再去 */
-    private boolean unsure;
+    /** 那边可能有上次留下的，还没看清是哪几路、谁先开的；没人要看的话到 tidy 再去。near 是这次开机以来留下的 */
+    private boolean unsure, near;
     private long tidy;
     /** 什么时候开始停手的，这是第几次，为什么；是不是因为停不掉 */
     private long held = NEVER;
@@ -118,20 +127,37 @@ final class AroundPlan {
 
     // ------------------------------------------------------------ 外面发生了什么
 
-    /** 上次退出时没来得及停。t 以后去收拾，有人要看就马上去；最晚到 gone 它们自己也录完了 */
-    synchronized void leftover(long t, long gone) {
+    /** 上次退出时没来得及停。t 以后去收拾，有人要看就马上去；最晚到 gone 它们自己也录完了。near 是这次开机以来的事，不是开机之前的 */
+    synchronized void leftover(long t, long gone, boolean near) {
         for (One o : all) { o.dirty = true; o.gone = gone; }
         tidy = t;
         unsure = true;
+        this.near = near;
     }
 
     /** 那边有想不到的：去看清楚再说 */
-    synchronized void doubt(long gone) { leftover(NEVER, gone); }
+    synchronized void doubt(long gone) { leftover(NEVER, gone, false); }
+
+    /** 上一个进程开的，可能是 t 才没的：四个位子都当还占着 */
+    synchronized void full(long t) { for (int i = 1; i <= PLACES; i++) ends.put(-i, t); }
+
+    /** 它没了，位子还要占一阵 */
+    private void ended(One o, long t) {
+        for (Iterator<Long> i = ends.values().iterator(); i.hasNext(); ) if (t - i.next() > EMPTY) i.remove();
+        Long was = ends.get(o.no);
+        ends.put(o.no, was == null ? t : Math.max(was, t));
+    }
 
     /** 看清楚了，那边在跑的是这几路，先开的在前 */
-    synchronized void found(List<Integer> l) {
+    synchronized void found(List<Integer> l, long t) {
+        // 本来在跑、现在不在了的，不知道什么时候没的，当刚没
+        for (int i = 0; i < N; i++) {
+            One o = all[i];
+            if (o.on) continue;
+            if (!l.contains(i)) { if (o.runs) ended(o, t); else if (unsure && near) ends.put(-1 - i, t); }
+            o.runs = false;
+        }
         unsure = false;
-        for (One o : all) if (!o.on) o.runs = false;
         for (int i : l) { One o = all[i]; o.runs = o.dirty = true; o.no = ++opened; }
         for (One o : all) if (!o.runs && o.deaf > 0) { o.deaf = 0; o.off = NEVER; }
     }
@@ -209,7 +235,6 @@ final class AroundPlan {
         // 当它断了，还没去停，它自己又好了：接着用
         if (!o.on && o.runs && !o.ending && !quit && o.wanted()) { o.on = true; o.alive = false; }
         if (!o.on || o.alive && !still) return false;
-        if (!o.alive) tired = false;
         o.alive = true;
         o.excused = false;
         o.why = null;
@@ -223,7 +248,7 @@ final class AroundPlan {
     /** 准备好了，真要开的那一下再看一眼：这一会儿里，原厂可能刚开始用，看的人可能走了，开着的哪一路可能刚停住 */
     synchronized boolean ready(int i, long t) {
         for (One o : all) if (o.on && (o.excused || o.alive && t - o.seen > HICCUP)) return false;
-        return !used && !quit && all[i].wanted();
+        return !used && !quit && all[i].wanted() && t >= room();
     }
 
     /** 马上就要叫它开始：从这时候起，那边可能有我们的程序，最晚到 gone */
@@ -243,6 +268,7 @@ final class AroundPlan {
         o.until = t + life;
         // 停不掉的是上一个，不是它
         o.deaf = 0;
+        tired = false;
         o.off = NEVER;
         touch(i, o.until + 60000);
         last = i;
@@ -257,13 +283,15 @@ final class AroundPlan {
         o.runs = false;
         if (!o.on) return;
         if (sent || used) mute = 0; else if (mute++ == 0) muteAt = t;
-        if (sent && !o.alive) crashed(i, t);
+        if (sent) ended(o, t);
+        // 别的路好好的，它一声不响就退：有我们不知道的占着位子。等位子空出来，不要试一次连累别的一次
+        else if (!used && living(t)) ends.put(-1, t);
         hush(t + REST);
         broken(i, why, t);
     }
 
-    /** 这一路在 t 崩了，不是自己好好退出的 */
-    synchronized void crashed(int i, long t) { all[i].sore = Math.max(all[i].sore, t + SORE); }
+    /** 看它留下的话，这一路是 t 崩的。好好退出的不占位子 */
+    synchronized void crashed(int i, long t) { ended(all[i], t); }
 
     /** 登录断了，程序跟着没了：不算它没成。也是被掐断的，歇一下再开 */
     synchronized void cut(int i, String why, long t) {
@@ -272,6 +300,7 @@ final class AroundPlan {
         o.on = o.runs = false;
         o.why = why;
         o.again = t;
+        ended(o, t);
         hush(t + REST);
     }
 
@@ -281,13 +310,12 @@ final class AroundPlan {
     /** 这一路确实停了，那边的文件也删了。killed 是真的有程序被停掉 */
     synchronized void stopped(int i, long t, boolean killed) {
         One o = all[i];
+        // 去停的时候已经没了的，不知道什么时候没的，当刚没
+        if (o.runs) ended(o, t);
         o.on = o.runs = o.dirty = o.ending = false;
         o.deaf = 0;
         if (!o.wanted()) o.alive = false;
         if (killed) hush(t + (quit ? HURRY : REST));
-        if (!tired || count() > 0) return;
-        raw = Math.max(raw, t + SORE);
-        tired = false;
     }
 
     /** 请它停，它不停。放着，隔一阵再请；头一次多半是硬件被拖住了，别的路也先别动 */
@@ -450,15 +478,20 @@ final class AroundPlan {
     /** 有人要，还没开着 */
     private boolean waited() { for (One o : all) if (o.wanted() && !o.on) return true; return false; }
 
-    /** 刚崩过，歇到什么时候。那边一路也没在跑，就等崩过的都歇够：分不清崩的时候还有没有别的在跑，早开了整台车机会卡住 */
-    private long rested(One o) {
-        long s = o.sore;
-        if (count() == 0) for (One x : all) s = Math.max(s, x.sore);
-        return Math.max(s, raw);
+    /** 什么时候有位子开新的。停不掉的也占着一个；那边一路好的也没有，就等刚没的都空出来 */
+    private long room() {
+        int n = 0;
+        for (One o : all) if (o.runs) n++;
+        // 除了要开的这一路，还容得下几个没空出来的
+        int may = count() == 0 ? 0 : Math.max(0, PLACES - 1 - n);
+        if (ends.size() <= may) return NEVER;
+        Object[] a = ends.values().toArray();
+        Arrays.sort(a);
+        return (Long) a[a.length - 1 - may] + EMPTY;
     }
 
     /** 什么时候才能开它 */
-    private long from(One o) { return Math.max(o.again, rested(o)); }
+    private long from(One o) { return Math.max(o.again, room()); }
 
     /** 该开哪一路，没有是 NONE。有人等着看的马上要再试，热着的就先让一让，是 WAIT */
     private int first(long t) {
@@ -510,6 +543,9 @@ final class AroundPlan {
     synchronized boolean wanted(int i) { return all[i].wanted(); }
     /** 那边可能有我们开的这一路 */
     synchronized boolean runs(int i) { return all[i].runs; }
+    /** 有没有哪一路在跑；最近一次没了的是什么时候，没有是很久以前 */
+    synchronized boolean running() { for (One o : all) if (o.runs) return true; return false; }
+    synchronized long lastEnd() { long t = NEVER; for (long x : ends.values()) t = Math.max(t, x); return t; }
     /** 多久没有动静了：从开始，或者最近一张算起 */
     synchronized long quiet(int i, long t) { return t - all[i].seen; }
     synchronized int users(int i) { return all[i].users; }
@@ -520,9 +556,9 @@ final class AroundPlan {
     /** 正在停手，为什么；没有是 null */
     synchronized String held(long t) { return t < pause && !quit ? jam : null; }
     /** 停住的不止一路，正在一路一路停掉、歇着，要一起重开 */
-    synchronized boolean anew(long t) { return anew || tired || t < raw; }
-    /** 刚崩过，这一路还要歇着 */
-    synchronized boolean sore(int i, long t) { return t < rested(all[i]); }
+    synchronized boolean anew() { return anew || tired; }
+    /** 位子还没空出来，要等一会儿才能开新的 */
+    synchronized boolean crowded(long t) { return t < room(); }
     /** 录像程序再也起不来了，只有重启车机 */
     synchronized boolean dead(long t) { return mute >= DUMB && t - muteAt > DEAD && !living(t); }
 

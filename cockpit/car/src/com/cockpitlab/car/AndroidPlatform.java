@@ -80,14 +80,19 @@ final class AndroidPlatform implements Platform {
         dm = (DisplayManager) app.getSystemService(Context.DISPLAY_SERVICE);
         dm.registerDisplayListener(listener, ui);
         eyes = new CarEyes(app, this);
-        int n = Settings.Global.getInt(app.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
-        // 个别系统不提供开机次数，退而用开机时刻，取整到 10 分钟
-        boot = n >= 0 ? "n" + n : "t" + (System.currentTimeMillis() - SystemClock.elapsedRealtime()) / 600000;
+        boot = boot(app);
         long at = 0;
         try { at = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).lastUpdateTime; }
         catch (PackageManager.NameNotFoundException e) { /* 自己总是装着的 */ }
         // 自己换上新版时，系统记的安装时间不变
         installed = Long.toString(at, 36) + "-" + App.host().code();
+    }
+
+    /** 是哪一次开机，几个进程说的一样 */
+    static String boot(Context c) {
+        int n = Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+        // 个别系统不提供开机次数，退而用开机时刻，取整到 10 分钟
+        return n >= 0 ? "n" + n : "t" + (System.currentTimeMillis() - SystemClock.elapsedRealtime()) / 600000;
     }
 
     void attach(Cockpit c) { cockpit = c; }

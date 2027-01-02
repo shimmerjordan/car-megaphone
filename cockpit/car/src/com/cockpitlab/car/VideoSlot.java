@@ -111,7 +111,7 @@ final class VideoSlot {
         // 上一段就在这块画布上放得好好的，这一段放不了就是片子的事
         eye = new Film.Eye(flat && !(keep && !eye.blame()), SystemClock.uptimeMillis());
         final Reel[] me = new Reel[1];
-        reel = me[0] = new Reel(() -> path(name), Json.bool(args, "loop", false), flat, !own, beat, new Reel.Events() {
+        reel = me[0] = new Reel(ctx, () -> path(name), Json.bool(args, "loop", false), flat, !own, beat, new Reel.Events() {
             private void post(Runnable r) { ui.post(() -> { if (reel == me[0]) r.run(); }); }
             @Override public void size(int w, int h) { post(() -> open(w, h)); }
             @Override public void first() { post(() -> { lit = true; events.on(seq); tell(); }); }
@@ -235,6 +235,7 @@ final class VideoSlot {
             Reel r = reel;
             if (r == null) return;
             Choreographer.getInstance().postFrameCallback(tock);
+            if (r.calm) eye.step(SystemClock.uptimeMillis());
             String no = eye.look(SystemClock.uptimeMillis(), layer != null, given, r.sent, r.seen, r.only);
             if (!no.isEmpty()) { trouble(no); return; }
             if (r.sent > 20 + looks * 40 && (flat ? looks < 3 : !doubt.isEmpty() && looks < 5)) { looks++; if (flat) look(r); else sure(); }

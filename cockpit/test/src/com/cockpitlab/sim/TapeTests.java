@@ -163,6 +163,39 @@ final class TapeTests {
                 ok(t.open(800).soft());
             });
 
+            g.test("录像程序刚停的那十几秒：显卡里的一个也不开，处理器再忙、再坏也先用处理器；过了就能开", () -> {
+                Tapes t = new Tapes();
+                t.rest(20000);
+                Tapes.Use a = t.open(5000);
+                ok(a.soft());
+                eq(null, a.mind(9000, 0, true, true, false));
+                a.failed(10000);
+                shut(a, 10000);
+                a = t.open(10050);
+                a.failed(10100);
+                shut(a, 10100);
+                // 处理器连着坏了两次，平常该换显卡了
+                ok(t.open(10200).soft());
+                ok(t.open(19900).soft());
+                ok(!t.open(20000).soft());
+            });
+
+            g.test("哪一种都解不出来，已经二十秒了：是车机的视频解码停了。出过画面的、只试过一种的、隔很久才坏一次的都不算", () -> {
+                Tapes t = new Tapes();
+                long up = 0;
+                int n = 0;
+                for (; up < 90000 && !t.dead(up); up += 5000, n++) { Tapes.Use u = t.open(up); u.failed(up + 4000); shut(u, up + 4000); }
+                ok("第 " + n + " 个，" + up, n >= 4 && up >= 20000 && up <= 30000);
+                t.open(up).fine();
+                ok(!t.dead(up));
+                // 显卡里的正歇着，只有处理器解的在坏
+                t = new Tapes();
+                t.rest(1000000);
+                for (up = 0; up < 60000; up += 5000) { Tapes.Use u = t.open(up); u.failed(up + 4000); shut(u, up + 4000); ok(!t.dead(up + 4000)); }
+                t = new Tapes();
+                for (up = 0; up < 2000000; up += 130000) { Tapes.Use u = t.open(up); u.failed(up + 100); shut(u, up + 100); ok(!t.dead(up + 200)); }
+            });
+
             g.test("收不完的攒多了：不再开新的，收完了就能开", () -> {
                 Tapes t = new Tapes();
                 List<Tapes.Use> l = open(t, 4, 0);

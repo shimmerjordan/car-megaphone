@@ -24,6 +24,7 @@ import com.car.talk.link.Log;
 import com.car.talk.link.Own;
 import com.cockpitlab.car.CockpitService;
 import com.cockpitlab.car.Gate;
+import com.cockpitlab.car.Lull;
 import com.cockpitlab.droid.Pack;
 
 import org.json.JSONException;
@@ -122,6 +123,8 @@ final class CockpitLink implements ServiceConnection {
     boolean on() { return wanted() && can().isEmpty(); }
     /** 正在跑，能说上话 */
     boolean up() { return gate != null; }
+    /** 摄像头的录像程序刚停：这边要放视频，还得等多少毫秒。没打开过仪表盘的不用等 */
+    long calm() { return sp.contains(ON) ? Lull.left(app, on()) : 0; }
     /** 一句话说现在怎么样，给诊断和 AI 助手 */
     String about() { return !wanted() ? "关着" : can().equals("os") ? "系统太旧，用不了" : !can().isEmpty() ? "打开了，还要重新安装一次" : up() ? "开着，正在运行" : "开着，没有运行"; }
 

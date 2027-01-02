@@ -52,7 +52,7 @@ final class Optics {
     /** 隔多久看一次各路好不好；解码器坏了悄悄换几次，还不行才说出来 */
     private static final long LOOK = 200;
     private static final int QUIETLY = 2;
-    private static final String CANNOT = "画面解不出来，过几秒自己再试";
+    private static final String CANNOT = "画面解不出来，过几秒自己再试", DEAD = "车机的视频解码停了，重启一次车机多半就好";
     /** 显卡这么久还没画完一张，就是没跟上；这一个线程停过 HALT 以上，过后 CALM 以内都不怪解码器 */
     private static final long BEHIND = 250, HALT = 400, CALM = 1500;
     /** 解码器说放上去了，这边却这么久没收到 */
@@ -280,6 +280,7 @@ final class Optics {
             // 该来的时候没来，是这个线程自己停过
             if (lookedAt != 0 && d > LOOK + HALT) haltAt = now;
             lookedAt = now;
+            tapes.rest(now + back.rest());
             boolean stall = haltAt != 0 && now - haltAt < CALM || behind(now) > BEHIND;
             lived += Math.min(d, LOOK * 2);
             for (Feed f : new ArrayList<Feed>(feeds.values())) {
@@ -413,8 +414,10 @@ final class Optics {
         }
 
         private void begin(final int me) {
-            final Tapes.Use u = use = tapes.open(SystemClock.uptimeMillis());
-            if (u == null) { fail(CANNOT); return; }
+            long now = SystemClock.uptimeMillis();
+            tapes.rest(now + back.rest());
+            final Tapes.Use u = use = tapes.open(now);
+            if (u == null) { fail(cannot()); return; }
             uses.add(u);
             tape = new Decoder(in, W, H, u.soft(), null, new Decoder.Host() {
                 @Override public void shown() { }
@@ -425,6 +428,8 @@ final class Optics {
             tape.keys(slow);
             tap();
         }
+
+        private String cannot() { return tapes.dead(SystemClock.uptimeMillis()) ? DEAD : CANNOT; }
 
         private void tap() {
             from = back.raw(id, tape);
@@ -444,6 +449,7 @@ final class Optics {
             // 第一张要等多久看摄像头，几秒也有，从解出来以后才算
             if (!tape.born()) openAt = now;
             if (!slow && any && !outs.isEmpty()) sum(id).ms += d;
+            if (any && now - seen < QUIET) use.fine();
             String why = use.mind(now, tape.late(), tape.born(), tape.slow(), stall);
             if (why == null && !stall && tape.going() && now - Math.max(openAt, seen) > LOST) { use.failed(now); why = use.name() + "解出来了，画面却没有过来"; }
             if (why != null) renew(why);
@@ -454,7 +460,7 @@ final class Optics {
             long now = SystemClock.uptimeMillis();
             boolean give = ++tries > QUIETLY;
             if (now - notedAt > 5000 || notedAt == 0) { notedAt = now; back.note(back.title(id) + "：" + why + (give ? "" : "，换一个")); }
-            if (give) { tries = 0; fail(CANNOT); return; }
+            if (give) { tries = 0; fail(cannot()); return; }
             sum(id).swaps++;
             long a = seen, b = wentAt;
             close();
@@ -509,7 +515,7 @@ final class Optics {
                     free.run();
                     if (t != 0 && dpy != null) { EGL14.eglMakeCurrent(dpy, idle, idle, ctx); GLES20.glDeleteTextures(1, new int[]{t}, 0); }
                     // 收得回来了，说明缓过来了：等着再试的不用再等
-                    for (Feed f : feeds.values()) if (CANNOT.equals(f.bad)) f.failedAt = f.wait = 0;
+                    for (Feed f : feeds.values()) if (CANNOT.equals(f.bad) || DEAD.equals(f.bad)) f.failedAt = f.wait = 0;
                 })) free.run();
             };
             if (d == null) { then.run(); return; }

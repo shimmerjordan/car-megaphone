@@ -20,6 +20,7 @@ final class AroundTests {
         T.SUITES.put("环视拼包", g -> AroundCore.packets((n, b) -> g.test(n, b::run)));
         T.SUITES.put("环视开停", g -> AroundCore.plan((n, b) -> g.test(n, b::run)));
         T.SUITES.put("环视原因", g -> AroundCore.clue((n, b) -> g.test(n, b::run)));
+        T.SUITES.put("环视刚停", g -> AroundCore.rest((n, b) -> g.test(n, b::run), T::tmp));
         T.SUITES.put("环视拉直", g -> { AroundCore.lens((n, b) -> g.test(n, b::run)); straight(g); });
         T.SUITES.put("环视命令", AroundTests::commands);
     }
@@ -67,11 +68,14 @@ final class AroundTests {
             String ours = " 5304096 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg ";
             eq(5, CamCmd.mine(ours));
             eq("kill 5304096", CamCmd.kill(ours).toString());
+            eq("kill -2 5304096", CamCmd.ask(ours).toString());
             eq(5, CamCmd.mine(" 5304096 /bin/camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg"));
             for (String s : new String[]{"  380992 vt_avm ", "  380992 camcorder ", " 5304096 camcorder -n VCAP_ENCODE -s 1 -c /tmp/fe_1.cfg ", " 5304096 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam8.cfg ",
                     " 5304096 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg.bak ", " 5304096 grep camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg", " 1 5304096 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg",
-                    " 0 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg", " 1 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg", "-1 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg", ours + "; reboot", ""})
+                    " 0 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg", " 1 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg", "-1 camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam5.cfg", ours + "; reboot", ""}) {
                 eq(null, CamCmd.kill(s));
+                eq(null, CamCmd.ask(s));
+            }
             // 别人也在录的认得出来，只用来告诉用户
             eq(false, CamCmd.other(ours));
             for (String s : new String[]{" 5304096 camcorder -n VCAP_ENCODE -s 1 -c /tmp/fe_1.cfg ", "  380992 camcorder ", " 5304096 /bin/camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam8.cfg"}) eq(true, CamCmd.other(s));
@@ -79,7 +83,7 @@ final class AroundTests {
         });
 
         g.test("只读名单没有因为环视放宽", () -> {
-            for (String s : new String[]{"camcorder", "camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam4.cfg", "kill 5304096", "kill -9 5304096", "rm -f /tmp/ck_cam4.cfg", "echo a >/tmp/ck_cam4.cfg", "trap '' 1", "command -v camcorder",
+            for (String s : new String[]{"camcorder", "camcorder -n VCAP_ENCODE -s 1 -c /tmp/ck_cam4.cfg", "kill 5304096", "kill -2 5304096", "kill -9 5304096", "rm -f /tmp/ck_cam4.cfg", "echo a >/tmp/ck_cam4.cfg", "trap '' 1", "command -v camcorder",
                     "cat /tmp/ck_cam4.cfg;reboot", "cat /tmp/ck_cam4.cfg >/tmp/x", "ls -l /tmp/*", "ls -l /tmp/ck_cam*;reboot", "ls -l /tmp/ck_cam* /etc", "ls -lR /tmp/ck_cam*", "cat /tmp/ck_cam*", "ls -l /tmp/ck_cam?"}) yes(Qnx.refuse(s) != null, "不该放行：" + s);
             for (String s : new String[]{"cat /tmp/ck_cam4.cfg", "cat /tmp/ck_cam4.log", "pidin ar", CamCmd.LIST}) eq(null, Qnx.refuse(s));
             // 能收 CamCmd 的只有这一个口子

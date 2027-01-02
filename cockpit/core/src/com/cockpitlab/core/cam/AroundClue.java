@@ -19,8 +19,8 @@ final class AroundClue {
     private static final Pattern UDP = Pattern.compile("udp4?\\s+\\d+\\s+\\d+\\s+(\\S+)\\.(\\d+)\\s+(\\S+)\\.(\\d+|\\*)\\s*"), ROW = Pattern.compile("\\S+\\s+\\d+\\s+\\S+\\s+\\S+\\s+(\\d+)\\s.*");
     private static final Pattern BOOK = Pattern.compile("(?i)\\s(camcorder\\w*)\\.\\d+\\s*$");
     private static final Pattern BAD = Pattern.compile("(?i)error|fail|cannot|can't|could not|unable|invalid|unsupported|unknown|not found|no such|denied|busy|time.?out");
-    /** 录像程序崩了，给用户看的 */
-    static final String CRASH = "车上的录像程序崩了，二十秒左右自己重开";
+    /** 给用户看的：录像程序崩了；刚停掉、刚换过新版，那边还没收拾好 */
+    static final String CRASH = "车上的录像程序崩了，一般二十秒以内自己重开", FULL = "车上的录像程序刚停，要等十几秒才能再开";
     /** 一秒有这么多包没交给任何程序，就是被拦下了。一路画面一秒一百多个 */
     private static final long MANY = 30;
 

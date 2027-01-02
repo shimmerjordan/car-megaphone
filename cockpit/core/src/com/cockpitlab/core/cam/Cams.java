@@ -782,6 +782,8 @@ public final class Cams implements Eyes.Back, Around.Host {
         return i < 0 || !ring() ? null : around.watch(i, to);
     }
 
+    @Override public long rest() { return around.rest(); }
+
     @Override public float[] mesh(String id, Eyes.Look look, float wider, int n, int m) {
         if (Around.index(id) < 0 || look.view.equals(Eyes.Look.RAW)) return null;
         // 哪边都没认的，当成朝前的那个

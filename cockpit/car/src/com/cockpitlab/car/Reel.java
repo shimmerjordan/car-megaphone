@@ -1,5 +1,6 @@
 package com.cockpitlab.car;
 
+import android.content.Context;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
@@ -33,6 +34,7 @@ final class Reel extends Thread {
     interface Source { String path() throws IOException; }
 
     private static final long LATE_NS = 45000000L;
+    private final Context ctx;
     private final Source from;
     private final boolean loop;
     /** 画布自己认得“该在哪一刻上屏”，可以早点送；不认得的要等到点再送 */
@@ -46,8 +48,8 @@ final class Reel extends Thread {
     /** 送上屏几帧，丢了几帧；seen 是系统说真的显示了几帧，只数开头的。at 是放到片子里的哪一刻，微秒 */
     volatile int sent, late, seen;
     volatile long at;
-    /** 片子只有一帧：放上去就不动了，不是停住了 */
-    volatile boolean only;
+    /** 片子只有一帧：放上去就不动了，不是停住了。calm 是还不能开解码器，正等着，见 Lull */
+    volatile boolean only, calm;
     /** 解码器的名字，软件解的前面写明；说明用 */
     volatile String how = "";
     /** 一秒该放几帧 */
@@ -58,9 +60,10 @@ final class Reel extends Thread {
     /** 片子一遍有多长，微秒。第一遍喂完才知道 */
     private long span;
 
-    Reel(Source from, boolean loop, boolean timed, boolean spare, Film.Beat beat, Events on) {
+    Reel(Context ctx, Source from, boolean loop, boolean timed, boolean spare, Film.Beat beat, Events on) {
         super("reel");
         setDaemon(true);
+        this.ctx = ctx;
         this.from = from;
         this.loop = loop;
         this.timed = timed;
@@ -92,6 +95,7 @@ final class Reel extends Thread {
             how = w + "×" + h + "，" + Math.round(fps) + " 帧";
             on.size(turn == 0 ? w : h, turn == 0 ? h : w);
             synchronized (this) { while (surface == null && !quit) wait(); }
+            calm();
             if (!quit) try { play(ex, f, null); } catch (IOException | RuntimeException e) {
                 // 显卡里的解码器被别人占满了，或者不认这种片子：不大的用软件解
                 String soft = quit || !spare || sent > 0 || w * (long) h > 1920 * 1088 || fps > 31 ? null : soft(f);
@@ -103,6 +107,13 @@ final class Reel extends Thread {
         catch (IOException | RuntimeException e) { why = "视频放不了：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()); }
         finally { ex.release(); }
         if (!quit) on.end(why);
+    }
+
+    private void calm() throws InterruptedException {
+        long ms = 0;
+        for (long n; !quit && (n = Lull.left(ctx, false)) > 0; ms += n) { calm = true; sleep(n = Math.min(n, 500)); }
+        if (ms > 0) how += "，录像程序刚停，等了 " + (ms + 500) / 1000 + " 秒才放";
+        calm = false;
     }
 
     static MediaFormat track(MediaExtractor ex) {

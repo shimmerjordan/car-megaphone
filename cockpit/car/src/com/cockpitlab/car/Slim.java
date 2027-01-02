@@ -17,7 +17,7 @@ import java.util.Set;
 /**
  * 太大的视频（4K 的、一秒 60 帧的）在后台压小一遍，仪表上放起来才不费力。压的时候原来的照放，压好了才换掉它。
  *
- * 编码器和显卡是和原车的摄像头合用的，所以只在停着、没有开着环视的时候压；车一动、摄像头一开就停下，以后再从头来。
+ * 编码器和显卡是和原车的摄像头合用的，所以只在停着、没有开着环视的时候压，录像程序刚停的那十几秒也不压；车一动、摄像头一开就停下，以后再从头来。
  * 压不了的留着原片，这一次就不再试了。没有要压的，这里什么都不跑。
  */
 final class Slim {
@@ -47,7 +47,7 @@ final class Slim {
     /** 给页面看的：在压哪一个、到百分之几。没在压是 null */
     Map<String, Object> state() { return job == null ? null : Json.map("name", name, "at", at); }
 
-    private boolean calm() { return Boolean.TRUE.equals(c.truth.parked(c.pf.up())) && !c.cams.filming() && !c.cap.busy(); }
+    private boolean calm() { return Boolean.TRUE.equals(c.truth.parked(c.pf.up())) && !c.cams.filming() && c.cams.rest() == 0 && !c.cap.busy(); }
 
     private void look() {
         h.removeCallbacks(look);

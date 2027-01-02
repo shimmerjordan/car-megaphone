@@ -147,7 +147,8 @@ final class AroundLive {
             if (rough) return;
             eq(0, q.cam.hurt.get());
             yes(!q.cam.spoilt, "有停住的还在那边就开新的，以后哪一路都开不成了：" + l);
-            yes(q.cam.stalls.get() == 0, "刚崩过，那边一路都没有在跑就又去开，整台车机卡住了 " + q.cam.stalls.get() + " 次：" + l);
+            yes(q.cam.stalls.get() == 0, "刚没的还占着位子，那边一路都没有在跑就又去开，整台车机卡住了 " + q.cam.stalls.get() + " 次：" + l);
+            yes(q.cam.full.get() == 0, "四个位子占满了又去开 " + q.cam.full.get() + " 次：" + l);
         }
 
         /** 就是要试那边已经坏掉的样子 */
@@ -473,12 +474,14 @@ final class AroundLive {
                     Map<String, Object> m = c.run(6);
                     yes(Json.num(m, "lost", 0) > 0 && Json.num(m, "dropped", 0) > 0, "没有丢过：" + m);
                     c.q.cam.loss = c.q.cam.swap = 0;
-                    // 录像程序自己没了：一秒半没有画面就去看，马上重开，手机不用重连
-                    long t = System.nanoTime();
+                    // 录像程序自己没了：一秒半没有画面就去看，位子一空出来就重开，手机不用重连
+                    long t = c.s.app().pf.up();
                     c.q.recorder(6).kill();
-                    await("重开了一次", 9000, () -> c.q.recorded.get() == 2 && c.q.recording() == 1);
+                    c.until("重开了一次", () -> c.q.recorded.get() == 2 && c.q.recording() == 1);
+                    long ms = c.s.app().pf.up() - t;
+                    yes(ms > 17500 && ms < 30000, "录像程序没了，" + ms + " 毫秒后才重开");
                     a.more(30);
-                    System.out.println("  环视 丢百分之一点五：收到 " + n + " 张都不花，" + m.get("lost") + " 个包没到，扔了 " + m.get("dropped") + " 张；录像程序没了，" + (System.nanoTime() - t) / 1000000 + " 毫秒后又看了 30 张");
+                    System.out.println("  环视 丢百分之一点五：收到 " + n + " 张都不花，" + m.get("lost") + " 个包没到，扔了 " + m.get("dropped") + " 张；录像程序没了，" + ms + " 毫秒后又看了 30 张");
                     yes(!a.w.over, "手机断了");
                     a.whole();
                 }
@@ -488,7 +491,7 @@ final class AroundLive {
                 try (Car c = new Car().open()) {
                     c.q.cam.next(5, "cqqc");
                     Phone a = c.phone(5);
-                    c.wait("说崩了", 4000, () -> a.said().contains("车上的录像程序崩了，二十秒左右自己重开"));
+                    c.wait("说崩了", 4000, () -> a.said().contains("车上的录像程序崩了，一般二十秒以内自己重开"));
                     yes(c.log().contains("terminated SIGSEGV"), "没把它留下的话记下来：" + c.log());
                     c.until("又开了一次", () -> c.q.recorded.get() == 2);
                     c.wait("说退了", 4000, () -> a.said().contains("录像程序刚开就退了，自己会再试"));
@@ -567,9 +570,11 @@ final class AroundLive {
                     c.q.cam.mute = 1 << 4;
                     t = System.nanoTime();
                     c.wait("停掉", 7000, () -> c.q.recording() == 0);
+                    long stop = since(t);
                     c.q.cam.mute = 0;
+                    c.until("重开", () -> c.q.recorded.get() == 2);
                     a.more(5);
-                    System.out.println("  环视 画面停住：" + said + " 毫秒说出来；一直不好的，" + since(t) + " 毫秒后重新有画面");
+                    System.out.println("  环视 画面停住：" + said + " 毫秒说出来；一直不好的，" + stop + " 毫秒后停掉重开");
                     eq(2, c.q.recorded.get());
                     yes(!a.w.over, "手机断了");
                     a.whole();
@@ -894,7 +899,7 @@ final class AroundLive {
                     Phone a = c.phone(4);
                     a.more(20);
                     eq(1, c.q.logins());
-                    long t = System.nanoTime();
+                    long t = c.s.app().pf.up();
                     c.q.dropAll();
                     if (hardy) {
                         a.more(30);
@@ -902,9 +907,11 @@ final class AroundLive {
                         eq(1, c.q.logins());
                         eq(1, c.q.recorded.get());
                     } else {
-                        c.wait("重开", 9000, () -> c.q.recorded.get() == 2);
+                        c.until("重开", () -> c.q.recorded.get() == 2);
+                        long ms = c.s.app().pf.up() - t;
+                        yes(ms > 17500 && ms < 30000, "登录断了，" + ms + " 毫秒后才重开");
                         a.more(10);
-                        System.out.println("  环视 登录断了，" + (System.nanoTime() - t) / 1000000 + " 毫秒后又看了 10 张");
+                        System.out.println("  环视 登录断了，" + ms + " 毫秒后重开");
                     }
                     yes(!a.w.over, "手机断了");
                     a.whole();
@@ -974,6 +981,56 @@ final class AroundLive {
                     List<Integer> m = new ArrayList<>();
                     for (FakeQnx.Move x : c.q.moves) m.add(x.cam());
                     eq("[6, 7, 5, 4, 4, 5, 7, 6]", m.toString());
+                }
+            });
+
+            g.test("只剩最后一路要停：先按 Ctrl-C，让它收拾好再退；不理的两秒后照旧 kill，以后不再按；前面几路都是 kill", () -> {
+                for (int how = 0; how < 3; how++) try (Car c = new Car().open()) {
+                    c.q.cam.ctrl = how;
+                    c.s.app().prefs.set("ringGrow", false);
+                    Phone a = c.phone(6), b = c.phone(4);
+                    a.more(5);
+                    b.more(5);
+                    int last = c.q.recorder(6).pid, first = c.q.recorder(4).pid;
+                    java.util.function.Supplier<String> kills = () -> Arrays.toString(c.q.ran.stream().filter(x -> x.startsWith("kill")).map(x -> x.replace("" + last, "后").replace("" + first, "先")).toArray());
+                    c.set("ring", false);
+                    c.until("都停了", () -> c.q.recording() == 0);
+                    c.until("记下来", () -> c.log().contains(how == 2 ? "第 6 路：已停掉，kill" : "第 6 路：已停掉，Ctrl-C"));
+                    eq(how == 2 ? "[kill 先, kill -2 后, kill 后]" : "[kill 先, kill -2 后]", kills.get());
+                    eq(how == 2 ? false : null, c.s.app().prefs.raw("ringInt"));
+                    if (how < 2) continue;
+                    a.close();
+                    b.close();
+                    c.open();
+                    Phone d = c.phone(6);
+                    c.until("又有画面", () -> d.first() >= 0);
+                    int again = c.q.recorder(6).pid;
+                    c.set("ring", false);
+                    c.until("又停了", () -> c.q.recording() == 0);
+                    yes(c.q.ran.contains("kill " + again) && !c.q.ran.contains("kill -2 " + again), "不理的还去按：" + kills.get());
+                }
+            });
+
+            g.test("换新版：刚停掉录像，新的马上就起来。歇够了才开，这期间别的进程放视频也先等着；崩了又起来也一样", () -> {
+                for (boolean neat : new boolean[]{true, false}) try (Car c = new Car().open()) {
+                    c.q.cam.hardy = !neat;
+                    Phone a = c.phone(4), b = c.phone(6);
+                    a.more(5);
+                    b.more(5);
+                    java.util.function.LongSupplier rest = () -> com.cockpitlab.core.cam.VideoRest.left(c.s.app().pf.dir(), c.s.app().pf.bootId(), c.s.app().pf.up(), 0);
+                    eq(0L, rest.getAsLong());
+                    if (neat) { c.quit(); await("停完", 20000, () -> c.q.recording() == 0); } else c.crash();
+                    int n = c.q.moves.size();
+                    c.s.start();
+                    yes(rest.getAsLong() > 14000, "刚停就说能放视频了：" + rest.getAsLong());
+                    c.hands.clear();
+                    Phone d = c.phone(4);
+                    c.until("有画面", () -> d.first() >= 0);
+                    List<FakeQnx.Move> m = c.q.moves;
+                    int k = n;
+                    while (!m.get(k).start()) k++;
+                    yes(m.get(k).at() - m.get(k - 1).at() > 17000, "没歇够就开：" + m);
+                    eq(0L, rest.getAsLong());
                 }
             });
 

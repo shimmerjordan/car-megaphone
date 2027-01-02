@@ -108,9 +108,14 @@ public final class CamCmd {
      * 请 pidin ar 里这一行说的程序自己停。不是我们开的返回 null，外面没有别的办法指定要停谁。
      * 没有强行停（-9）：编码用到一半被掐断，两边合用的显卡和编码器会跟着卡住，实车上碰到过
      */
-    public static CamCmd kill(String line) {
+    public static CamCmd kill(String line) { return stop(line, "kill "); }
+
+    /** 也是请它自己停，和在终端里按 Ctrl-C 一样：这一类程序多半会收拾好再退 */
+    public static CamCmd ask(String line) { return stop(line, "kill -2 "); }
+
+    private static CamCmd stop(String line, String how) {
         Matcher m = MINE.matcher(line);
-        return !m.matches() || m.group(1).equals("1") ? null : new CamCmd("kill " + m.group(1));
+        return !m.matches() || m.group(1).equals("1") ? null : new CamCmd(how + m.group(1));
     }
 
     /** 删掉这一路的临时文件。.out 是 0.6.0 留下的 */

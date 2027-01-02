@@ -9,7 +9,7 @@ import java.util.Random;
 /**
  * 乱来一场：谁什么时候来看、哪一路崩、停不掉、自己没了、停住，原厂什么时候用，登录断不断，都随便。
  * 那边照实车的脾气来（和 FakeCamcorder.Trouble.real 一样），应用这头照 Around 的办法去问 AroundPlan。碰到忌讳就说出来：
- * 有停住的还在就开新的；崩了没歇够又开；别的还在录，先停了最早开的；两路挨得太近。
+ * 有停住的还在就开新的；四个位子占满了又开；那边一路也没在跑、刚没的还占着位子就开；别的还在录，先停了最早开的；两路挨得太近。
  * 闹够了就不再出事：要看的几分钟里都得好，都关了要停干净。同一个种子每次都一样，出错的拿种子单独跑。
  */
 final class AroundStorm {
@@ -23,9 +23,11 @@ final class AroundStorm {
 
     /** 那边在跑的，先开的在前；各是什么时候有画面、停住、自己没了、崩的；这一次发过东西没有，是不是崩的，请它停理不理 */
     private final List<Integer> there = new ArrayList<>();
-    private final long[] at = new long[4], pic = new long[4], still = {AGES, AGES, AGES, AGES}, end = {AGES, AGES, AGES, AGES}, fell = {NEVER, NEVER, NEVER, NEVER};
+    private final long[] at = new long[4], pic = new long[4], still = {AGES, AGES, AGES, AGES}, end = {AGES, AGES, AGES, AGES};
     private final boolean[] sent = new boolean[4], crash = new boolean[4], deaf = new boolean[4], held = new boolean[4];
-    private long lonely = NEVER, lastStart = NEVER;
+    /** 刚没了的几个，各是什么时候空出位子 */
+    private final List<Long> ghosts = new ArrayList<>();
+    private long lastStart = NEVER, died = NEVER;
     /** 正好在哪一路停住的那一下开了新的，躲不开：以后哪一路都开不成了 */
     private boolean spoilt;
     /** 各种毛病有多常见；原厂用的时候我们的会怎样：0 没事，1 停住、用完接着来，2 停住不再来，3 自己没了 */
@@ -63,8 +65,14 @@ final class AroundStorm {
             for (int i = 0; i < 4; i++) if (d.nextBoolean()) there.add(i);
             Collections.shuffle(there, d);
             for (int i : there) { at[i] = pic[i] = t; deaf[i] = d.nextInt(20) == 0; if (d.nextInt(3) == 0) still[i] = t; }
-            p.leftover(t + 20000, t + 10900000);
+            p.leftover(t + 20000, t + 10900000, true);
             did("上次留下" + there);
+        }
+        // 上一个进程刚走，它开的有的也是刚没的，应用不知道是哪几路
+        if (!there.isEmpty() || d.nextInt(3) == 0) {
+            for (int k = d.nextInt(5 - there.size()); k > 0; k--) ghosts.add(t + 15200 - d.nextInt(3000));
+            p.full(t);
+            did("刚没" + ghosts.size());
         }
         long until = t + 60000 + d.nextInt(900000), next = t;
         double rate = 2000 + d.nextInt(40000);
@@ -78,6 +86,8 @@ final class AroundStorm {
         crashes = quiets = dumbs = ends = stills = deafs = cuts = 0;
         boolean stone = false;
         for (int i : there) { if (end[i] > t + 1000) end[i] = AGES; if (still[i] > t + 1000) still[i] = AGES; stone |= deaf[i]; }
+        // 停不掉的自己没了，应用最多隔五分钟才去看
+        for (int i = 0; i < 4; i++) stone |= p.runs(i) && !there.contains(i);
         usedTill = Math.min(usedTill, t + 3000);
         if (!p.busy() || users[0] + users[1] + users[2] + users[3] == 0) come(d.nextInt(4));
         did("不闹了");
@@ -160,9 +170,13 @@ final class AroundStorm {
         int k = there.indexOf(i);
         there.remove(k);
         end[i] = AGES;
-        if (fall) { fell[i] = t; if (there.isEmpty()) lonely = t; }
-        else if (k == 0 && t >= pic[i]) for (int x : there) still[x] = Math.min(still[x], t + 1000);
+        died = t;
+        // 好好录着没了的、崩的、停掉的都要过一阵才空出位子；一声不响就退的没占上
+        if (fall || sent[i]) ghosts.add(t + 15200 + d.nextInt(900));
+        if (!fall && k == 0 && t >= pic[i]) for (int x : there) still[x] = Math.min(still[x], t + 1000);
     }
+
+    private int ghosts() { ghosts.removeIf(x -> x <= t); return ghosts.size(); }
 
     // ------------------------------------------------------------ 应用那头，照 Around 的来
 
@@ -177,7 +191,7 @@ final class AroundStorm {
         if (j == null) { if (!care()) pass(50); return; }
         if (t < shutTill) { pass(1000 + d.nextInt(3000)); did("登不进"); p.away(t); return; }
         if (!logged) login();
-        if (j.what == AroundPlan.Job.LOOK) { pass(50 + d.nextInt(300)); p.found(there); did("看" + there); }
+        if (j.what == AroundPlan.Job.LOOK) { pass(50 + d.nextInt(300)); p.found(there, t); did("看" + there); }
         else if (j.what == AroundPlan.Job.STOP) stop(j.i);
         else start(j.i);
     }
@@ -208,7 +222,13 @@ final class AroundStorm {
     }
 
     private void start(int i) {
-        for (int k : there) if (!p.runs(k)) { did("想不到"); p.doubt(t + 11000000); return; }
+        boolean odd = false, lost = false;
+        for (int k = 0; k < 4; k++) {
+            if (there.contains(k) == p.runs(k)) continue;
+            if (p.on(k)) { lost = true; p.gone(k, sent[k], "自己退出了", t); did("正好没了" + k); } else odd = true;
+        }
+        if (odd) { did("想不到"); p.doubt(t + 11000000); }
+        if (odd || lost) return;
         pass(300 + d.nextInt(1000));
         p.soil(i, t + 10900000);
         if (!p.ready(i, t)) { did("不开了" + i); return; }
@@ -217,16 +237,17 @@ final class AroundStorm {
         if (there.contains(i)) bad("旧的还在，又开第 " + i + " 路");
         for (int k : there) if (still[k] + 400 <= t && !deaf[k]) bad("第 " + k + " 路停住了还在，就开了第 " + i + " 路");
         if (t - lastStart < 2000) bad("隔 " + (t - lastStart) + " 毫秒又开一路");
-        boolean sore = t - fell[i] < 15500;
-        if (sore) bad("崩了 " + (t - fell[i]) + " 毫秒，又开第 " + i + " 路");
-        if (there.isEmpty() && t - lonely < 15500) bad("那边一路也没有，刚崩过 " + (t - lonely) + " 毫秒，又开第 " + i + " 路：整台车机会卡住");
+        boolean full = there.size() + ghosts() > 3;
+        if (full) bad("在跑 " + there.size() + " 路，刚没的还占着 " + ghosts() + " 个位子，又开第 " + i + " 路");
+        // 唯一开着的那一路正好这一下没的，躲不开
+        if (there.isEmpty() && ghosts() > 0 && t - died > 500) bad("那边一路也没有，刚没的还占着 " + ghosts() + " 个位子，又开第 " + i + " 路：整台车机会卡住");
         for (int k : there) spoilt |= still[k] <= t && !deaf[k];
         lastStart = at[i] = t;
         sent[i] = crash[i] = held[i] = false;
         still[i] = end[i] = AGES;
         pic[i] = t + 400 + d.nextInt(700);
         there.add(i);
-        if (spoilt || sore || used && use > 0 || d.nextDouble() < quiets) { pic[i] = AGES; end[i] = t + 150; }
+        if (spoilt || full || used && use > 0 || d.nextDouble() < quiets) { pic[i] = AGES; end[i] = t + 150; }
         else if (d.nextDouble() < crashes) { crash[i] = true; end[i] = pic[i] + 50; pic[i] = AGES; }
         else if (d.nextDouble() < dumbs) pic[i] = AGES;
         else if (d.nextDouble() < ends) end[i] = t + 2000 + d.nextInt(200000);

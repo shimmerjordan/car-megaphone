@@ -142,6 +142,8 @@ public interface Eyes {
         Watch raw(String id, Sink to);
         /** 这一路要拉直时，画面上 (n+1)×(m+1) 个点各取原图哪里，每点三个数：x、y、留多少。原样就能用的返回 null。wider 见 Look.corners */
         float[] mesh(String id, Look look, float wider, int n, int m);
+        /** 录像程序刚停、刚崩，还要多少毫秒才能开显卡里的解码器，见 VideoRest。任何线程 */
+        long rest();
     }
 
     void back(Back b);

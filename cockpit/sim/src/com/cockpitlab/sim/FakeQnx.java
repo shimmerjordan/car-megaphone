@@ -578,9 +578,10 @@ public final class FakeQnx implements Closeable {
             else if (c.startsWith("kill ")) {
                 FakeCamcorder x = recorders.get(Integer.parseInt(c.substring(c.lastIndexOf(' ') + 1)));
                 if (x == null || x.dead) { o.add("sh: kill: No such process"); rc = 1; }
-                // 强行停会卡住整台车机，应用里不该有
-                else if (c.startsWith("kill -")) throw new IllegalStateException("强行停了：" + c);
-                else { moves.add(new Move(clock.getAsLong(), false, x.cam)); x.ask(); }
+                // 强行停会卡住整台车机，应用里不该有。-2 是 Ctrl-C，只许用在最后一路上
+                else if (c.startsWith("kill -") && !c.startsWith("kill -2 ")) throw new IllegalStateException("强行停了：" + c);
+                else if (c.startsWith("kill -") && recorders.values().stream().filter(y -> !y.dead).count() > 1) throw new IllegalStateException("别的还在录，就用了 Ctrl-C：" + c);
+                else { moves.add(new Move(clock.getAsLong(), false, x.cam)); x.ask(c.startsWith("kill -")); }
             } else if (c.startsWith("rm -f ")) { synchronized (files) { for (String f : c.substring(6).split(" ")) files.remove(f); } }
             else if (c.equals("netstat -an")) {
                 o.add("Active Internet connections (including servers)");

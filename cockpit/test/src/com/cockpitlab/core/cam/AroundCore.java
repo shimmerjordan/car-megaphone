@@ -13,6 +13,7 @@ import java.util.Random;
 public final class AroundCore {
     public interface Body { void run() throws Exception; }
     public interface To { void test(String name, Body b); }
+    public interface Dir { java.io.File make() throws Exception; }
 
     private AroundCore() { }
 
@@ -320,7 +321,7 @@ public final class AroundCore {
 
     /** 照着 next() 说的做，记下来。那边几路合用一头的脾气也有（见 FakeCamcorder.Trouble.real），犯了忌讳当场报错 */
     private static final class Hand {
-        private static final long NEVER = -1000000000, AGES = 1L << 60;
+        private static final long AGES = 1L << 60;
         final AroundPlan p = new AroundPlan();
         final StringBuilder did = new StringBuilder();
         /** 一次录多久；开了多久才有画面 */
@@ -331,8 +332,9 @@ public final class AroundCore {
         boolean shut;
         /** 在那边跑着的，先开的在前。最早开的没了以后，别的从 still 起停住 */
         final List<Integer> there = new ArrayList<>();
-        final long[] at = new long[4], still = {AGES, AGES, AGES, AGES}, fell = {NEVER, NEVER, NEVER, NEVER};
-        private long lonely = NEVER;
+        final long[] at = new long[4], still = {AGES, AGES, AGES, AGES};
+        /** 刚没了的，各是什么时候没的：十几秒里位子还占着，一共只有四个。一声不响就退的没占上 */
+        final List<Long> ghosts = new ArrayList<>();
 
         /** 过 ms 毫秒，每 50 毫秒看一次。画面 33 毫秒一张 */
         Hand run(long ms) {
@@ -342,14 +344,14 @@ public final class AroundCore {
                     if (!p.on(i) || t - at[i] < 500 || ((crash | hush) >> i & 1) == 0) continue;
                     boolean fall = (crash >> i & 1) != 0;
                     out(i);
-                    if (fall) { fell[i] = t; if (there.isEmpty()) lonely = t; }
+                    if (fall) ghosts.add(t);
                     p.gone(i, fall, "自己退出了", t);
                 }
                 AroundPlan.Job j = p.next(t);
                 if (j == null) continue;
                 if (shut) { did("敲门"); p.away(t); continue; }
                 did(j.toString());
-                if (j.what == AroundPlan.Job.LOOK) p.found(there);
+                if (j.what == AroundPlan.Job.LOOK) p.found(there, t);
                 else if (j.what == AroundPlan.Job.STOP) stop(j.i);
                 else start(j.i);
             }
@@ -361,8 +363,9 @@ public final class AroundCore {
         private void start(int i) {
             yes(!there.contains(i), "旧的还在跑，就又开了第 " + i + " 路：" + did);
             for (int k : there) yes(still[k] == AGES && (p.on(k) || (deaf >> k & 1) != 0), "第 " + k + " 路停住了还在那边，就开了第 " + i + " 路，以后哪一路都开不成了：" + did);
-            yes(t - fell[i] > 16300, "第 " + i + " 路崩了才 " + (t - fell[i]) + " 毫秒，又去开它：" + did);
-            yes(!there.isEmpty() || t - lonely > 16300, "刚崩过，那边一路都没有在跑，又去开第 " + i + " 路，整台车机会卡住：" + did);
+            ghosts.removeIf(x -> t - x > 16300);
+            yes(there.size() + ghosts.size() < 4, "在跑 " + there.size() + " 路，刚没的还占着 " + ghosts.size() + " 个位子，又去开第 " + i + " 路：" + did);
+            yes(!there.isEmpty() || ghosts.isEmpty(), "那边一路都没有在跑，刚没的还占着位子，又去开第 " + i + " 路，整台车机会卡住：" + did);
             p.begun(i, t, life);
             at[i] = t;
             still[i] = AGES;
@@ -374,6 +377,7 @@ public final class AroundCore {
             if (was && (deaf >> i & 1) != 0) { p.stuck(i, t); return; }
             for (int k : there) yes(there.indexOf(i) != 0 || k == i || still[k] != AGES || (deaf >> k & 1) != 0, "别的还在录，就停了最早开的第 " + i + " 路：" + did);
             out(i);
+            if (was) ghosts.add(t);
             p.stopped(i, t, was);
         }
 
@@ -384,7 +388,7 @@ public final class AroundCore {
         }
 
         /** 它自己退出了，应用看出来了 */
-        void die(int i) { out(i); p.gone(i, true, "退出了", t); }
+        void die(int i) { if (there.contains(i)) ghosts.add(t); out(i); p.gone(i, true, "退出了", t); }
 
         private void did(String s) { did.append(did.length() == 0 ? "" : " ").append(s).append('@').append((t - 1000000) / 100 / 10.0); }
         String did() { String s = did.toString(); did.setLength(0); return s; }
@@ -424,8 +428,9 @@ public final class AroundCore {
             h = new Hand();
             h.dumb = 8;
             for (int i = 0; i < 4; i++) h.p.join(i, h.t + i);
-            h.run(12000);
-            eq("开3@0.0 停3@8.0 开2@10.5", h.did());
+            // 停掉以后那边一路也没有，等位子都空出来
+            h.run(27000);
+            eq("开3@0.0 停3@8.0 开2@25.5", h.did());
             yes(h.p.alive(2, h.t), "换了一路也没有画面");
             h = new Hand();
             h.dumb = 4;
@@ -448,7 +453,7 @@ public final class AroundCore {
             Hand h = new Hand();
             h.dumb = 15;
             for (int i = 0; i < 4; i++) h.p.join(i, h.t + i);
-            h.run(130000);
+            h.run(280000);
             String s = h.did().replaceAll("停\\S+ ?", "");
             yes(s.matches("开3@\\S+ 开2@\\S+ .*"), s);
             // 每一路的第二次，都排在别的路第三次之前
@@ -495,21 +500,49 @@ public final class AroundCore {
             eq(0, h.p.tries(0));
         });
 
-        g.test("一开就崩：歇十七秒半再开它，人点了也不提前；这期间别的路照开", () -> {
+        g.test("一开就崩，别的路好好的：位子没占满，歇两秒半就再开；加上它正好满四个，就等它的位子空出来，人点了也不提前", () -> {
             Hand h = new Hand();
             h.p.join(3, h.t);
             h.run(15000);
             h.did();
             h.crash = 1;
             h.p.join(0, h.t);
-            h.run(3000);
-            yes(h.p.sore(0, h.t) && !h.p.sore(1, h.t), "歇着的是哪一路说得不对");
-            h.p.nudge(0, h.t);
+            h.run(1000);
+            yes(!h.p.crowded(h.t), "还有空位子");
+            h.crash = 0;
+            h.run(5000);
+            eq("开0@15.0 开0@18.0", h.did());
+            yes(h.p.alive(0, h.t), "没开成");
+            // 三路都站稳、早先崩的那个位子也空出来以后，第四路崩了
             h.p.join(1, h.t);
+            h.run(15000);
+            h.crash = 4;
+            h.p.join(2, h.t);
+            h.run(1000);
+            yes(h.p.crowded(h.t), "占满了，说得出来");
+            h.p.nudge(2, h.t);
             h.crash = 0;
             h.run(20000);
-            eq("开0@15.0 开1@18.0 开0@33.0", h.did());
-            yes(h.p.alive(0, h.t) && h.p.alive(1, h.t) && !h.p.sore(0, h.t), "没开成");
+            eq("开1@21.0 开2@36.0 开2@54.0", h.did());
+            for (int i = 0; i < 4; i++) yes(h.p.alive(i, h.t), "第 " + i + " 路没有画面");
+            yes(!h.p.crowded(h.t), "都好了还说占满了");
+        });
+
+        g.test("连着崩几路：每一路的位子都要等，先空出来的先用", () -> {
+            Hand h = new Hand();
+            h.p.join(3, h.t);
+            h.run(15000);
+            h.did();
+            h.crash = 7;
+            h.p.join(2, h.t);
+            h.p.join(1, h.t + 2000);
+            h.p.join(0, h.t + 4000);
+            h.run(9000);
+            h.crash = 0;
+            h.run(40000);
+            // 一路在跑，崩了的最多占三个：第四次开要等头一个空出来
+            eq("开0@15.0 开1@18.0 开2@21.0 开0@33.0 开1@36.0 开2@39.0", h.did());
+            for (int i = 0; i < 4; i++) yes(h.p.alive(i, h.t), "第 " + i + " 路没有画面");
         });
 
         g.test("崩的时候别的一路也没在跑：哪一路都歇十七秒半再开，不然整台车机会卡住；没崩过的先开", () -> {
@@ -517,7 +550,7 @@ public final class AroundCore {
             h.crash = 8;
             for (int i = 0; i < 4; i++) h.p.join(i, h.t);
             h.run(2000);
-            yes(h.p.sore(0, h.t) && h.p.sore(3, h.t), "都得歇着");
+            yes(h.p.crowded(h.t), "都得歇着");
             h.p.nudge(1, h.t);
             h.crash = 0;
             h.run(24500);
@@ -585,12 +618,17 @@ public final class AroundCore {
             Hand h = new Hand();
             h.dumb = 1;
             h.p.join(0, h.t);
-            h.run(12000);
-            eq("开0@0.0 停0@8.0 开0@10.5", h.did());
+            h.run(26000);
+            eq("开0@0.0 停0@8.0 开0@25.5", h.did());
             eq("请它录了，但没有画面过来", h.p.why(0));
             h.dumb = 0;
             h.run(1000);
             eq(null, h.p.why(0));
+            // 别的路在跑，不用等那么久
+            h.dumb = 2;
+            h.p.join(1, h.t);
+            h.run(12000);
+            eq("开1@27.7 停1@35.8 开1@38.3", h.did());
         });
 
         g.test("播着播着停住了：一秒就不算有画面，三秒没好就停掉重开；没等到三秒自己又好了的，不动它", () -> {
@@ -613,22 +651,27 @@ public final class AroundCore {
             eq("停0@40.6", h.did());
             eq("画面断了", h.p.why(0));
             h.dumb = 0;
-            h.run(4000);
-            eq("开0@43.1", h.did());
+            h.run(20000);
+            eq("开0@58.1", h.did());
             yes(h.p.alive(0, h.t), "没恢复");
         });
 
-        g.test("播得好好的忽然崩了：歇两秒半马上重开，不用等下一次", () -> {
+        g.test("播得好好的忽然崩了：别的路在跑，歇两秒半马上重开；只有它一路，等位子空出来", () -> {
             Hand h = new Hand();
             h.p.join(0, h.t);
             h.run(20000);
             h.die(0);
             yes(h.p.came(0) && !h.p.alive(0, h.t), "来过画面，现在没有");
+            h.run(18000);
+            eq("开0@0.0 开0@37.5", h.did());
+            h.p.join(1, h.t);
+            h.run(12000);
+            h.die(1);
             h.run(2600);
-            eq("开0@0.0 开0@22.5", h.did());
+            eq("开1@39.7 开1@52.5", h.did());
             // 没开着的说它没了，不算数
-            h.p.gone(1, false, "乱说", h.t);
-            eq(null, h.p.why(1));
+            h.p.gone(2, false, "乱说", h.t);
+            eq(null, h.p.why(2));
         });
 
         g.test("停要一路一路来，中间隔开，后开的先停；有一路正在开的时候不停别的", () -> {
@@ -757,11 +800,11 @@ public final class AroundCore {
             yes(h.p.held(h.t) != null && h.p.held(h.t).contains("几路画面一起断了"), "没停手");
             h.run(25000);
             eq("停0@49.0 停1@51.5 停2@54.0", h.did());
-            yes(h.p.anew(h.t), "没说要一起重开");
+            yes(h.p.anew(), "没说要一起重开");
             h.run(30000);
             eq("开3@71.5 开2@73.7 开1@75.9 开0@78.1", h.did());
             for (int i = 0; i < 4; i++) yes(h.p.alive(i, h.t), "第 " + i + " 路没回来");
-            yes(!h.p.anew(h.t), "都好了还说要重开");
+            yes(!h.p.anew(), "都好了还说要重开");
             // 停手的时候自己都回来了：什么也不动
             h.dumb = 15;
             h.run(15000);
@@ -836,8 +879,8 @@ public final class AroundCore {
             eq("停0@45.0", h.did());
             yes(h.p.alive(0, h.t) && h.p.held(h.t) == null, "又请了一次，不该让大家都跟着停手");
             h.deaf = 0;
-            h.run(65000);
-            eq("停0@105.0 开0@107.5", h.did());
+            h.run(80000);
+            eq("停0@105.0 开0@122.5", h.did());
         });
 
         g.test("原厂在用：不开、不停、不重试；用完一秒半重新来过，没成的次数不算", () -> {
@@ -956,6 +999,7 @@ public final class AroundCore {
         });
         g.test("原厂用了又用（低速打转向）：只是热着的等它消停十秒，有人等着看的一秒半就来", () -> {
             Hand h = new Hand();
+            h.p.warm(3, true, h.t);
             h.p.warm(0, true, h.t);
             h.run(20000);
             h.did();
@@ -973,6 +1017,13 @@ public final class AroundCore {
             eq("", h.did());
             h.run(2000);
             eq("开0@41.0", h.did());
+            // 它一用，我们的全没了：那边一路也不剩，人等着看也要等位子空出来
+            h.p.factory(true, h.t);
+            for (int i : new int[]{0, 2, 3}) h.die(i);
+            h.run(3000);
+            h.p.factory(false, h.t);
+            h.run(16000);
+            eq("开2@59.1", h.did());
         });
 
         g.test("换新的接着录：停掉、歇一下再开，不算没成", () -> {
@@ -980,8 +1031,8 @@ public final class AroundCore {
             h.p.join(0, h.t);
             h.run(20000);
             h.p.renew(0, h.t);
-            h.run(4000);
-            eq("开0@0.0 停0@20.0 开0@22.5", h.did());
+            h.run(19000);
+            eq("开0@0.0 停0@20.0 开0@37.5", h.did());
             eq(null, h.p.why(0));
             eq(0, h.p.tries(0));
         });
@@ -991,21 +1042,21 @@ public final class AroundCore {
             h.p.warm(1, true, h.t);
             h.p.warm(2, true, h.t);
             h.run(10800000);
-            eq("开2@0.0 开1@2.2 停1@9600.0 停2@9602.5 开2@9605.0 开1@9607.2", h.did());
+            eq("开2@0.0 开1@2.2 停1@9600.0 停2@9602.5 开2@9620.0 开1@9622.2", h.did());
             h = new Hand();
             h.p.warm(1, true, h.t);
             h.run(3000);
             h.p.join(0, h.t);
             h.run(10800000);
-            eq("开1@0.0 开0@3.0 停0@10770.0 停1@10772.5 开0@10775.0 开1@10777.2", h.did());
+            eq("开1@0.0 开0@3.0 停0@10770.0 停1@10772.5 开0@10790.0 开1@10792.2", h.did());
             eq(null, h.p.why(0));
-            yes(!h.p.sore(0, h.t) && !h.p.anew(h.t), "好好换的，不用说什么");
+            yes(!h.p.anew(), "好好换的，不用说什么");
             // 画面文件会变大的，一次五分钟
             h = new Hand();
             h.life = 300000;
             h.p.join(0, h.t);
             h.run(300000);
-            eq("开0@0.0 停0@270.0 开0@272.5", h.did());
+            eq("开0@0.0 停0@270.0 开0@287.5", h.did());
         });
 
         g.test("不着急的事：有哪一路快要动了就不做", () -> {
@@ -1050,8 +1101,8 @@ public final class AroundCore {
             for (int i = 0; i < 4; i++) h.p.cut(i, "断开过", h.t);
             eq(0, h.p.tries(0));
             eq("断开过", h.p.why(0));
-            h.run(6000);
-            eq("开2@22.5 开0@24.7", h.did());
+            h.run(21000);
+            eq("开2@37.5 开0@39.7", h.did());
             yes(h.p.alive(0, h.t) && h.p.alive(2, h.t) && h.p.held(h.t) == null, "没都回来");
         });
 
@@ -1059,30 +1110,50 @@ public final class AroundCore {
             Hand h = new Hand();
             h.there.addAll(Arrays.asList(2, 0, 3, 1));
             h.dumb = 15;
-            h.p.leftover(h.t + 20000, h.t + 10860000);
+            h.p.leftover(h.t + 20000, h.t + 10860000, false);
             h.run(30000);
             eq("看@20.0 停1@20.0 停3@22.5 停0@25.0 停2@27.5", h.did());
             yes(!h.p.dirty(), "停了还没放手");
             h = new Hand();
             h.there.addAll(Arrays.asList(3, 1));
             h.dumb = 15;
-            h.p.leftover(h.t + 20000, h.t + 10860000);
+            h.p.leftover(h.t + 20000, h.t + 10860000, false);
             h.run(2000);
             h.p.join(3, h.t);
             h.run(5000);
             h.dumb = 0;
             h.run(20000);
             // 本来就没在跑的，只删文件，不用歇
-            eq("看@2.0 停1@2.0 停3@4.5 开3@7.0 停0@9.2 停2@9.3", h.did());
+            eq("看@2.0 停1@2.0 停3@4.5 停0@7.0 停2@7.1 开3@22.0", h.did());
             // 一直登录不进去，录满的时候它们自己也停了，不用再管
             h = new Hand();
             h.shut = true;
-            h.p.leftover(h.t + 20000, h.t + 1860000);
+            h.p.leftover(h.t + 20000, h.t + 1860000, false);
             h.run(1900000);
             yes(!h.p.dirty(), "早就自己停了，还惦记着");
             h.did();
             h.run(600000);
             eq("", h.did());
+        });
+
+        g.test("上一个进程刚走（换新版、崩了）：说不准它开的什么时候没的，都当刚没，等位子空出来再开；开机以前的不用等", () -> {
+            for (boolean near : new boolean[]{true, false}) {
+                Hand h = new Hand();
+                h.p.leftover(h.t + 20000, h.t + 10860000, near);
+                h.run(1000);
+                h.p.join(0, h.t);
+                h.run(25000);
+                // 一路也没找着：删掉文件就能开
+                eq(near ? "看@1.0 开0@18.5" : "看@1.0 开0@1.0", h.did().replaceAll("停\\S+ ?", "").trim());
+            }
+            // 知道是什么时候停的
+            Hand h = new Hand();
+            h.p.full(h.t - 10000);
+            h.p.join(0, h.t);
+            yes(h.p.crowded(h.t) && h.p.lastEnd() == h.t - 10000, "不知道位子还占着");
+            h.run(9000);
+            eq("开0@7.5", h.did());
+            yes(h.p.running(), "在跑的没有数进去");
         });
 
         g.test("要开的时候发现那边有想不到的在跑：看清楚，都停掉再开", () -> {
@@ -1147,7 +1218,7 @@ public final class AroundCore {
             // 刚启动就退出，上次留下的也照先后停
             h = new Hand();
             h.there.addAll(Arrays.asList(1, 3, 0));
-            h.p.leftover(h.t + 20000, h.t + 10860000);
+            h.p.leftover(h.t + 20000, h.t + 10860000, false);
             h.p.quit();
             h.run(2200);
             eq("看@0.0 停0@0.0 停3@1.0 停1@2.0 停2@3.0", h.did() + " " + h.run(1000).did());
@@ -1158,6 +1229,88 @@ public final class AroundCore {
     // ------------------------------------------------------------ 没有画面时找原因
 
     private static List<String> text(String... l) { return Arrays.asList(l); }
+
+    // ------------------------------------------------------------ 放视频的先等等
+
+    /** 录像程序刚没的那十几秒，安卓这边先不开显卡里的解码器。dir 每次给一个空的目录 */
+    public static void rest(To g, Dir dir) {
+        final int all = AroundPlan.EMPTY;
+
+        g.test("没看过摄像头的：什么也不用等；座舱开着、录像在跑也不用等，停了才等，等到收拾好为止", () -> {
+            java.io.File d = dir.make();
+            VideoRest r = new VideoRest(d, "n7", 50000, false);
+            eq(0, VideoRest.left(d, "n7", 50000, 0));
+            r.say(true, 0);
+            eq(0, VideoRest.left(d, "n7", 60000, 0));
+            r.say(true, 61000 + all);
+            eq(all - 1000, VideoRest.left(d, "n7", 62000, 0));
+            r.say(false, 70000 + all);
+            eq(all, VideoRest.left(d, "n7", 70000, 0));
+            eq(1, VideoRest.left(d, "n7", 69999 + all, 0));
+            eq(0, VideoRest.left(d, "n7", 70000 + all, 0));
+            // 说早了的不算
+            r.say(false, 1000);
+            eq(all, VideoRest.left(d, "n7", 70000, 0));
+        });
+
+        g.test("换了新版、座舱崩了又起来：上一个停掉了的接着等，没来得及说的当刚没", () -> {
+            java.io.File d = dir.make();
+            VideoRest r = new VideoRest(d, "n7", 50000, false);
+            r.say(false, 60000 + all);
+            r = new VideoRest(d, "n7", 64000, true);
+            yes(r.near() && r.till() == 60000 + all, "停掉的时候没接上：" + r.till());
+            r.say(true, r.till());
+            r = new VideoRest(d, "n7", 100000, true);
+            yes(r.near() && r.till() == 100000 + all, "还在跑就没了的，当刚没：" + r.till());
+            eq(all, VideoRest.left(d, "n7", 100000, 0));
+            r = new VideoRest(d, "n7", 200000, true);
+            eq(0, VideoRest.left(d, "n7", 200000, 0));
+        });
+
+        g.test("上一版没有这个记录：看过摄像头的当刚停，没看过的不等", () -> {
+            java.io.File d = dir.make();
+            VideoRest r = new VideoRest(d, "n7", 30000, true);
+            yes(r.near() && r.till() == 30000 + all, "应该等：" + r.till());
+            eq(all, VideoRest.left(d, "n7", 30000, 0));
+            eq(0L, new VideoRest(dir.make(), "n7", 30000, false).till());
+        });
+
+        g.test("重启过车机：以前记的都不算", () -> {
+            java.io.File d = dir.make();
+            new VideoRest(d, "n7", 900000, false).say(true, 905000 + all);
+            eq(0, VideoRest.left(d, "n8", 9000, 0));
+            VideoRest r = new VideoRest(d, "n8", 9000, true);
+            yes(!r.near() && r.till() == 0, "把上次开机的当成现在的：" + r.till());
+            eq(0, VideoRest.left(d, "n8", 9000, 0));
+        });
+
+        g.test("鸣野的主进程起得比座舱早：没有记录、记着还在跑的，从自己起来那时候算", () -> {
+            java.io.File d = dir.make();
+            eq(all - 2000, VideoRest.left(d, "n7", 42000, 40000));
+            eq(0, VideoRest.left(d, "n7", 42000, 0));
+            VideoRest r = new VideoRest(d, "n7", 20000, false);
+            r.say(true, 0);
+            eq(all - 2000, VideoRest.left(d, "n7", 42000, 40000));
+            eq(0, VideoRest.left(d, "n7", 40000 + all, 40000));
+            eq(0, VideoRest.left(d, "n8", 42000, 40000));
+        });
+
+        g.test("记录坏了、写不进去、钟对不上：不出错，也不会一直等下去", () -> {
+            java.io.File d = dir.make();
+            for (String s : new String[]{"", "1", "1 2", "x y z", "0 -5 n7", "0 99999999999999999999 n7", "\u0000\u0001"}) {
+                java.nio.file.Files.write(new java.io.File(d, "video-rest").toPath(), s.getBytes("UTF-8"));
+                eq(0, VideoRest.left(d, "n7", 50000, 0));
+                yes(new VideoRest(d, "n7", 50000, false).till() <= 50000 + all, s);
+                new java.io.File(d, "video-rest").delete();
+            }
+            java.nio.file.Files.write(new java.io.File(d, "video-rest").toPath(), "0 999999999 n7".getBytes("UTF-8"));
+            eq(0, VideoRest.left(d, "n7", 50000, 0));
+            eq(0L, new VideoRest(d, "n7", 50000, true).till());
+            // 目录没了：这个进程自己还记得
+            VideoRest r = new VideoRest(new java.io.File(d, "没有/这个目录"), "n7", 50000, true);
+            eq(50000L + all, r.till());
+        });
+    }
 
     public static void clue(To g) {
         // 前几行照实车上 netstat -an 的写法，录像程序那几行没见过真的，两种可能都试
@@ -1218,7 +1371,7 @@ public final class AroundCore {
         g.test("一句话说出卡在哪", () -> {
             eq("别的应用正在录环视，先关掉它。已经关了的，打开再退出一次", AroundClue.verdict(true, true, "", 0, 0, 0, 8000, false));
             eq("录像程序刚开就退了，自己会再试", AroundClue.verdict(false, false, "", 0, 0, 0, 8000, false));
-            eq("车上的录像程序崩了，二十秒左右自己重开", AroundClue.verdict(false, false, AroundClue.words("Process 4993169 (camcorder) terminated SIGSEGV code=1 fltno=11 ip=0000000db468fb5c(/lib64/libslog2.so.1@vslog2f+0x000000000000000c) mapaddr=0000000000001b5c. ref=0000000547480fd0"), 2, 2, 0, 800, false));
+            eq("车上的录像程序崩了，一般二十秒以内自己重开", AroundClue.verdict(false, false, AroundClue.words("Process 4993169 (camcorder) terminated SIGSEGV code=1 fltno=11 ip=0000000db468fb5c(/lib64/libslog2.so.1@vslog2f+0x000000000000000c) mapaddr=0000000000001b5c. ref=0000000547480fd0"), 2, 2, 0, 800, false));
             eq("录像程序自己退出了：open failed", AroundClue.verdict(false, false, "open failed", 0, 0, 0, 8000, false));
             eq("数据来了，但是拼不出画面", AroundClue.verdict(false, true, "", 900, 800, 0, 8000, true));
             eq("数据来了，但不是认得的画面格式", AroundClue.verdict(false, true, "", 900, 0, 0, 8000, true));
