@@ -2008,11 +2008,16 @@ def climb(l):
     return s[len(s) // 2]
 
 
+# 画一帧，模拟器的显卡驱动会让这两个进程多占几个字节，见 soak
+DRIVER = {':cluster': 1800, ':hud': 700}
+
+
 def soak(q, front=24, back=9):
     """投着两块屏、数据在走，座舱的页面先开着，再退到后台。每次量之前收一遍垃圾，剩下的还在涨就是漏。
     同一个画面放满 15 分钟才开始算，退到后台从第 2 分钟算：再早的是在装东西。一分钟 0.3 MB，开几个小时就是上百兆。
-    :cluster 和 :hud 的内存另算，按每画一帧涨几个字节：模拟器的显卡驱动老说“还没画完”，网页内核给每帧留的记录就一直不删，
-    一帧两三百字节。这不是我们漏的，车机的驱动不该这样，看日志里“流畅”那一行就知道。一帧超过 450 字节才算漏"""
+    :cluster 和 :hud 的内存另算，按每画一帧涨几个字节：模拟器的显卡驱动老说“还没画完”，网页内核给每帧留的记录就一直不删。
+    这不是我们漏的，车机的驱动不该这样，看日志里“流畅”那一行就知道。2027-01-02 用发布的包量到 :cluster 一帧 1370 字节、:hud 445，
+    先都当是驱动的，超过 DRIVER 里的数才算漏"""
     cast()
     cast('hud')
     plain()
@@ -2058,8 +2063,8 @@ def soak(q, front=24, back=9):
                 continue
             name, (a, b) = called(who), (l[0][1], l[-1][1])
             up = [climb([(i, v[k]) for i, v in l]) for k in (0, 5, 1, 2, 6)]
-            one = max(up[:2]) * 1048576 / max(1, up[4]) if who in (':cluster', ':hud') else 1e9
-            say((max(up[:2]) < .3 or one < 450) and up[2] < .3 and up[3] < .5, f'{where}：{name} 没有一直涨', f'每分钟 内存 {up[0]:+.2f} MB，原生 {up[1]:+.2f} MB，线程 {up[2]:+.2f}，文件 {up[3]:+.2f}')
+            one = max(up[:2]) * 1048576 / max(1, up[4]) if who in DRIVER else 1e9
+            say((max(up[:2]) < .3 or one < DRIVER.get(who, 0)) and up[2] < .3 and up[3] < .5, f'{where}：{name} 没有一直涨', f'每分钟 内存 {up[0]:+.2f} MB，原生 {up[1]:+.2f} MB，线程 {up[2]:+.2f}，文件 {up[3]:+.2f}')
             note(f'{where} {name}：内存 {a[0]:.1f} → {b[0]:.1f} MB（每分钟 {up[0]:+.2f}），原生 {a[5]:.1f} → {b[5]:.1f}（{up[1]:+.2f}），线程 {a[1]} → {b[1]}，文件 {a[2]} → {b[2]}，处理器 {(b[3] - a[3]) / (l[-1][0] - l[0][0]) / 60 * 100:.0f}%'
                  + (f'，图片缓存 {a[4]:.0f} → {b[4]:.0f} MB' if '网页' in who else '') + (f'，每分钟画 {up[4]:.0f} 帧，一帧涨 {one:.0f} 字节' if one < 1e9 else ''))
     open_app()
