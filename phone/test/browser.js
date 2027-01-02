@@ -6,11 +6,13 @@
  */
 const {spawn} = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
 const [chrome, out, only] = process.argv.slice(2);
+/* 这些端口浏览器一律不开（ERR_UNSAFE_PORT）。有的 Windows 从 1024 起分端口，碰上过 6000，整组都没跑成 */
+const BAD = [1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080];
 /* Windows 上多组测试的 PID 取余可能相同，让系统分配临时端口，避免串到另一组。 */
 const free = () => new Promise((resolve, reject) => {
   const s = require('net').createServer();
   s.once('error', reject);
-  s.listen(0, '127.0.0.1', () => { const port = s.address().port; s.close(() => resolve(port)); });
+  s.listen(0, '127.0.0.1', () => { const port = s.address().port; s.close(() => resolve(BAD.includes(port) ? free() : port)); });
 });
 const W = +process.env.W || 390, HH = +process.env.H || 780;
 let HTTP, CDP;
