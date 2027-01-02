@@ -53,7 +53,7 @@ final class LiveTests {
     private static String pro(String s) { return "Dec 29 18:31:07.260                    PRO.1654907                  PRO      0  broadcast " + s + " ;  "; }
     private static String clst(String s) { return "Dec 29 18:31:07.283                    CLST.471108                 CLST      0  [ADASCANSignalLogHandle][5427]ADAS CAN signale name: " + s; }
     private static String avm(String s) { return "Dec 29 18:31:06.120               vt_avm.380992..0                 slog      0  " + s; }
-    private static final String LESS = "slog2info -b PRO,CLST,GAUGE,HUD,SAFETY,vt_avm,POWM,WARNING", MORE = LESS + ",avasSvr", AGAIN = "slog2info -b PRO",
+    private static final String LESS = "slog2info -b PRO,CLST,GAUGE,HUD,SAFETY,vt_avm,POWM,WARNING,HMI", MORE = LESS + ",avasSvr", AGAIN = "slog2info -b PRO",
             STOOD = "[writeData][358][AVAS-OTHER]receive mode:2, gear:0, speed:0.000, speedValid:1, engineRuning:1, power mode:2, powermodValid:1";
     private static double speed(Sim s) { return s.app().truth.num(Sig.SPEED, s.app().pf.up()); }
     private static String door(int fl, int fr, int rl, int rr, int t) {
@@ -87,7 +87,7 @@ final class LiveTests {
             "Dec 30 16:31:04.335                  SAFETY.340023               SAFETY      0  [setTTStatus][3460]SafetyApplication::setTTStatus, TT id = 62, StatusPre = 1, StatusCurr = 0"};
 
     /** 一台只接了假 QNX 的车机。日志里先有电量和挡杆 */
-    private static Sim linked(FakeQnx f) throws IOException {
+    static Sim linked(FakeQnx f) throws IOException {
         // 先说好由测试来写：建文件夹有时要一百多毫秒，它会抢先写几行
         f.driven = true;
         return linked(f, tmp());

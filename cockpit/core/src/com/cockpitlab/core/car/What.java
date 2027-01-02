@@ -45,7 +45,9 @@ public enum What {
     acOn("前排空调"), acFan("风量", "挡", 0, 15, 0, 0), acAuto("空调自动"), acComp("压缩机"), acSync("空调同步"), acRearOn("后排空调"), acRearFan("后排风量", "挡", 0, 15, 0, 0), acRearAuto("后排自动"),
     steerHeat("方向盘加热"), steerHeatReq("要开方向盘加热"),
     // 原厂的画面
-    hudSw("HUD"), hudDrv("HUD 辅助驾驶"), hudNavi("HUD 导航"), hudFw("HUD 只有车速和限速"), avmOn("360 影像"), avmView("360 视角", "front rear left right");
+    hudSw("HUD"), hudDrv("HUD 辅助驾驶"), hudNavi("HUD 导航"), hudFw("HUD 只有车速和限速"), avmOn("360 影像"), avmView("360 视角", "front rear left right"),
+    // 车上自带的高德。mapEta 是一天里的第几分钟，没在导航时写的是现在几点
+    mapOn("自带的高德在导航"), mapEta("自带的高德几点到", "", 0, 1439, 1, Is.NEW);
 
     /** FAST 一直在变，主的一停就换备用的；NEW 只认新写下的，旧日志里的不是现在的样子 */
     interface Is { int FAST = 1, NEW = 2; }

@@ -174,7 +174,7 @@ const Editor = (function () {
     if ((k === 'music' || k === 'lyric') && mu && mu.action) return row('还没有允许读取歌名', '', btn('去允许', 'mend', '音乐', 'hi'));
     if (k === 'lyric') return row('联网找歌词', '播放器不给歌词时，按歌名到 lrclib.net 找', sw('', g.online, 'lrcOn'));
     if (k === 'cam' && !((S.cams || {}).list || []).some(q => q.seat)) return row('还没有摄像头画面', '先在“影像”里打开', '');
-    return Parts.all[k].cat === '导航' ? row('要用高德 9.5 公版导航', am ? am.state : '') : '';
+    return Parts.all[k].cat === '导航' ? row(k === 'eta' ? '用哪个高德导航都有' : '要用高德地图车机版导航', am ? am.state : '') : '';
   }
   function single(q) {
     const d = part(q), p = q.p || {}, n = L.items.length, hits = oem().filter(r => cross(q, r)).map(r => r[4]), st = p.s || d.styles[0][0];

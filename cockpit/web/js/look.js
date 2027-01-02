@@ -138,11 +138,11 @@ function mini(w, l) {
 }
 
 function looks() {
-  const s = S.set, id = s[PAGE], own = s[PAGE + 'Layout'], mine = saved(), same = q => id === 'own' && own && own.name === q.name && JSON.stringify(own.items) === JSON.stringify(q.layout.items), kept = mine.some(same), from = id === 'own' && own && Templates.get(PAGE, own.base);
+  const s = S.set, id = s[PAGE], own = s[PAGE + 'Layout'], mine = saved(), same = q => id === 'own' && own && own.name === q.name && JSON.stringify(own.items) === JSON.stringify(q.layout.items), kept = mine.some(same), from = id === 'own' && own && Templates.get(PAGE, own.base), am = source('高德');
   return (own && !kept || mine.length ? sub('我的') + grid((own && !kept ? card('tpl', 'own', own.name || '自己拼的', 'own', id === 'own') : '') + mine.map(q => card('mine', q.id, q.name, q.id, same(q), '<em data-do=mineDrop data-v="' + esc(q.id) + '">' + svg('x') + '</em>')).join('')) : '')
     + (from ? row('改乱了？', '换回“' + from.name + '”原来的样子', btn('恢复', 'reset')) : '')
     + (HUD ? '' : (s.theme === 'photo' && themed() ? row('自选背景', '换图片，挑表的样式', '', 'photoSet') : '') + sub('整套主题') + grid(names('theme').map(q => card('theme', q[0], q[1], thumb(q[0]), !id && s.theme === q[0])).join('')))
-    + sub(HUD ? '自带的' : '自由排版，每一块都能改') + grid(Templates.list(PAGE).map(t => card('tpl', t.id, t.name, tplPic(PAGE, t.id), id === t.id)).join(''));
+    + sub(HUD ? '自带的' : '自由排版，每一块都能改') + (id === 'navi' ? row('转向、车道、红绿灯', am ? am.state : '要用高德地图车机版导航') : '') + grid(Templates.list(PAGE).map(t => card('tpl', t.id, t.name, tplPic(PAGE, t.id), id === t.id)).join(''));
 }
 /* 这份排法要用到的东西还缺什么，缺了就问 */
 function needs() {
@@ -167,7 +167,7 @@ function more() {
   const s = S.set, bg = bgOf(), full = bg === 'theme', w = V && V.win(), wall = themed() && w && w.moving ? w.moving() : 0, n = (S.media || []).length;
   return (s.cluster && themed() ? opt('背景用哪套主题', pick('theme', s.theme, names('theme'), 4)) : '')
     + opt('动力表', seg('meter', s.meter, [['auto', '自动'], ['output', '能量输出'], ['power', '电功率'], ['rpm', '转速']]), METER[s.meter])
-    + (full ? opt('三维车', pick('carView', s.carView || '', [['', '跟主题'], ['fl', '车头朝左'], ['fr', '车头朝右'], ['side', '侧面'], ['back', '车尾']], 5)) + row('下一个路口', '高德地图导航时显示转向和距离', sw('', s.clusterNav !== 'off', 'navOn')) : '')
+    + (full ? opt('三维车', pick('carView', s.carView || '', [['', '跟主题'], ['fl', '车头朝左'], ['fr', '车头朝右'], ['side', '侧面'], ['back', '车尾']], 5)) + row('下一个路口', '用高德地图车机版导航时显示转向和距离', sw('', s.clusterNav !== 'off', 'navOn')) : '')
     + row('充电画面', '停着充电时自动换过去，拔枪或者开走就换回来', sw('', s.charge !== false, 'chargeOn'))
     + (wall > 1 ? row('背景动起来', S.wall && s.motion === true ? '现在没有动：' + S.wall : '放一小段循环的动画', sw('motion', s.motion === true)) : '')
     + (wall && full ? '<div class=opt>' + lvl('wallDim', '背景压暗', 0, .6, .05, s.wallDim || 0) + '</div>' : '')

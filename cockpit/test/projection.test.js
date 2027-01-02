@@ -169,6 +169,14 @@ test('地图应用没了：车又走出两百米，离路口的米数还不变�
   assert.ok(d.nav.on);
 });
 
+test('车上自带的高德只给几点到：到达时间有，不算在导航，转向一样也不画', () => {
+  const feed = signals(), d = feed({gear: 'D5', speed: 72, navEta: '16:35'});
+  assert.deepEqual([d.nav.eta, d.nav.on, d.nav.time, d.nav.left], ['16:35', false, null, null]);
+  /* 公版在导航时，照它的剩余时间算 */
+  const e = feed({navIcon: 3, navDist: 200, navTime: 600, navEta: '99:99'}).nav; assert.ok(e.on && /^\d\d:\d\d$/.test(e.eta) && e.eta !== '99:99', e.eta);
+  assert.equal(feed({navTime: null, navEta: null}).nav.eta, null);
+});
+
 test('合起来的 G 值：左右那一份是算的，不知道方向盘就不写', () => {
   const feed = signals(), on = (v, sec) => { let d; for (let i = 0; i < sec * 20; i++) d = feed(v, {}, 50); return d; };
   assert.equal(feed({}).gs, null);

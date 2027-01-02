@@ -231,6 +231,16 @@ test('水温、油温：一行一个，窄了换短名字，变色和提醒跟�
   assert.match(all(t({coolant: 88}, 'status', 400, 28)), /续航.*水温 88°/); assert.match(all(t({coolant: 108}, 'status', 400, 28)), /^水温偏高 108°$/); assert.match(all(t({coolant: 115}, 'status', 400, 28)), /水温过高，靠边停车/);
 });
 
+test('车上自带的高德只给几点到：写几点到，不写没有的转向、路程和时间', () => {
+  const own = eta => drive(Object.assign({}, noNav, {navEta: eta, coolant: 88})), t = (which, k, w, h, p = {}) => { const g = pen(); own('16:35'); Parts.draw(g, {k, x: 0, y: 0, w, h, p}, Live.D, 'clean', '', Object.assign({}, S, {which})); return all(g.said); };
+  assert.match(t('hud', 'status', 400, 28), /^16:35 到.*水温 88°$/); assert.equal(t('hud', 'eta', 110, 60), '16:35 到'); assert.equal(t('hud', 'nav', 86, 128), '');
+  assert.match(t('cluster', 'status', 676, 70), /^16:35 到.*水温 88°$/); assert.equal(t('cluster', 'eta', 300, 110), '16:35 到'); assert.equal(t('cluster', 'nav', 430, 130), '16:35 到');
+  /* 仪表的“导航”那一份：有提醒时让开 */
+  const l = Templates.get('cluster', 'navi'), shown = fix => { drive(Object.assign({}, noNav, {navEta: '16:35'}, fix)); return l.items.map(it => { const g = pen(); Parts.draw(g, it, Live.D, l.skin, l.c, Object.assign({}, S, {which: 'cluster'})); return all(g.said); }).join('|'); };
+  assert.match(shown(), /16:35 到/); assert.doesNotMatch(shown({dT: 1}), /16:35/); assert.match(shown({dT: 1}), /尾门未关/);
+  for (const k of ['nav', 'eta', 'status']) { const key = eta => { own(eta); return Parts.all[k].key(Live.D, {}, S); }; assert.notEqual(key('16:35'), key('16:36'), k + ' 换了时间没有重画'); }
+});
+
 test('让位、出来、换词的那一刻都会重画', () => {
   const key = p => Parts.all.power.key(Live.D, p, S), num = {s: 'num', rest: 'alert'};
   drive({cam: null}); const a = key(num), b = key({only: 'park'}); drive({cam: null, dT: 1}); assert.notEqual(key(num), a); assert.equal(key({only: 'park'}), b);

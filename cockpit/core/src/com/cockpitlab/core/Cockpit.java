@@ -355,6 +355,7 @@ public final class Cockpit {
         use(pf.up());
         pose.second(pf.up());
         amap.tick(pf.up());
+        amap.own(live, pf.up());
         if (oemHud.turned(Json.obj(prefs.raw("web")), live.get("hudFw"), pf.up())) live.settings(web());
         if (backAt > 0 && pf.up() - backAt > BACK_WAIT) { backAt = 0; comeBack(); }
         if (bench.step(pf.up())) benchNext();

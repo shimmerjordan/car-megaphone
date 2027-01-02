@@ -237,7 +237,7 @@ final class CarTests {
                 for (Rule r : f.all()) if (!r.guess) sure.add(r.what);
                 for (Sig s : List.of(Sig.SPEED, Sig.RPM, Sig.SOC, Sig.FUEL, Sig.RANGE, Sig.ODO, Sig.OUTPUT, Sig.IGNITION, Sig.COOLANT, Sig.OUT_TEMP)) yes(sure.contains(What.of(s.key)), "没有 " + s.label);
                 // 后备的前面一定有主要的，不然永远排在后面
-                for (Rule r : f.lines) yes(f.follow.contains(r.prog) || f.first.contains(r.prog) || r.spare || List.of("HMI").contains(r.prog), r.prog + " 平时不跟着读");
+                for (Rule r : f.lines) yes(f.follow.contains(r.prog) || f.first.contains(r.prog) || r.spare, r.prog + " 平时不跟着读");
                 Map<String, Object> index = Json.obj(Json.arr(Json.parse(Files.readString(Path.of("cars/index.json")))).get(0));
                 eq(f.id, index.get("id"));
                 eq(f.name, index.get("name"));

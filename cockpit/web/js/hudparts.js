@@ -4,7 +4,7 @@
    每个组件 {has(D, p, S) 有没有东西可画, draw(g, w, h, D, L, p, S), key 数变了才重画，不写就用 parts.js 里那个}，这里没有的用 parts.js 里的画法。 */
 'use strict';
 (function () {
-  const {T, Z, fit, zfit, glow, sty, zf, num, fields, EYE, lean, SIDE, BACK, carTop, laneArrow, WHEN} = Parts.kit, FIELD = Parts.FIELD, A = Parts.all;
+  const {T, Z, fit, zfit, glow, sty, zf, num, fields, EYE, lean, SIDE, BACK, carTop, laneArrow, WHEN, bare, only} = Parts.kit, FIELD = Parts.FIELD, A = Parts.all;
   const on = (k, has, draw, key) => { A[k].glass = {has, draw, key}; }, yes = () => true, cl = (v, a, b) => Math.max(a, Math.min(b, v));
   const han = s => /[\u4e00-\u9fff]/.test(s), known = s => s != null && s !== '' && s !== '--';
   /* 写一段字，有汉字就换成样式里的中文字体；wide 是它有多宽。量字很慢，量过的记下来；字体晚到时 P2.flush() 会清掉 */
@@ -128,6 +128,7 @@
     });
   });
   on('eta', D => D.nav.eta, (g, w, h, D, L) => {
+    if (bare(D.nav)) return only(g, w, h, L, D.nav.eta);
     const n = D.nav, l = trim([n.left != null && n.time != null && [[P2.dist(n.left), 18], [P2.time(n.time), 18, null, 8]], n.lamps != null && [['还有 ' + n.lamps + ' 个红绿灯', 18]]], l => h - l.length * 23 > 24 && l.every(q => line(g, L, q) <= w)).filter(q => h > 46 && line(g, L, q) <= w), H = h - l.length * 23; T(g, L, n.eta, w / 2, H / 2, fit(g, L, '88:88', w * .94, H * .94), L.tx, glow(L, L.ac, 8)); l.forEach((q, i) => line(g, L, q, w / 2, H + 23 * i + 18, 'c'));
   });
   const two = (g, L, x, w, h, a, b, col) => { const z = Math.max(18, h * .5), k = Math.max(16, h * .34), up = b && h >= z * .8 + k; T(g, L, a, x, up ? h * .3 : h / 2, z, col || L.tx, {a: 'l', max: w - x}); if (up) Z(g, L, b, x, h * .77, k, L.tx, {a: 'l', max: w - x}); };
@@ -190,7 +191,7 @@
   on('clock', yes, function (g, w, h, D, L, p, S) { const s = sty(this, p), d = s === 'date' && h >= 46; if (s === 'hand') return this.draw(g, w, h, D, L, p, S); const k = d ? cl(h * .26, 16, 24) : 0, H = h - k * 1.2; T(g, L, D.clock, w / 2, H * .53, fit(g, L, '88:88', w * .96, H * .98), L.tx, glow(L, L.ac, 8)); if (d) Z(g, L, D.date, w / 2, h - k * .6, k, L.tx, {max: w}); });
   on('status', (D, p, S) => !p.hush || WHEN.alert(D, S), (g, w, h, D, L, p, S) => {
     const n = S.nav(), z = Math.max(18, Math.min(h * .72, w * .07)), join = (l, m) => trim(l, l => wide(g, L, l.join('   '), z) <= m).join('   '); if (D.warn.length) { const t = join(D.warn.slice(0, 3), w - h), x = (w - Math.min(w - h, wide(g, L, t, z)) - h * .9) / 2; P2.icon(g, 'warn', x + h * .36, h / 2 - 1, h * .76, L.bad); Z(g, L, t, x + h * .9, h / 2 + 1, z, L.bad, {a: 'l', max: w - h}); return; }
-    const e = n && n.eye && n.eye.d < 1000 ? n.eye : null, hi = D.temps.filter(q => q.hot && q.lv === 'warn')[0], wt = D.water != null && '水温 ' + D.temps[0].t; Z(g, L, join(e ? ['前面 ' + P2.dist(e.d) + ' ' + (EYE[e.k] || '拍照') + (e.v ? ' 限 ' + e.v : '')] : hi ? [hi.name + '偏高 ' + hi.t] : n && n.eta ? [n.eta + ' 到', n.lamps && '还有 ' + n.lamps + ' 个红绿灯', wt] : [D.range != null && '续航 ' + num(D.range) + ' km', wt, D.out != null && '车外 ' + Math.round(D.out) + '°'], w), w / 2, h / 2 + 1, z, e ? L.a2 : hi ? P2.heat(hi) : L.tx, {max: w});
+    const e = n && n.eye && n.eye.d < 1000 ? n.eye : null, hi = D.temps.filter(q => q.hot && q.lv === 'warn')[0], wt = D.water != null && '水温 ' + D.temps[0].t; Z(g, L, join(e ? ['前面 ' + P2.dist(e.d) + ' ' + (EYE[e.k] || '拍照') + (e.v ? ' 限 ' + e.v : '')] : hi ? [hi.name + '偏高 ' + hi.t] : D.nav.eta ? [D.nav.eta + ' 到', D.nav.lamps && '还有 ' + D.nav.lamps + ' 个红绿灯', wt] : [D.range != null && '续航 ' + num(D.range) + ' km', wt, D.out != null && '车外 ' + Math.round(D.out) + '°'], w), w / 2, h / 2 + 1, z, e ? L.a2 : hi ? P2.heat(hi) : L.tx, {max: w});
   });
   /* 够宽就名字在左、数在右，一行一个；窄的名字在上、数在下。先挑有数的，放不下的不写 */
   on('data', (D, p) => fields(p).some(k => known(FIELD[k][2](D))), function (g, w, h, D, L, p) {

@@ -53,8 +53,12 @@ final class Sources implements LocationListener, SensorEventListener {
         gps();
         tilt();
         app.registerReceiver(amap, new IntentFilter(Amap.ACTION));
+        IntentFilter f = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
+        f.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        f.addDataScheme("package");
+        app.registerReceiver(apps, f);
         amapOn = true;
-        c.source(AMAP, "等高德开始导航");
+        map();
         player.start();
         files();
     }
@@ -80,7 +84,7 @@ final class Sources implements LocationListener, SensorEventListener {
         gpsOff();
         sm.unregisterListener(this);
         tiltOn = false;
-        if (amapOn) app.unregisterReceiver(amap);
+        if (amapOn) { app.unregisterReceiver(amap); app.unregisterReceiver(apps); }
         amapOn = false;
     }
 
@@ -183,6 +187,14 @@ final class Sources implements LocationListener, SensorEventListener {
     @Override public void onAccuracyChanged(Sensor s, int a) { }
 
     // ------------------------------------------------------------ 高德车机版的标准广播
+
+    /** 装没装高德地图车机版。车上自带的那个不算，它不往外发 */
+    private void map() { c.amap.installed(app.getPackageManager().getLaunchIntentForPackage(Amap.APP) != null); }
+
+    /** 别的应用装上了、卸掉了 */
+    private final BroadcastReceiver apps = new BroadcastReceiver() {
+        @Override public void onReceive(Context x, Intent i) { if (i.getData() != null && Amap.APP.equals(i.getData().getSchemeSpecificPart())) map(); }
+    };
 
     private final BroadcastReceiver amap = new BroadcastReceiver() {
         @Override public void onReceive(Context x, Intent i) {

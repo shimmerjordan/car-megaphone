@@ -6,16 +6,20 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
  * 高德车机版往外发的导航广播：转向、车道、红绿灯读秒、路况、电子眼、服务区。
  * 任何应用都能冒充它发，所以每个数都查范围，看不懂的丢掉。位置、路名、目的地不写进日志。
+ * 车上自带的那个高德不发，只知道它在不在导航、几点到，见 {@link #own}。
  */
 public final class Amap {
-    public static final String SRC = "高德", ACTION = "AUTONAVI_STANDARD_BROADCAST_SEND";
+    public static final String SRC = "高德", ACTION = "AUTONAVI_STANDARD_BROADCAST_SEND", APP = "com.autonavi.amapauto";
     /** 它只在有变化时才发，等红灯时可以很久不响；一分钟还有一次心跳。这么久什么都没有才算没了 */
     static final long QUIET = 150000;
+    /** 自带的在导航时，几点到隔一秒写一次，见过隔半分钟的 */
+    private static final long GONE = 90000;
     private static final int NONE = Integer.MIN_VALUE;
 
     public interface Out {
@@ -30,7 +34,9 @@ public final class Amap {
     /** 现在显示着的，心跳来了照原样再报一遍 */
     private final Map<Object, Object> shown = new LinkedHashMap<Object, Object>();
     private long heard, lights;
-    private String said = "";
+    /** 公版装了没有；它最近说的，没说过是 null；自带的说几点到，没在导航是 null */
+    private boolean has = true;
+    private String word, eta, said = "";
 
     public Amap(Out out) { this.out = out; }
 
@@ -84,6 +90,13 @@ public final class Amap {
     }
 
     private void say(String t) {
+        word = t;
+        tell();
+    }
+
+    /** 自带的在导航就写它，这时公版一定没在导航。不然写公版最近说的，没说过就写装没装 */
+    private void tell() {
+        String t = eta != null ? "自带的高德在导航，只有几点到；转向要用高德地图车机版" : word != null ? word : has ? "等高德地图车机版开始导航" : "没装高德地图车机版，装上才有转向";
         if (t.equals(said)) return;
         said = t;
         out.state(t);
@@ -107,8 +120,28 @@ public final class Amap {
 
     /** 每秒来一次：太久没有声音就收掉 */
     public synchronized void tick(long now) {
-        if (heard > 0 && now - heard > QUIET && !shown.isEmpty()) { clear(); say("等高德开始导航"); }
+        if (heard > 0 && now - heard > QUIET && !shown.isEmpty()) { clear(); say(null); }
         if (lights > 0 && now > lights) { lights = 0; drop("light", "lights"); }
+    }
+
+    /** 公版装了没有。开头说一次，装上、卸掉再说 */
+    public synchronized void installed(boolean yes) {
+        has = yes;
+        if (!yes) { clear(); word = null; }
+        tell();
+    }
+
+    /**
+     * 车上自带的高德：转向它只给仪表和 HUD，别的应用拿不到，仪表的日志里只有在不在导航、几点到。每秒看一次，公版在导航时不用它。
+     */
+    public synchronized void own(Live l, long now) {
+        Object on = l.get("mapOn"), at = l.get("mapEta");
+        boolean yes = on instanceof Long && (Long) on == 1 && at instanceof Long && now - l.at("mapEta") < GONE && !shown.containsKey(Sig.NAV_ICON);
+        String t = yes ? String.format(Locale.US, "%02d:%02d", (Long) at / 60, (Long) at % 60) : null;
+        if (t == null ? eta == null : t.equals(eta)) return;
+        eta = t;
+        if (t == null) out.drop("navEta"); else out.json("navEta", t);
+        tell();
     }
 
     private void clear() { drop(shown.keySet().toArray()); }

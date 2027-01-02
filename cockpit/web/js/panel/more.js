@@ -4,7 +4,7 @@
 (function () {
   const {min, floor} = Math, {n, vl, RE} = K, {size, cls, lim} = Mods, btn = (act, h, c) => `<button data-do="${K.esc(act)}"${c ? ` class="${c}"` : ''}>${h}</button>`;
 
-  /* ---- 导航：下一个路口。没在导航时写车速和限速，给三个键去开始导航。要另外装高德车机版，车上自带的那个不往外说 */
+  /* ---- 导航：下一个路口。没在导航时写车速和限速，给三个键去开始导航。要另外装高德车机版，车上自带的那个只读得到几点到 */
   const MAP = 'com.autonavi.amapauto';
   Mods.nav = m => {
     /* 矮的一排；宽的左图右字；窄的图和距离在上；竖长的从上往下 */
@@ -14,10 +14,13 @@
     const r = K.fill(m.e, `<div class="go no" data-r=go>${box}</div><div class=tx><div class=ds><b class=nu data-r=d>--</b><i class=un data-r=du></i><span class=wd data-r=wd></span></div><div class=rd data-r=rd></div>`
       + `${big ? '<div class=ex data-r=ex><div class="lns no" data-r=ln></div><div class="lt no" data-r=lt><i></i><b data-r=ls></b></div><div class="ey no" data-r=ey><span class=limit data-r=ev></span><span data-r=ed></span></div><div class="nx no" data-r=nx></div></div>' : ''}<div class=en><span>到达 <b data-r=eta>--</b></span><span>还要 <b data-r=ti>--</b></span><span>剩余 <b data-r=le>--</b></span></div></div></div>`
       + `<div class=idle data-r=idle>${box.replace(' data-r=tu', '')}${K.road()}</div><div class=tx><div class=ds><b class=nu data-r=v>--</b><i class=un>km/h</i><div class="limit no" data-r=il></div></div><div class=rd data-r=cu></div><div class="lb tip" data-r=tip>没有在导航</div>${big ? `<div class="maps no" data-r=maps>${btn('map:home', '回家')}${btn('map:work', '去公司')}${room > 5.9 ? btn('map:', '打开高德') : ''}</div>` : ''}</div></div>`);
-    const G = K.mega(), have = l => { const yes = !G || l.some(a => a.id === MAP); if (r.maps) { r.maps.show(yes); r.tip.show(!yes); } if (!yes && room > 7.8) r.tip.set('装上高德地图车机版，导航时这里显示下一个路口'); }, look = () => { Mods.apps.list().then(have, () => {}); }; look();
-    let icon = null, lanes = null; const R = (q, t) => q.fit(t, tw, big ? .84 * z : .5, big ? .46 : .34);
+    /* 最后一行。own 是自带的高德说的几点到，有它就收起那几个键 */
+    const G = K.mega(), long = room > 8.8 || big && room > 4.6; let yes = null, icon = null, lanes = null;
+    const foot = own => { if (r.maps) { r.maps.show(yes && !own); r.tip.show(!yes || own); } r.tip.set(own ? (room > 4.6 ? '自带的高德在导航，' : '') + own + ' 到' + (long ? '。转向要用高德地图车机版' : '') : yes !== false ? '没有在导航' : long ? '装上高德地图车机版才有路口，自带的高德读不到' : '要装高德地图车机版'); };
+    const look = () => { Mods.apps.list().then(l => { yes = !G || l.some(a => a.id === MAP); }, () => {}); }; look();
+    const R = (q, t) => q.fit(t, tw, big ? .84 * z : .5, big ? .46 : .34);
     return {f(D) {
-      const N = D.nav, on = N.on; r.go.show(on); r.idle.show(!on); if (!on) { r.v.set(D.kmh).on('bad', D.over); r.il.show(D.limit).set(D.limit || ''); r.cu.show(N.cur); R(r.cu, N.cur || ''); return; }
+      const N = D.nav, on = N.on; r.go.show(on); r.idle.show(!on); if (!on) { foot(N.time == null && N.eta); r.v.set(D.kmh).on('bad', D.over); r.il.show(D.limit).set(D.limit || ''); r.cu.show(N.cur); R(r.cu, N.cur || ''); return; }
       if (N.icon !== icon) { icon = N.icon; r.tu.html(K.SIGN[icon] ? `<div class=sgn>${K.SIGN[icon]}</div>` : K.turn(icon, big)); r.wd.set(K.TURN[icon] || '直行'); } const d = K.far(N.dist), word = r.wd.v || '', left = (kind === 'tall' ? m.w - a - .5 : tw - (K.em(d[0]) * 1.07 + K.em(d[1]) * .34) * f - .7) / (K.em(word) + .1); r.d.set(d[0]); r.du.set(d[1]); if (big) r.wd.css('font-size', RE(min(.6, left))).on('no', left < .34);
       const out = N.exit || N.round; R(r.rd, (N.road || '--') + (out && typeof out !== 'object' ? `  ${/\d$/.test(out) ? '出口 ' + out : out}` : '')); r.le.mix(K.far(N.left).join(' ')); r.ti.mix(K.span(N.time)); r.eta.set(N.eta || '--'); if (!big) return;
       if (N.lanes !== lanes) { lanes = N.lanes; r.ln.show(lanes && lanes.length).html(lanes ? lanes.map(K.lane).join('') : ''); } const q = D.light; r.lt.show(q); if (q) { r.lt.on('red', q.c === 'red').on('green', q.c === 'green').on('yellow', q.c === 'yellow'); r.ls.set(q.s == null ? '' : q.s); }

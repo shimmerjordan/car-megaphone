@@ -54,6 +54,9 @@ final class BoardTests {
         return m;
     }
 
+    /** 仪表那个程序写的一行，开头到方括号为止；自带的高德在导航时，来源那一行写的话 */
+    private static final String OWN = "Nov 05 09:41:11.120                     HMI.471110                  HMI      0  [KanziAlwaysOn.inc]", ONLY = "自带的高德在导航，只有几点到；转向要用高德地图车机版";
+
     static final String LANES = "{\"drive_way_enabled\":true,\"drive_way_size\":5,\"drive_way_info\":[{\"drive_way_number\":0,\"drive_way_lane_Back_icon\":\"16\",\"trafficLaneAdvised\":true},"
             + "{\"drive_way_lane_Back_icon\":37,\"trafficLaneAdvised\":\"true\"},{\"drive_way_lane_Back_icon\":\"4\",\"trafficLaneAdvised\":false},{\"drive_way_lane_Back_icon\":\"88\",\"trafficLaneAdvised\":true}]}";
 
@@ -485,7 +488,7 @@ final class BoardTests {
                 eq(2, b.v.get("navIcon"));
                 a.tick(291000);
                 eq("{}", b.v.toString());
-                eq("[正在导航, 等高德开始导航]", b.said.toString());
+                eq("[正在导航, 等高德地图车机版开始导航]", b.said.toString());
             });
             g.test("乱七八糟的内容不出错也不显示", () -> {
                 Board b = new Board();
@@ -495,6 +498,99 @@ final class BoardTests {
                 for (Map<String, Object> m : Arrays.asList(msg(13012, "EXTRA_DRIVE_WAY", "{坏的"), msg(13012), msg(13012, "EXTRA_DRIVE_WAY", new String(big)), msg(13011, "EXTRA_TMC_SEGMENT", "[1,2]"), msg(60073, "trafficLightStatus", "红"), msg(60073, "lightsData", "{}"),
                         msg(10019, "EXTRA_STATE", "x"), turn(-5, -9), turn(2, Integer.MAX_VALUE, "NEXT_ROAD_NAME", 5, "ROUTE_REMAIN_DIS", -3, "ROUTE_REMAIN_TIME", Double.NaN), msg(99999), Json.map("x", 1), Json.map("KEY_TYPE", "10001"))) a.got(m, 1000);
                 for (String k : b.v.keySet()) yes(k.equals("navIcon") || k.equals("navCur"), "显示了 " + b.v);
+            });
+            g.test("车上自带的高德：日志里读得到在不在导航、几点到", () -> {
+                Logs p = new Logs();
+                LiveTests.Got o = new LiveTests.Got();
+                p.feed(OWN + "[6510] times=10:05", 1000, false, o);
+                p.feed(OWN + "[6306] tbtstate=1", 1010, false, o);
+                eq("{mapEta=605.0, mapOn=1.0}", o.v.toString());
+                // 2 是没有路线、只写着车道，4 是导航结束
+                for (String[] s : new String[][]{{"2", "0.0"}, {"3", "1.0"}, {"4", "0.0"}, {"1", "1.0"}, {"0", "0.0"}}) {
+                    p.feed(OWN + "[6306] tbtstate=" + s[0], 2000, false, o);
+                    eq(s[0] + " " + s[1], s[0] + " " + o.v.get("mapOn"));
+                }
+                p.feed(OWN + "[6510] times=00:07", 3000, false, o);
+                eq(7.0, o.v.get("mapEta"));
+                // 刚接上时看的旧日志：在不在导航算数，几点到等新写的
+                Logs q = new Logs();
+                LiveTests.Got n = new LiveTests.Got();
+                q.feed(OWN + "[6510] times=10:05", 1000, true, n);
+                q.feed(OWN + "[6306] tbtstate=3", 1000, true, n);
+                q.caughtUp(1000, n);
+                eq("{mapOn=1.0}", n.v.toString());
+            });
+            g.test("车上自带的高德：只有几点到；公版在导航时听公版的，结束了、没声音了就收回", () -> {
+                Board b = new Board();
+                Amap a = new Amap(b);
+                Live l = new Live("试");
+                a.installed(true);
+                // 没在导航时那一行写的是现在几点，不能当成几点到
+                l.give("mapOn", 0.0, 1000, false);
+                l.give("mapEta", 605.0, 1000, false);
+                a.own(l, 1000);
+                eq("{}", b.v.toString());
+                l.give("mapOn", 1.0, 2000, false);
+                a.own(l, 2000);
+                eq("{navEta=\"10:05\"}", b.v.toString());
+                a.got(turn(2, 420), 3000);
+                a.own(l, 3000);
+                yes(b.v.containsKey("navIcon") && !b.v.containsKey("navEta"), "两边的混在一起了：" + b.v);
+                a.got(msg(10019, "EXTRA_STATE", 9), 4000);
+                a.own(l, 4000);
+                eq("{navEta=\"10:05\"}", b.v.toString());
+                eq("[等高德地图车机版开始导航, " + ONLY + ", 正在导航, 导航结束, " + ONLY + "]", b.said.toString());
+                // 那一行隔一秒写一次，见过隔半分钟的
+                a.own(l, 1000 + 89000);
+                eq("{navEta=\"10:05\"}", b.v.toString());
+                a.own(l, 1000 + 91000);
+                eq("{}", b.v.toString());
+                l.give("mapEta", 3.0, 100000, false);
+                a.own(l, 100000);
+                eq("{navEta=\"00:03\"}", b.v.toString());
+                l.give("mapOn", 0.0, 101000, false);
+                a.own(l, 101000);
+                eq("{}", b.v.toString());
+                // 日志断了，或者换了车型配置
+                l.give("mapOn", 1.0, 102000, false);
+                a.own(l, 102000);
+                l.drop("mapOn");
+                a.own(l, 103000);
+                eq("{}", b.v.toString());
+            });
+            g.test("没装公版就写没装；装上、卸掉马上改，正在导航时不改", () -> {
+                Board b = new Board();
+                Amap a = new Amap(b);
+                a.installed(false);
+                a.installed(false);
+                a.installed(true);
+                a.got(turn(2, 420), 1000);
+                a.installed(true);
+                eq("[没装高德地图车机版，装上才有转向, 等高德地图车机版开始导航, 正在导航]", b.said.toString());
+                // 正在导航时卸掉：剩下的转向一起收回
+                a.installed(false);
+                eq("{} 没装高德地图车机版，装上才有转向", b.v + " " + b.said.get(b.said.size() - 1));
+                // 改过包名的公版也发一样的广播，照收
+                a.got(turn(3, 200), 3000);
+                eq("正在导航", b.said.get(b.said.size() - 1));
+            });
+            g.test("车上自带的高德：跟着日志走，页面上只多一个几点到，导航结束就没有", () -> {
+                try (FakeQnx f = new FakeQnx(0, false)) {
+                    f.log("HMI.471110", "HMI", "[KanziAlwaysOn.inc][6510] times=09:41");
+                    Sim s = LiveTests.linked(f);
+                    Cockpit c = s.app();
+                    await("跟着读日志", 8000, () -> f.ran.stream().anyMatch(x -> x.endsWith(" -W")));
+                    f.log("HMI.471110", "HMI", "[KanziAlwaysOn.inc][6510] times=10:05");
+                    f.log("HMI.471110", "HMI", "[KanziAlwaysOn.inc][6306] tbtstate=3");
+                    await("几点到", 5000, () -> "10:05".equals(c.live.get("navEta")));
+                    eq(ONLY, c.sources().get("高德").state);
+                    yes(c.live.get("navIcon") == null && Double.isNaN(c.truth.num(Sig.NAV_ICON, c.pf.up())), "没有转向，却当成有了");
+                    f.log("HMI.471110", "HMI", "[KanziAlwaysOn.inc][6510] times=09:52");
+                    f.log("HMI.471110", "HMI", "[KanziAlwaysOn.inc][6306] tbtstate=4");
+                    await("收回", 5000, () -> c.live.get("navEta") == null);
+                    eq("等高德地图车机版开始导航", c.sources().get("高德").state);
+                    s.quit();
+                }
             });
             g.test("接在核心上：信号表和网页数据表都有，结束后都没有", () -> {
                 Sim s = UiTests.sim();

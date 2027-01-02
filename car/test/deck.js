@@ -109,6 +109,7 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await press(on('theme', 'race'));
       await webbed({theme: 'race', cluster: ''}, '点一张主题就换');
       check(await h() === '赛道' && await word('.looks .cur') === '赛道', '名字和亮着的跟着换');
+      await press(on('tpl', 'navi')); await webbed({cluster: 'navi'}, '点“导航”这一份'); check(await wait(`/转向、车道、红绿灯要用高德地图车机版导航/.test($('.side .scroll').textContent)`), '写明转向从哪个地图来'); await sleep(300); await shot('deck-navi');
       await press(on('tpl', 'scene'));
       await webbed({cluster: 'scene'}, '点一份自由排版也换');
       check(/^大表盘/.test(await h()) && /赛道/.test(await h()), '写着背景用的哪套主题', await h());
@@ -381,7 +382,7 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await line('仪表用哪块屏'); check(/屏 2/.test(await sheet()) && /屏 3/.test(await sheet()), '能换一块屏'); await press('#sheet ' + on('one', 3)); check((await last('pick')).display === 3 && (await last('pick')).out === 'cluster', '换的是仪表那块'); await change('S.outs[0].pick=2');
       await change(`S.draw=''`); await wait('S.draw===""'); await press(on('drawBy', 'old')); check((await last('draw')).v === 'old', '能换旧版的画法'); await line('视频换一种放法'); await webbed({videoOld: true}, '视频能换一种放法'); await line('恢复原厂画面'); check(await count('restoreAll') === 1, '恢复原厂画面');
       /* 导航和音乐 */
-      await item('nav'); await shot('deck-nav'); await line('联网找歌词'); check((await last('lrc')).on === true, '联网找歌词要自己开'); await line('高德地图'); check(/9\.5/.test(await sheet()), '说明要哪一版高德'); await key('知道了');
+      await item('nav'); await change(`S.sources.push({name:'高德',state:'自带的高德在导航，只有几点到；转向要用高德地图车机版'})`); check(await wait(`/只有几点到；转向要用高德地图车机版/.test($('.scroll').textContent)`), '写着高德给了什么、还差什么'); await shot('deck-nav'); await line('联网找歌词'); check((await last('lrc')).on === true, '联网找歌词要自己开'); await change(`S.song.last='没找到：小城灯火 / 陈小雨（3:43）'`); check(await wait(`/没找到：小城灯火 \\/ 陈小雨（3:43）/.test($('.scroll').textContent)`), '写着找的是哪一首、找到没有'); await line('高德地图'); check(/9\.5/.test(await sheet()) && /自带的高德/.test(await sheet()), '说明要哪一版高德，自带的为什么不行'); await key('知道了');
       await clean('设置');
     },
 

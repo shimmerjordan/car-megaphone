@@ -254,6 +254,7 @@ def play(t, url, shots):
 
     print('长按，拼')
     t.js("T.Live.demo(true, 'park'); T.Live.fix = {gear: 'P', speed: 0}; 1"); t.till('!T.Panel.moving()'); t.js("T.Panel.show('city', 0, true)"); quiet()
+    tip = "T.text('.m-nav [data-r=tip]')"; t.js("T.Live.fix = {gear: 'P', speed: 0, navEta: '23:58'}; 1"); sure("!T.shown('.m-nav .maps') && " + tip + ".includes('23:58 到')", '车上自带的高德在导航：写几点到，收起“回家”“去公司”', tip); t.js("T.Live.fix = {gear: 'P', speed: 0, navEta: null}; 1"); sure("T.shown('.m-nav .maps')", '它不导航了，那几个键又出来')
     clear(); t.tap('.m-nav [data-do="map:home"]'); check(did('map', 1) == [['home']] and t.js("!T.shown('.m-nav [data-r=tip]')"), '没在导航，点“回家”', did('map')); t.press(t.part('nav', .15, .5)); check(did('map', 2) == [['home'], ['']], '点导航的别处，打开地图', did('map'))
     t.press(t.part('nav'), 620); sure('T.ed() && !T.Panel.G.mode', '停着长按，进了编辑，松手还在', '[T.ed(), T.Panel.G.mode]')
     sure("T.bad() === ''", '刚进来，位置都对', 'T.bad()'); a = t.part('clock')  # 缩小完、站稳了，再量一格多大
@@ -375,7 +376,7 @@ def odd(t, url, shots):
         print('换走再回来')
         ready(); t.touch('touchStart', t.part('clock')); t.rest(150); t.js('T.w.panelHold(true); 1'); t.rest(600); check(not t.js('T.ed()'), '手指按着时换走了：藏起来以后不会自己进编辑'); t.touch('touchEnd'); t.js('T.w.panelHold(false); 1'); alive('回来照样能翻页')
         ready(); t.js('T.was = T.Panel.page().e; T.w.panelHold(true); 1'); high(900); high(H); t.js('T.w.panelHold(false); 1'); t.rest(200); check(t.js('T.was === T.Panel.page().e'), '没人看时窗口变小又变回来：不用重画')
-        ready(more='&noamap'); gone = t.till("!T.shown('.m-nav .maps')", 5); t.js('lots.push(amap); T.w.panelHold(true); (d => { T.w.Date.now = () => d() + 61000; })(T.w.Date.now.bind(T.w.Date)); T.w.panelHold(false); 1'); check(gone and t.till("T.shown('.m-nav .maps')", 5), '去装了高德再回来：“回家”“去公司”出来了')
+        ready(more='&noamap'); gone = t.till("!T.shown('.m-nav .maps') && /装.*高德地图车机版/.test(T.text('.m-nav [data-r=tip]'))", 5); t.js('lots.push(amap); T.w.panelHold(true); (d => { T.w.Date.now = () => d() + 61000; })(T.w.Date.now.bind(T.w.Date)); T.w.panelHold(false); 1'); check(gone and t.till("T.shown('.m-nav .maps')", 5), '没装高德就写要装哪个；装了再回来，“回家”“去公司”出来了')
         ready(); Site.pics = []; t.open(url, where('park')); t.till("T.shown('.m-photo .nop')"); t.js('T.w.panelHold(true); 1'); Site.pics = pics; t.js('T.w.panelHold(false); 1'); check(t.till("!T.shown('.m-photo .nop') && !!T.d.querySelector('.m-photo .ph img')", 5), '去“设置”加了照片再回来：看得到')
 
     def early():
@@ -435,7 +436,7 @@ def fit(t, url):
     bad, full, only = 0, bool(os.environ.get('FULL')), os.environ.get('ONLY')
     for w, h, rem, where in SIZES:
         t.call('Emulation.setDeviceMetricsOverride', width=w, height=h, deviceScaleFactor=1, mobile=False)
-        for what, fix, why in (('平常', {}, ['']), ('数很大、名字和说明很长', LONG, WHY), ('没给权限、没在放歌', {'title': '', 'artist': ''}, ['先在“影像”里打开“环视摄像头”'])):
+        for what, fix, why in (('平常，停着时车上自带的高德在导航', {'navEta': '23:58'}, ['']), ('数很大、名字和说明很长', LONG, WHY), ('没给权限、没在放歌', {'title': '', 'artist': ''}, ['先在“影像”里打开“环视摄像头”'])):
             Site.deny = not fix.get('title', 1); t.js('window.old = 1'); t.call('Page.navigate', url=f'{url}/web/panel.html?demo=drive&at=26&dark=1&style=paper&fix={urllib.parse.quote(json.dumps(fix))}' + (f'&rem={rem}' if rem else ''))
             if not t.till("!window.old && document.readyState === 'complete' && typeof Panel === 'object' && !!Panel.page()", 90): raise RuntimeError('页面打不开')
             for look, name in [x for x in ((LOOK, ''), (EACH, '，每种模块的每种大小')) if x[0] is LOOK and not only or x[0] is EACH and (full or rem)]:

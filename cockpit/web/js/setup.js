@@ -36,7 +36,7 @@ const PAGES = {
     + row('恢复原厂画面', '收回仪表和 HUD，清掉残影', btn('恢复', 'restoreAll'))],
   nav: ['way', '导航和音乐', () => { const q = source('高德'); return q ? q.state : '没有在导航'; }, () => '路口、红绿灯、歌名和歌词', () => {
     const am = source('高德'), mu = source('音乐'), g = S.song || {};
-    return row('高德地图', am ? am.state : '等高德开始导航', btn('说明', 'navInfo')) + row('歌名和歌词', mu ? mu.state : '还没有播放', mu && mu.action ? btn(esc(mu.action), 'mend', '音乐', 'hi') : '')
+    return row('高德地图', am ? am.state : '等高德地图车机版开始导航', btn('说明', 'navInfo')) + row('歌名和歌词', mu ? mu.state : '还没有播放', mu && mu.action ? btn(esc(mu.action), 'mend', '音乐', 'hi') : '')
       + row('联网找歌词', '播放器不给歌词时，按歌名到 lrclib.net 找', sw('lrc', g.online, 'flip'));
   }],
   car: ['car', '我的车', () => carName(S.set.car), () => '仪表、HUD 和面板上的三维车', carPage],
@@ -130,7 +130,7 @@ Object.assign(DO, {
   screen: o => Sheet.open({id: 'screen', title: (o === 'hud' ? 'HUD ' : '仪表') + '用哪块屏', on: {one: v => { Sheet.close('screen'); run({act: 'pick', out: o, display: +v}); }},
     html: () => '<p class=para>自动认出来的一般是对的。投上去看不到画面时，再换一块。</p>' + S.screens.map(q => row('屏 ' + q.id, q.w + '×' + q.h, '', 'one', '' + q.id)).join('')}),
   restoreAll: () => run({act: 'restoreAll'}, '已经恢复原厂画面'), bench: v => run({act: 'bench', on: !!v}), tools: () => run({act: 'tools'}),
-  navInfo: () => ask('转向、红绿灯、车道', '用高德地图车机版 9.5（公版），开始导航就有，不用另外设置。\n车上自带的高德不往外发这些数据。', [['知道了', null, 'hi']], null),
+  navInfo: () => ask('转向、红绿灯、车道', '要用高德地图车机版 9.5（公版）导航。装上它，开始导航就有，不用另外设置。\n车上自带的高德不把这些给别的应用，只读得到几点到。', [['知道了', null, 'hi']], null),
   heat: v => run({act: 'steerHeat', on: !!v}), heatOpen: () => Mega ? Mega.perm('heat').then(poll) : run({act: 'steerHeatSettings'}), heatDump: () => heat().service ? run({act: 'steerHeatDump'}) : say('先打开“无障碍”'),
   phone,
   paint: v => web({paint: v}),
