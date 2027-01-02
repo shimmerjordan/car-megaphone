@@ -523,6 +523,8 @@ body.show{background:none}
 .detail .foot>*+*{margin-left:.2rem}
 .detail .foot .lvl{flex:1;height:1.2rem}
 .detail .foot .seg{width:3.6rem}
+.detail .foot .para{flex:1;align-self:center;margin:0}
+.detail .foot .para+.big{flex:none;width:7rem}
 .vols{display:flex;margin:.1rem 0 .16rem}
 .vols .lvl{flex:1;height:1.2rem;min-width:0}
 .vols .lvl+.lvl{margin-left:.2rem}
@@ -815,6 +817,7 @@ body.show{background:none}
 .steps li:before{content:counter(s);flex:none;width:.72rem;font:600 .72rem/1 N;color:var(--t3)}
 .para{font-size:.33rem;color:var(--t2);line-height:1.6}
 .para+*{margin-top:.24rem}
+.foot .para+*{margin-top:0}
 .para.big{display:flex;align-items:center;color:var(--t1);font-size:.4rem}
 .para.big svg{flex:none;width:1.1rem;height:1.1rem;margin-right:.36rem;color:#FFC53D}
 .tick{display:flex;align-items:center;height:1rem;margin:.1rem 0;padding-right:.4rem;font-size:.38rem}

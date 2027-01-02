@@ -1023,7 +1023,8 @@ const STEPS = {
     /* 开着的时候，上报多出座舱的几类 */
     await go(base + '&deck=1', '#stage'); await js(`__mock.d.tell=true;pullSetup();1`); await sleep(300); await js(`go('setup');page='bug';V.setup.paint();1`); await sleep(200);
     check(await js(`document.querySelectorAll('.detail .pick button').length`) === 18 && /座舱数据不对/.test(await text('.detail .scroll')), '开着仪表盘：上报问题多出座舱的六类'); await shot('deck-bug');
-    await tap('[data-do="bugGo:14"]'); check(await till(`/编号/.test(document.querySelector('#sheet').textContent)`, 4000) && await js('__mock.d.told') === '摄像头没画面', '点一类就发，带的是那一类', await js('__mock.d.told')); await js('closeSheet();1');
+    await tap('[data-do="bugWhat:14"]'); await sleep(100); check(!await js('__mock.d.told') && /摄像头没画面/.test(await text('.detail > .foot')), '选了还没发'); await shot('deck-bug-pick');
+    await tap(doing('bugGo')); check(await till(`/编号/.test(document.querySelector('#sheet').textContent)`, 4000) && await js('__mock.d.told') === '摄像头没画面', '点「发给作者」才发，带的是那一类', await js('__mock.d.told')); await js('closeSheet();1');
     await go(base + '&deck=again', '#stage'); await set();
     check(await line('重新安装') && !await js(`document.body.classList.contains('duo')`), '装着的安装包太旧：请重新安装，没装好不显示座舱');
     await go(base + '&deck=os', '#stage'); await set();
@@ -1712,6 +1713,13 @@ const STEPS = {
     await tap(doing('logs'));
     await sleep(100);
     check(await js('__mock.d.logs') === 1 && !await js(`document.querySelector('#mask').className`), '日志发到手机');
+    /* 能直接上报的安装包：诊断里也有「发给作者」，点了去选哪里不对 */
+    await js(`__mock.d.tell=true;pullSetup();1`); await sleep(200);
+    await tap(doing('diag')); await sleep(400); await shot('sheet-diag-tell');
+    check(await js(`document.querySelector('[data-do=bugOpen]').textContent`) === '发给作者', '诊断里能发给作者');
+    await tap(doing('bugOpen')); await sleep(150);
+    check(await js('page') === 'bug' && !await js(`document.querySelector('#mask').className`) && !await js('__mock.d.told'), '点了先去选哪里不对，还没发');
+    await js(`__mock.d.tell=false;__mock.d.told='';Do.page('gen');pullSetup();1`); await sleep(200);
     await js(`__mock.d.phone.peer='';refresh()`);
     await tap(doing('page:gen'));
     await tap(doing('update'));
@@ -1741,19 +1749,25 @@ const STEPS = {
     await tap(doing('bugCar')); await tap(doing('bugChoose:0:3')); await tap(doing('bugChoose:1:1')); await tap(doing('close'));
     check(/24 款坦克 500/.test(await text('.detail')) && !await js('__mock.d.told'), '可选填实际车型、动力，尚未发送');
     await js('bugCar=[0,0,0];V.setup.paint()');
-    check(await js(`document.querySelectorAll('.detail .pick button').length`) === 12 && /点一个最接近的，就会连同日志发给作者/.test(await text('.detail')) && (await text('.detail')).includes(await js('LOGS')) && /包含.+不收集录音.+密码/.test(await js('LOGS')) && !await js('__mock.d.told'), '上报问题：写明点了就发、日志里有什么，没点之前什么都不发');
-    await tap(doing('bugGo:1'));
+    check(await js(`document.querySelectorAll('.detail .pick button').length`) === 12 && /选一个最接近的，再点「发给作者」，日志会一起发/.test(await text('.detail')) && (await text('.detail')).includes(await js('LOGS')) && /包含.+不收集录音.+密码/.test(await js('LOGS')) && !await js('__mock.d.told'), '上报问题：写明怎么发、日志里有什么，没点之前什么都不发');
+    const send = await js(`(function(){var b=document.querySelector('.detail > .foot [data-do=bugGo]').getBoundingClientRect(),u=parseFloat(document.documentElement.style.fontSize)/100;return [b.width/u,b.height/u,innerHeight-b.bottom]})()`);
+    check(send[0] >= 600 && send[1] >= 119 && send[2] >= 0, '「发给作者」固定在底下，不用滑就看得到，够大', send.map(Math.round).join(' '));
+    await tap(doing('bugGo')); await sleep(100);
+    check(!await js('__mock.d.told') && /先选一个/.test(await text('#toast')), '没选就点：提醒先选，不发');
+    await tap(doing('bugWhat:1')); await sleep(100);
+    check(!await js('__mock.d.told') && await js(`document.querySelector('.detail .pick .cur').textContent`) === '不该响的响了' && /不该响的响了/.test(await text('.detail > .foot')), '选了一个：标出来，还没发'); await shot('setup-bug-pick');
+    await tap(doing('bugGo'));
     await sleep(60);
     check(/约半分钟/.test(await js(`document.querySelector('#sheet').textContent`)), '点了写着正在打包');
     await sleep(1100);
     check(await js('__mock.d.told') === '不该响的响了' && /编号 R1228-7KQM/.test(await js(`document.querySelector('#sheet').textContent`)), '发好了给一个编号');
     await shot('sheet-say-done');
     await js('goBack()');
-    check(/编号 R1228-7KQM/.test(await text('.detail')), '关掉以后，这一页还看得到编号');
+    check(/编号 R1228-7KQM/.test(await text('.detail')) && !await js(`document.querySelector('.detail .pick .cur')`), '关掉以后，这一页还看得到编号，选的那个清掉了，不会再发一遍');
     await js('__mock.d.offline=true');
-    await tap(doing('bugGo:0'));
+    await tap(doing('bugWhat:0')); await tap(doing('bugGo'));
     await sleep(1200);
-    check(/发送失败：连接失败/.test(await js(`document.querySelector('#sheet').textContent`)) && await js(`!!document.querySelector('[data-do="bugGo:0"]')`), '没发出去：说原因，能再试');
+    check(/发送失败：连接失败/.test(await js(`document.querySelector('#sheet').textContent`)) && await js(`!!document.querySelector('#sheet [data-do=bugGo]')`), '没发出去：说原因，能再试');
     await js('goBack();__mock.d.offline=false;__mock.d.told="";Do.page("mind");HELP.report()');
     await sleep(100);
     check(await js('page') === 'bug' && await js(`document.querySelectorAll('.detail .pick button').length`) === 12 && await js(`mindLabel('report','')`) === '上报问题' && !await js(`mindPages().bug`) && !await js('__mock.d.told'), 'AI 助手给的「上报问题」，点了也是先选哪里不对');

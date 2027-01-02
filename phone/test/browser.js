@@ -513,6 +513,8 @@ const STEPS = {
     await tap(doing('quit')); await tap(doing('quitGo:me')); await sleep(100); check(await js('__phone.quit'), '退出手机端'); await tap(doing('close'));
     /* 上报问题：作者那边开通了就一点发过去，没开通就打包让人自己发 */
     await open('?tell=1'); await tap('[data-tab=setup]'); await sleep(200); await tap(doing('bug')); await sleep(200); check(await js(`document.querySelectorAll('#sheet .pick button').length`) === 12 && !await js('__phone.say'), '上报问题：先选哪里不对，没点发送之前什么都不发'); await shot('say');
+    const low = () => js(`(function(){var b=document.querySelector('#sheet .foot .hi').getBoundingClientRect(),s=document.querySelector('#sheet').getBoundingClientRect();return document.querySelector('#sheet .foot .hi').textContent+' '+(b.bottom<=s.bottom&&b.bottom<=innerHeight&&b.height>40)})()`);
+    check(await low() === '发给作者 true', '「发给作者」不用滑就看得到', await low());
     await tap(doing('bugGo')); await sleep(100); check(!await js('__phone.say'), '没选就点发送：提醒先选'); await js(`document.querySelector('#bug_text').value='昨晚八点充电时响了三次'`); await tap(doing('bugWhat:1')); await sleep(100);
     check(await js(`document.querySelector('#bug_text').value`) === '昨晚八点充电时响了三次' && await js(`document.querySelector('#sheet .cur').textContent`) === '不该响的响了', '选了一个，写了一半的字还在'); await js(`document.querySelector('#bug_reach').value='微信 abc'`); await shot('say-full');
     await stay('run'); await tap(doing('bugGo')); check(await note(/约半分钟/) && JSON.stringify(await js('__phone.say')) === '{"what":"不该响的响了","text":"昨晚八点充电时响了三次","reach":"微信 abc"}', '点一下：打包，写的话一起带上');
@@ -527,6 +529,9 @@ const STEPS = {
     await tap(doing('bugWhat:10')); await sleep(100);
     check(/循环响/.test(await js("document.querySelector('#bug_text').placeholder")), '双闪不循环会提示补充时长和开关');
     await tap(doing('bugWhat:11')); await sleep(100); check(/听到什么/.test(await js(`document.querySelector('#bug_text').placeholder`)), '换一个就换回来'); await tap(doing('bugGo')); check(await note(/已打包，并存到手机的「下载」/) && await js(`!!document.querySelector('#sheet [data-do=share]')`), '还没开通直接上报：打好包，自己发给别人'); await shot('say-pack'); await tap(doing('close'));
+    /* 导出日志里也能发给作者：说一下哪里不对，发的就是刚导出的那一包 */
+    await open('?tell=1'); await tap('[data-tab=setup]'); await sleep(200); await tap(doing('logs')); check(await note(/已存到手机的「下载」/) && await js(`['logGo','share','logTell'].every(function(k){return document.querySelector('#sheet [data-do='+k+']')})`), '导出日志：能发给别人，也能发给作者'); await shot('logs-tell');
+    await tap(doing('logTell')); await sleep(100); check(/刚才导出的那一包/.test(await text('#sheet')) && !await js('__phone.have'), '先说哪里不对，还没发'); await tap(doing('bugWhat:3')); await tap(doing('bugGo')); check(await note(/编号 R1228-7KQM/) && await js('__phone.have') && (await js('__phone.say')).what === '车外没声音', '发的是刚导出的那一包，不再收集一遍'); await tap(doing('close'));
     await open('?nokeep=1'); await tap('[data-tab=setup]'); await sleep(200); await tap(doing('logs')); check(await note(/没存到「下载」/) && await js(`!!document.querySelector('#sheet [data-do=share]')`), '没有存储权限也能发给别人'); await shot('logs-nokeep');
   },
   async setup() {

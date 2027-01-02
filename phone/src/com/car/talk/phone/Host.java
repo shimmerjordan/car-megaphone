@@ -195,7 +195,7 @@ final class Host {
             }
             case "me/logs": {
                 ui.canSave();                // 老手机要问一次。不允许也照样导，只是存不进「下载」
-                if (b.optBoolean("again")) hub.files.again(); else hub.files.logs(b.optJSONObject("say"));
+                if (b.optBoolean("again")) hub.files.again(); else hub.files.logs(b.optJSONObject("say"), b.optBoolean("have"));
                 return ok();
             }
             case "me/share": return done(ui.view(hub.files.share(hub.files.pack(), "application/zip")));

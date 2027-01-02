@@ -60,8 +60,8 @@ final class Files {
         boolean tap;
         /** 跟文件一起带过去的话：背景怎么取景，上报问题时写的哪里不对 */
         JSONObject more;
-        /** 日志：包打好了没有；上报的编号；没发出去是为什么 */
-        boolean packed;
+        /** 日志：包打好了没有，哪里不对写进去了没有；上报的编号；没发出去是为什么 */
+        boolean packed, noted;
         String no = "", fail = "";
         /** 正在上报时用来掐断上传；取消的时候拿它停 */
         volatile Tell.Cancel telling;
@@ -239,9 +239,17 @@ final class Files {
     }
 
     /** 导出日志。上一次的从清单里拿掉，正在弄的不重复弄 */
-    synchronized void logs() { logs(null); }
-    /** @param say 上报问题时写的哪里不对：放进包里，打好包就发给作者 */
-    synchronized void logs(JSONObject say) {
+    synchronized void logs() { logs(null, false); }
+    /** @param say 上报问题时写的哪里不对：放进包里，打好包就发给作者。have = 就发刚导出的那一包，不再收集一遍 */
+    synchronized void logs(JSONObject say, boolean have) {
+        if (have) for (Job j : jobs) if ("log".equals(j.kind) && j.packed && "ok".equals(j.state) && pack() != null) {
+            j.more = say;
+            j.noted = false;
+            j.no = j.fail = "";
+            j.state = "wait";
+            run();
+            return;
+        }
         for (int i = jobs.size() - 1; i >= 0; i--) {
             Job j = jobs.get(i);
             if (!"log".equals(j.kind)) continue;
@@ -317,6 +325,7 @@ final class Files {
                     if (j.quit) throw new Said("已取消");
                     if (!j.packed) pack(j);
                     if (j.quit) throw new Said("已取消");
+                    if (j.more != null && !j.noted) { Report.note(app, pack(), j.more); j.noted = true; }
                     if (j.more != null && Tell.on()) tell(j);
                 } else if (j.up && "pack".equals(j.kind) && !stow(j)) {
                     j.state = "hold";
@@ -469,7 +478,9 @@ final class Files {
                     j.why = e instanceof Said ? e.getMessage() : "和车机的连接断开了";
                 } finally { if (w != null) w.close(); }
             }
-            File out = Report.make(app, link, j.name, j.why.length() == 0 ? car : null, j.why, j.more);
+            JSONObject say = j.more;
+            File out = Report.make(app, link, j.name, j.why.length() == 0 ? car : null, j.why, say);
+            j.noted = say != null && say == j.more;
             j.size = out.length();
             try { j.uri = keep(out, j.name); }
             catch (IOException e) { Log.w(TAG, "日志没存进「下载」: " + e); }          // 做好的那一份还在，照样能发给别人

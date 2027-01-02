@@ -33,7 +33,7 @@ import java.util.zip.ZipOutputStream;
  * 每个文件都先从 {@link Clean} 过：通话短信、账号密码、位置坐标、车架号不带出去。
  */
 final class LogPack {
-    /** 上报最多收 8 MB，手机还要加上它自己的。黑匣子从新到旧放，放到这么大为止 */
+    /** 上报最多收 8 MB，手机还要加上它自己的。座舱的日志、黑匣子放到这么大为止，黑匣子从新到旧 */
     private static final long ROOM = 6500 << 10;
 
     private LogPack() { }
@@ -71,7 +71,7 @@ final class LogPack {
             try { put(z, "车机/车型配置.json", Cars.export(c, Cars.now(c).name, car.learned()).json().toString(1)); }
             catch (JSONException | IOException e) { Log.w("LogPack", "车型配置没放进去: " + e); }
             put(z, "车机/信号记忆库.json", Scenes.get(c).book().text());
-            cockpit(c, z);
+            cockpit(c, z, f);
             List<File> all = new ArrayList<File>();
             for (String k : new String[]{BlackBox.LEARN, BlackBox.TRIAL, BlackBox.BOOT, BlackBox.LOCK}) all.addAll(BlackBox.list(k));
             Collections.sort(all, new Comparator<File>() { @Override public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); } });
@@ -85,7 +85,7 @@ final class LogPack {
     }
 
     /** 座舱的报告和日志。它在跑就让它现做一份；没在跑，只放它留下的日志。没开过仪表盘的什么也没有 */
-    private static void cockpit(final Context c, ZipOutputStream z) {
+    private static void cockpit(final Context c, ZipOutputStream z, File all) {
         File kept = new File(c.getFilesDir(), "cockpit/logs");
         if (!kept.isDirectory()) return;
         FutureTask<File> now = new FutureTask<File>(new Callable<File>() { @Override public File call() { return CockpitLink.get(c).report(); } });
@@ -95,11 +95,11 @@ final class LogPack {
         try {
             if (f == null) {
                 File[] l = kept.listFiles();
-                if (l != null) for (File x : l) try (InputStream in = new FileInputStream(x)) { put(z, "座舱/logs/" + x.getName(), com.cockpitlab.core.log.BlackBox.clean(text(in))); }
+                if (l != null) for (File x : l) if (all.length() < ROOM) try (InputStream in = new FileInputStream(x)) { put(z, "座舱/logs/" + x.getName(), com.cockpitlab.core.log.BlackBox.clean(text(in))); z.closeEntry(); }
                 return;
             }
             try (ZipInputStream in = new ZipInputStream(new FileInputStream(f))) {
-                for (ZipEntry e; (e = in.getNextEntry()) != null; ) put(z, "座舱/" + e.getName().replace("车机/", ""), text(in));
+                for (ZipEntry e; (e = in.getNextEntry()) != null && all.length() < ROOM; ) { put(z, "座舱/" + e.getName().replace("车机/", ""), text(in)); z.closeEntry(); }
             }
         } catch (IOException | RuntimeException e) { Log.w("LogPack", "座舱的日志没放进去: " + e); }
         finally { if (f != null) f.delete(); }

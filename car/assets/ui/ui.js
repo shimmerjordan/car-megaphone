@@ -747,7 +747,7 @@ V.setup = {
       + (home !== page ? btn('page:' + home, '返回') : '')
       + (on ? (MD.turns.length ? btn('mindClear', '清空') : '') + btn('mindSet', '设置') : ''));
     if (!drag) (page === 'mind' ? mindStick : put)($('.detail .scroll'), P[page]());
-    put($('.detail > .foot'), on ? run ? btn('mindStop', '停止', 'hi', 'stop') : btn('mindType', '提问', 'hi', 'type') : mind ? btn('mindSet', '在车机上填写', 'hi', 'edit') : '');
+    put($('.detail > .foot'), page === 'bug' ? '<p class="para">' + (bugAt < 0 ? '还没选哪里不对' : '已选：' + bugName()) + '</p>' + btn('bugGo', '发给作者', bugAt < 0 ? 'big' : 'hi big') : on ? run ? btn('mindStop', '停止', 'hi', 'stop') : btn('mindType', '提问', 'hi', 'type') : mind ? btn('mindSet', '在车机上填写', 'hi', 'edit') : '');
   }
 };
 
@@ -854,12 +854,13 @@ var P = {
   deck: deckSet,
   perm: permPage,
   faq: function () { return faqView(U.tell ? 'page:bug' : ''); },
-  /* 点一个就发，车机上不用打字。想多说几句，在手机端报 */
+  /* 选一个，再点底下的「发给作者」，车机上不用打字。想多说几句，在手机端报 */
   bug: function () {
-    return line('实际车型', bugCarText() || '按实际年款选择，和已选模板分开记录', btn('bugCar', '选填'))
-      + '<p class="para">点一个最接近的，就会连同日志发给作者。发送后会显示编号。</p><div class="pick three">'
-      + bugPick(WHAT, 0) + '</div>' + (S.deck.on ? '<div class="sub">座舱</div><div class="pick three">' + bugPick(WHAT_DECK, WHAT.length) + '</div>' : '')
-      + (bug && bug.no ? line('编号 ' + esc(bug.no), '刚才发送的，询问进展时请提供编号') : '')
+    return (bug && bug.no ? line('编号 ' + esc(bug.no), '刚才发给作者的，询问进展时请提供编号') : '')
+      + '<p class="para">哪里不对？选一个最接近的，再点「发给作者」，日志会一起发。</p>'
+      + (S.deck.on ? '<div class="sub">座舱</div><div class="pick">' + bugPick(WHAT_DECK, WHAT.length) + '</div><div class="sub">喊话</div>' : '')
+      + '<div class="pick">' + bugPick(WHAT, 0) + '</div>'
+      + line('实际车型', bugCarText() || '按实际年款选择，和已选模板分开记录', btn('bugCar', '选填'))
       + '<div class="qrbug"><img class="px" src="community.png"><div><h2>扫码进群与反馈</h2><p>手机扫码打开交流页，加入车友群反馈问题或提交新车型适配。</p></div></div>'
       + '<p class="para">需要补充说明，可用手机端「设置 → 上报问题」。</p><p class="para">' + LOGS + '</p>';
   },
@@ -1095,18 +1096,20 @@ function diagSheet() {
   var d = null;
   sheet('诊断', function () {
     var p = S.phone.peer;
-    return d ? '<div class="foot" style="margin:0 0 .3rem;align-items:center"><p class="para" style="flex:3">' + (p ? '可以把完整日志发到「' + esc(p) + '」。' : '连上手机端后，可以把完整日志发到手机。') + LOGS
-      + (d.file ? '检查结果已存到 ' + esc(d.file) : '') + '</p>' + (p ? btn('logs', '发到手机', 'hi', 'phone') : '') + (S.ai ? btn('mindHelp', '问 AI', p ? '' : 'hi') : '') + '</div><pre class="diag">' + esc(d.text) + '</pre>'
+    var tell = U && U.tell;
+    return d ? '<div class="foot" style="margin:0 0 .3rem;align-items:center"><p class="para" style="flex:3">' + (tell ? '完整日志可以发给作者' + (p ? '，也可以发到「' + esc(p) + '」。' : '。') : p ? '可以把完整日志发到「' + esc(p) + '」。' : '连上手机端后，可以把完整日志发到手机。') + LOGS
+      + (d.file ? '检查结果已存到 ' + esc(d.file) : '') + '</p>' + (tell ? btn('bugOpen', '发给作者', 'hi') : '') + (p ? btn('logs', '发到手机', tell ? '' : 'hi', 'phone') : '') + (S.ai ? btn('mindHelp', '问 AI', p || tell ? '' : 'hi') : '') + '</div><pre class="diag">' + esc(d.text) + '</pre>'
       : '<p class="para">正在检查，约 10 秒。只读取，不改动车辆。</p>';
   });
   api('diag').then(function (r) { d = r; if (sheetPaint) sheetPaint(); });
 }
 
-/** 上报的是哪种问题，和手机端一样。bug 是这一次的：i 选的哪种，no 编号，bad 没发出去的原因 */
-var WHAT = ['停不下来', '不该响的响了', '该响的没响', '车外没声音', '连不上', '装不上、更新不了', '卡住、闪退', '适配新车型', '车内没声音', '喊话断续', '双闪不循环', '别的'], bug = null;
+/** 上报的是哪种问题，和手机端一样。bugAt 选的哪种，没选是 -1；bug 是上一次发的：no 编号，bad 没发出去的原因 */
+var WHAT = ['停不下来', '不该响的响了', '该响的没响', '车外没声音', '连不上', '装不上、更新不了', '卡住、闪退', '适配新车型', '车内没声音', '喊话断续', '双闪不循环', '别的'], bug = null, bugAt = -1;
 /** 仪表盘功能开着时多出来的几类，接在上面那些后面数 */
 var WHAT_DECK = ['座舱数据不对', '仪表、HUD 画面不对', '摄像头没画面', '车机变卡、黑屏', '投不上、自己收回', '导航、歌词不对'];
-function bugPick(list, from) { return list.map(function (t, i) { return '<button data-do="bugGo:' + (from + i) + '">' + t + '</button>'; }).join(''); }
+function bugName() { return WHAT.concat(WHAT_DECK)[bugAt]; }
+function bugPick(list, from) { return list.map(function (t, i) { return '<button class="' + (from + i === bugAt ? 'cur' : '') + '" data-do="bugWhat:' + (from + i) + '">' + t + '</button>'; }).join(''); }
 var BUG_CAR = [
   ['车型和年款', ['未选择', '25 款坦克 300', '23 款坦克 500', '24 款坦克 500', '其他车型']],
   ['动力类型', ['未选择', 'Hi4-T', 'Hi4-Z', '燃油', '其他']],
@@ -1124,16 +1127,18 @@ function bugCarSheet() {
   }, 0, 'wide');
   onClose = function () { if (tab === 'setup') V.setup.paint(); };
 }
-function bugSheet(i) {
-  var mine = bug = {i: i};
+function bugSheet() {
+  if (bugAt < 0) return toast('先选一个最接近的');
+  var mine = bug = {};
   sheet('上报问题', function () {
     if (bug.no) return '<h1 class="ver">编号 ' + esc(bug.no) + '</h1><p class="para">已发给作者，询问进展时请提供编号。</p><div class="foot">' + btn('close', '知道了', 'hi') + '</div>';
-    if (bug.bad) return '<p class="para">发送失败：' + esc(bug.bad) + '。</p><p class="para">车机不能上网时，可以用手机端「设置 → 上报问题」。</p><div class="foot">' + btn('close', '取消') + btn('bugGo:' + bug.i, '重试', 'hi') + '</div>';
+    if (bug.bad) return '<p class="para">发送失败：' + esc(bug.bad) + '。</p><p class="para">车机不能上网时，可以用手机端「设置 → 上报问题」。</p><div class="foot">' + btn('close', '取消') + btn('bugGo', '重试', 'hi') + '</div>';
     return '<p class="para">正在收集日志并发送，约半分钟。只读取，不改动车辆。</p>';
   });
-  api('report', {what: WHAT.concat(WHAT_DECK)[i] + (bugCarText() ? '\n车主选择的' + bugCarText() : '')}).then(function (d) {
+  api('report', {what: bugName() + (bugCarText() ? '\n车主选择的' + bugCarText() : '')}).then(function (d) {
     mine.no = d.no;
     mine.bad = d.ok ? '' : d.error || '车机没有回应';
+    if (d.no) bugAt = -1;
     if (bug === mine && sheetPaint) sheetPaint();
     if (tab === 'setup') V.setup.paint();
   });
@@ -1474,6 +1479,8 @@ var Do = {
   usbTest: function () { api('usb', {op: 'test'}).then(function (d) { if (d.ok) toast('已向 USB 声卡播测试音'); }); },
   usbGuide: function () { faqShow('USB 外接喇叭'); },
   hd: hdSheet, diag: diagSheet, bugGo: bugSheet, bugCar: bugCarSheet,
+  bugWhat: function (i) { bugAt = +i; V.setup.paint(); },
+  bugOpen: function () { closeSheet(); Do.page('bug'); },
   bugChoose: function (arg) { var a = arg.split(':'); bugCar[+a[0]] = +a[1]; sheetPaint(); },
   reset: resetSheet, quit: function (how) { quitSheet(how === 'factory'); }, ballPic: picSheet, update: function () { updateSheet(); },
   up: function (op) {

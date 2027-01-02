@@ -351,6 +351,7 @@
     'me/logs': function (b) {
       function tell(j) { j.state = 'run'; j.fail = ''; me(); car.after(1500, 'tell', function () { j.state = 'ok'; if (q.get('net') === '0' && !b.again) j.fail = '连接失败，请检查日期时间或换个网络'; else j.no = 'R1228-7KQM'; me(); }); }
       if (b.again) { d.jobs.forEach(function (j) { if (j.fail) tell(j); }); return; }
+      if (b.have && d.jobs.some(function (j) { return j.kind === 'log' && j.packed; })) { window.__phone.say = b.say; window.__phone.have = true; d.jobs.forEach(function (j) { if (j.kind === 'log') { j.told = true; tell(j); } }); return; }
       d.jobs = d.jobs.filter(function (j) { return j.kind !== 'log'; });
       window.__phone.say = b.say;
       var j = {id: ++no, up: false, kind: 'log', name: b.say ? '鸣野问题_1228_083000.zip' : '鸣野日志_1227_083000.zip', size: 88213, done: 0, state: 'run', why: d.phase === 'on' ? '' : '没连上车机', packed: false, told: !!b.say, no: '', fail: '', kept: !/nokeep/.test(location.search), tap: true, open: false};

@@ -42,6 +42,10 @@ import java.util.zip.ZipOutputStream;
  * 只在手机上做，发不发出去由用户自己点。配对钥匙不写进去；通话短信、账号密码、位置坐标、车架号由 {@link Clean} 去掉。
  */
 final class Report {
+    private static final String SAY = "哪里不对.txt";
+    /** 收件那头一份最多 8 MB。车机那一包里黑匣子排在最后，放不下的是它们 */
+    private static final long ROOM = 7600 << 10;
+
     private Report() { }
 
     /** @param car 车机给的那一包，没有就是 null；why 写明为什么没有。say 上报问题时用户写的，没有就是 null */
@@ -51,7 +55,7 @@ final class Report {
         for (File f : old == null ? new File[0] : old) if (f.getName().endsWith(".zip")) f.delete();       // 只留最近一份，「下载」里的不动
         File out = new File(dir, name);
         try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(out))) {
-            if (say != null) put(z, "哪里不对.txt", say.optString("what") + "\n" + say.optString("text") + "\n\n联系方式：" + say.optString("reach") + "\n");
+            if (say != null) put(z, SAY, said(say));
             put(z, "手机/手机情况.txt", about(c, link, why));
             ByteArrayOutputStream acts = new ByteArrayOutputStream(), log = new ByteArrayOutputStream();
             Log.copyActs(acts);
@@ -60,10 +64,25 @@ final class Report {
             put(z, "手机/运行记录.txt", log.toString("UTF-8"));
             /* 车机端可能还是旧版，到这里再过一遍 */
             if (car != null) try (ZipInputStream in = new ZipInputStream(new FileInputStream(car))) {
-                for (ZipEntry e; (e = in.getNextEntry()) != null; ) if (e.getName().matches("(?:车机|座舱)/.*") && !e.getName().contains("..")) put(z, e.getName(), text(in));
+                for (ZipEntry e; (e = in.getNextEntry()) != null && out.length() < ROOM; ) if (e.getName().matches("(?:车机|座舱)/.*") && !e.getName().contains("..")) { put(z, e.getName(), text(in)); z.closeEntry(); }
             }
         }
         return out;
+    }
+
+    private static String said(JSONObject say) { return say.optString("what") + "\n" + say.optString("text") + "\n\n联系方式：" + say.optString("reach") + "\n"; }
+
+    /** 已经打好的包，补上哪里不对 */
+    static void note(Context c, File zip, JSONObject say) throws IOException {
+        if (zip == null) throw new IOException("日志包不存在，请重新打包");
+        File to = new File(c.getCacheDir(), "note.zip");
+        try {
+            try (ZipInputStream in = new ZipInputStream(new FileInputStream(zip)); ZipOutputStream z = new ZipOutputStream(new FileOutputStream(to))) {
+                put(z, SAY, said(say));
+                for (ZipEntry e; (e = in.getNextEntry()) != null; ) if (!e.getName().equals(SAY)) put(z, e.getName(), text(in));
+            }
+            if (!to.renameTo(zip)) throw new IOException("日志包没有写好，请重新打包");
+        } finally { to.delete(); }
     }
 
     private static void put(ZipOutputStream z, String name, String text) throws IOException {

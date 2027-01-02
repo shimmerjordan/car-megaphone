@@ -1101,9 +1101,9 @@ function bugSheet() {
     if (!bug.go) return '<div class="pick">' + (deckHas() ? WHAT.concat(WHAT_DECK) : WHAT).map(function (t, i) { return '<button class="' + (t === bug.what ? 'cur' : '') + '" data-do="bugWhat:' + i + '">' + t + '</button>'; }).join('') + '</div><div style="height:.1rem"></div>'
       + '<textarea class="field" id="bug_text" maxlength="500" placeholder="' + (BUG_HINT[bug.what] || '时间、操作、听到什么（可不填）') + '">' + esc(bug.text) + '</textarea><div style="height:.1rem"></div>'
       + '<input class="field" id="bug_reach" maxlength="60" autocomplete="off" placeholder="联系方式（可不填）" value="' + esc(bug.reach) + '">'
-      + '<p class="para">' + (Q.tell ? '只发给作者。' : '') + LOGS + (on() ? '' : '现在没连车机，只有手机的日志。') + '</p>'
+      + '<p class="para">' + (Q.tell ? '只发给作者。' : '') + LOGS + (bug.have ? '发的是刚才导出的那一包。' : on() ? '' : '现在没连车机，只有手机的日志。') + '</p>'
       + row('交流群与提意见', '打开车友交流页，加入群聊反馈', '', 'issues')
-      + '<div class="foot">' + btn('close', '取消') + btn('bugGo', Q.tell ? '发给作者' : '打包', 'hi') + '</div>';
+      + '<div class="foot low">' + btn('close', '取消') + btn('bugGo', Q.tell ? '发给作者' : '打包', 'hi') + '</div>';
     if (run) return '<p class="para">' + (j && j.packed ? '已打包，正在发送。' : on() ? '正在收集车机和手机的日志，约半分钟。只读取，不改动车辆。' : '正在打包。') + (Q.tell ? '可以关掉这一页，编号在「文件」里也能看到。' : '') + '</p>';
     if (j.state === 'bad') return '<p class="para">' + esc(j.why) + '。</p><div class="foot">' + btn('bugGo', '重试', 'hi') + '</div>';
     var less = j.why ? '<p class="para">只有手机的日志，没有车机的：' + esc(j.why) + '。</p>' : '';
@@ -1120,7 +1120,7 @@ function logSheet() {
     if (!j || j.state === 'wait' || j.state === 'run') return '<p class="para">' + (on() ? '正在收集车机和手机的日志，约半分钟。只读取，不改动车辆。可以关掉这一页，完成后在「文件」里。' : '正在打包') + '</p>';
     if (j.state === 'bad') return '<p class="para">' + esc(j.why) + '。</p><div class="foot">' + btn('logGo', '重试', 'hi') + '</div>';
     return '<p class="para">' + (j.kept ? '已存到手机的「下载」：' + esc(j.name) : '已打包。没有存储权限，没存到「下载」，可以直接发给别人。') + '</p>' + (j.why ? '<p class="para">只有手机的日志，没有车机的：' + esc(j.why) + '。</p>' : '')
-      + '<p class="para">' + LOGS + '</p><div class="foot">' + btn('logGo', '重新导出') + btn('share', '发给别人', 'hi') + '</div>';
+      + '<p class="para">' + LOGS + '</p><div class="foot">' + btn('logGo', '重新导出') + btn('share', '发给别人', Q.tell ? '' : 'hi') + (Q.tell ? btn('logTell', '发给作者', 'hi') : '') + '</div>';
   });
 }
 window.__logs = function () { pull().then(logSheet); };
@@ -1431,12 +1431,14 @@ var Do = {
   logs: function () { api('me/logs').then(function (d) { if (d.ok) window.__logs(); }); },
   logGo: function () { api('me/logs').then(pull); },
   share: function () { api('me/share'); },
-  bug: bugSheet,
+  bug: function () { bug.have = false; bugSheet(); },
+  /* 刚导出的那一包：说一下哪里不对就发，不用再收集一遍 */
+  logTell: function () { bug.have = true; bugSheet(); },
   bugWhat: function (i) { bugKeep(); bug.what = WHAT.concat(WHAT_DECK)[i]; sheetPaint(); },
   bugGo: function () {
     bugKeep();
     if (!bug.what) return toast('请先选一个最接近的');
-    api('me/logs', {say: {what: bug.what, text: bug.text.trim(), reach: bug.reach.trim()}}).then(function (d) { if (d.ok) pull().then(function () { bug.go = true; if (sheetPaint) sheetPaint(); }); });
+    api('me/logs', {say: {what: bug.what, text: bug.text.trim(), reach: bug.reach.trim()}, have: !!bug.have}).then(function (d) { if (d.ok) pull().then(function () { bug.go = true; if (sheetPaint) sheetPaint(); }); });
   },
   bugAgain: function () { api('me/logs', {again: true}).then(pull); },
   quit: quitSheet,
