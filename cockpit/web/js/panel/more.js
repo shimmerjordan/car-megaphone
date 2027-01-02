@@ -1,5 +1,5 @@
 /* 面板上的模块，另一半：导航、歌、时钟、照片、摄像头，和鸣野的喊话、声浪、打开应用。
-   除了 f s off，还可以带：do 里是点了按钮做什么；hold(按下没有) 是按住的；eyes 是要哪几路摄像头，said 是那一路怎么样了；mega 是鸣野那边变了。 */
+   除了 f s off，还可以带：do 里是点了按钮做什么；hold(按下没有) 是按住的；eyes 是要哪几路摄像头，said 是那一路怎么样了；mega 是鸣野那边变了；back 是离开过又回来了，照片、应用可能多了少了。 */
 'use strict';
 (function () {
   const {min, floor} = Math, {n, vl, RE} = K, {size, cls, lim} = Mods, btn = (act, h, c) => `<button data-do="${K.esc(act)}"${c ? ` class="${c}"` : ''}>${h}</button>`;
@@ -14,7 +14,7 @@
     const r = K.fill(m.e, `<div class="go no" data-r=go>${box}</div><div class=tx><div class=ds><b class=nu data-r=d>--</b><i class=un data-r=du></i><span class=wd data-r=wd></span></div><div class=rd data-r=rd></div>`
       + `${big ? '<div class=ex data-r=ex><div class="lns no" data-r=ln></div><div class="lt no" data-r=lt><i></i><b data-r=ls></b></div><div class="ey no" data-r=ey><span class=limit data-r=ev></span><span data-r=ed></span></div><div class="nx no" data-r=nx></div></div>' : ''}<div class=en><span>到达 <b data-r=eta>--</b></span><span>还要 <b data-r=ti>--</b></span><span>剩余 <b data-r=le>--</b></span></div></div></div>`
       + `<div class=idle data-r=idle>${box.replace(' data-r=tu', '')}${K.road()}</div><div class=tx><div class=ds><b class=nu data-r=v>--</b><i class=un>km/h</i><div class="limit no" data-r=il></div></div><div class=rd data-r=cu></div><div class="lb tip" data-r=tip>没有在导航</div>${big ? `<div class="maps no" data-r=maps>${btn('map:home', '回家')}${btn('map:work', '去公司')}${room > 5.9 ? btn('map:', '打开高德') : ''}</div>` : ''}</div></div>`);
-    const G = K.mega(), have = l => { const yes = !G || l.some(a => a.id === MAP); if (r.maps) { r.maps.show(yes); r.tip.show(!yes); } if (!yes && room > 7.8) r.tip.set('装上高德地图车机版，导航时这里显示下一个路口'); }; Mods.apps.list().then(have, () => {});
+    const G = K.mega(), have = l => { const yes = !G || l.some(a => a.id === MAP); if (r.maps) { r.maps.show(yes); r.tip.show(!yes); } if (!yes && room > 7.8) r.tip.set('装上高德地图车机版，导航时这里显示下一个路口'); }, look = () => { Mods.apps.list().then(have, () => {}); }; look();
     let icon = null, lanes = null; const R = (q, t) => q.fit(t, tw, big ? .84 * z : .5, big ? .46 : .34);
     return {f(D) {
       const N = D.nav, on = N.on; r.go.show(on); r.idle.show(!on); if (!on) { r.v.set(D.kmh).on('bad', D.over); r.il.show(D.limit).set(D.limit || ''); r.cu.show(N.cur); R(r.cu, N.cur || ''); return; }
@@ -24,7 +24,7 @@
       /* 这一排：车道、灯、电子眼和限速，没有车道和灯时写再下一个路口。电子眼和限速总要看得到：写不下先省掉“电子眼”，再整排缩小。大小都按 em，老内核的 zoom 不管 rem */
       const c = N.eye && N.eye.d > 0 ? N.eye : null, v = c ? c.v : D.limit, L = lanes && lanes.length ? lanes.length * .92 + .5 : 0, n2 = q || L ? null : N.then, then = n2 ? K.far(n2.d).join(' ') : '', far = c ? K.far(c.d).join(' ') : '', w = s => L + (q ? 2.1 : 0) + (c || v ? 1.1 + K.em(s) * .46 : 0) + (n2 ? 2.5 + K.em(then) * .46 : 0), t = w('电子眼 ' + far) * z > room ? far : far && '电子眼 ' + far;
       r.ey.show(c || v); if (c || v) { r.ev.show(v > 0).set(v || ''); r.ed.set(t); } r.nx.show(n2); if (n2) r.nx.html(`<span class=lb>然后</span>${K.turn(n2.i)}<span>${then}</span>`); r.ex.css('font-size', RE(min(z, room / (w(t) + .1))));
-    }, do: {map(to) { if (G) G.map(to || ''); else none(); }}, tap: 'map'};
+    }, back: look, do: {map(to) { if (G) G.map(to || ''); else none(); }}, tap: 'map'};
   };
 
   /* ---- 剩余里程，照着高速路牌的样子。没在导航时写还能跑多远 */
@@ -66,15 +66,16 @@
   };
 
   /* ---- 照片：下一张读好了才换，旧的马上放掉。快占满一屏时角上带时间 */
-  let album = null; const photos = () => album && Date.now() - album.at < 60000 ? Promise.resolve(album.l) : K.call({act: 'photos'}).then(r => { const l = (r.list || []).filter(q => q.kind !== 'vid').map(q => q.url || `/media/${encodeURIComponent(q.name)}?v=${r.ver || 0}`); album = {at: Date.now(), l}; return l; });
+  let album = null, asked = null; const photos = () => album && Date.now() - album.at < 60000 ? Promise.resolve(album.l) : asked || (asked = K.call({act: 'photos'}).then(r => { asked = null; if (r.error) return null; const l = (r.list || []).filter(q => q.kind !== 'vid').map(q => q.url || `/media/${encodeURIComponent(q.name)}?v=${r.ver || 0}`); album = {at: Date.now(), l}; return l; }));
   Mods.photo = m => {
-    const hw = Math.round(min(m.w * .84, (m.h - .96) * 2 / .93) * 100) / 100, r = K.fill(m.e, `<div class=ph data-r=ph></div>${m.w > 14 && m.h > 6 ? '<div class=corner><b class=nu data-r=t></b><span data-r=d></span></div>' : ''}<div class=nop data-r=no>${Skins.plinth(m.style, m.w / m.h)}<div class=car style="background-image:url(art/panel/${m.set}-hero.webp);width:${hw}rem;height:${hw / 2}rem"></div><span>${m.w > 8 ? '点一下去「设置」，在「图片和视频」里加照片' : m.w > 3.6 ? '去「设置」加照片' : ''}</span></div>`), gap = (m.p.every || 20) * 1000; let l = null, i = -1, at = 0, now = null, busy = false, dead = false;
-    photos().then(x => { l = x; r.no.show(!x.length); });
+    const hw = Math.round(min(m.w * .84, (m.h - .96) * 2 / .93) * 100) / 100, r = K.fill(m.e, `<div class=ph data-r=ph></div>${m.w > 14 && m.h > 6 ? '<div class=corner><b class=nu data-r=t></b><span data-r=d></span></div>' : ''}<div class=nop data-r=no>${Skins.plinth(m.style, m.w / m.h)}<div class=car style="background-image:url(art/panel/${m.set}-hero.webp);width:${hw}rem;height:${hw / 2}rem"></div><span>${m.w > 8 ? '点一下去「设置」，在「图片和视频」里加照片' : m.w > 3.6 ? '去「设置」加照片' : ''}</span></div>`), gap = (m.p.every || 20) * 1000; let l = null, i = -1, at = 0, now = null, busy = false, dead = false, next = 0;
+    /* 座舱还没起来时要不到，那不是没有照片，过几秒再要 */
+    const ask = () => { next = performance.now() + 5000; photos().then(x => { if (!x || dead) return; l = x; r.no.show(!x.length); if (!x.length && now) { now.remove(); now = null; } }); }; ask();
     return {s(D) {
       if (r.t && now) { r.t.set(D.clock); r.d.set(D.date); }
-      if (!l || !l.length || busy || now && (l.length < 2 || performance.now() - at < gap)) return; busy = true; i = (i + 1) % l.length; const e = new Image();
+      if (!l && performance.now() > next) ask(); if (!l || !l.length || busy || now && (l.length < 2 || performance.now() - at < gap)) return; busy = true; i = (i + 1) % l.length; const e = new Image();
       e.onload = () => { busy = false; if (dead) return; at = performance.now(); const old = now; now = e; r.ph.e.appendChild(e); e.offsetWidth; e.className = 'on'; if (old) setTimeout(() => old.remove(), 700); }; e.onerror = () => { busy = false; l.splice(i--, 1); r.no.show(!l.length); }; e.src = l[i];
-    }, off() { dead = true; r.ph.e.textContent = ''; }, do: {next: () => { if (l && !l.length) leave('set'); at = -1e9; }}, tap: 'next'};
+    }, off() { dead = true; r.ph.e.textContent = ''; }, back() { album = null; ask(); }, do: {next: () => { if (l && !l.length) leave('set'); at = -1e9; }}, tap: 'next'};
   };
 
   /* ---- 摄像头。画面由车机垫在网页下面，有画面了那一格就挖空 */
@@ -109,14 +110,14 @@
     const r = flip(m, 'rev', 'sound', '声浪'), G = K.mega(); const news = () => { const q = G && G.revNow(), on = q && q.on, air = on && q.where !== 'in'; r.b.on('air', air).on('on', on && !air); if (r.t) { const s = on ? (air ? '车外在响，' : '') + (q.name || '开着') : '关着'; r.t.fit(air && K.em(s) * .27 > flipW(m) ? '车外在响' : s, flipW(m), .34, .26); } };
     news(); return {mega: news, do: {rev() { if (!G) return none(); G.rev(!G.revNow().on); }}};
   };
-  let icons = null;
+  let icons = null, seen = 0, asking = null;
   Mods.apps = m => {
     const col = lim(floor((m.w + .06) / 1.5), 1, 8), row = Math.max(1, floor((m.h + .1) / 1.75)), name = m.h > 1.6, r = K.fill(m.e, '<div class=keys data-r=k></div>'), G = K.mega(); size(m, .34); cls(m, name ? '' : 'slim');
     const draw = l => { const want = m.p.ids, s = (want && want.length ? want.map(id => l.filter(a => a.id === id)[0]).filter(Boolean) : l).slice(0, col * row), k = s.length || 1; let c = 1, best = 1e9; for (let i = min(col, k); i > 0; i--) { const y = Math.ceil(k / i), q = Math.abs(Math.log(m.w * y / i / m.h)) + (i * y - k) * .15; if (y <= row && q < best) { best = q; c = i; } } const y = Math.ceil(k / c); grid(m, c, y, .18); m.q.on('low', m.h / y < 2.1).on('dbl', s.some(a => K.em(a.name) * .33 > m.w / c - .18)); r.k.html(s.length ? s.map(a => btn('open:' + a.id, a.icon ? `<img src="${K.esc(a.icon)}" alt="">` : K.icon(a.ic || 'apps'), '').replace('</button>', `${name ? `<span class=nm>${K.esc(a.name)}</span>` : ''}</button>`)).join('') : '<div class=lb>没有读到应用</div>'); };
-    const get = () => { if (icons) draw(icons); else if (G) G.apps().then(l => { icons = l; draw(l); }).catch(() => draw([])); else draw([['地图', 'nav'], ['音乐', 'song'], ['收音机', 'rev'], ['视频', 'play'], ['相册', 'pic'], ['设置', 'mode']].map((q, i) => ({id: 'demo' + i, name: q[0], ic: q[1]}))); }; get();
-    return {do: {open(id) { if (G) G.open(id); else none(); }}};
+    const get = () => { if (icons) draw(icons); if (G) Mods.apps.list().then(draw).catch(() => { if (!icons) draw([]); }); else draw([['地图', 'nav'], ['音乐', 'song'], ['收音机', 'rev'], ['视频', 'play'], ['相册', 'pic'], ['设置', 'mode']].map((q, i) => ({id: 'demo' + i, name: q[0], ic: q[1]}))); }; get();
+    return {back: get, do: {open(id) { if (G) G.open(id); else none(); }}};
   };
-  Mods.apps.list = () => { const G = K.mega(); return icons ? Promise.resolve(icons) : G ? G.apps().then(l => icons = l) : Promise.resolve([]); };
+  Mods.apps.list = () => { const G = K.mega(); return icons && Date.now() - seen < 60000 || !G ? Promise.resolve(icons || []) : asking || (asking = G.apps().then(l => { asking = null; seen = Date.now(); return icons = l; }, e => { asking = null; throw e; })); };
   /* 方向盘加热：车机替人按一下，按没按成看它回的话 */
   Mods.heat = m => {
     const r = flip(m, 'heat', 'wheel', '方向盘加热'), say = t => { if (r.t) r.t.fit(t, flipW(m), .34, .24); }; let on = null, wait = 0;

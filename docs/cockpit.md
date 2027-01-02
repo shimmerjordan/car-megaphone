@@ -38,7 +38,7 @@
 
 ```bash
 export $(bash tools/get-tools.sh jar28 chrome)
-bash cockpit/test.sh                            # 全部，约七分钟；rest、live、panel 是分开的三份
+bash cockpit/test.sh                            # 全部，约八分钟；rest、live、panel 是分开的三份
 python cockpit/tools/build.py test '环视.*'      # 只跑名字对得上的几组
 ```
 

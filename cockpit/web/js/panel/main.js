@@ -48,7 +48,7 @@ const Panel = (function () {
   const move = (p, x) => { p.e.style.transition = 'none'; p.e.style.transform = `translate3d(${x}rem,0,0)`; }, go = (p, x, o) => { p.e.style.transition = 'transform .26s cubic-bezier(.2,.7,.3,1),opacity .22s linear'; p.e.style.transform = `translate3d(${x}rem,0,0)`; p.e.style.opacity = o; };
   function settle() { clearTimeout(me.land); busy = 0; for (const id in pages) { const p = pages[id]; p.e.style.transition = p.e.style.transform = p.e.style.opacity = ''; p.e.style.display = p === cur ? '' : 'none'; } near(); Eyes.on(); }
   /* 风格、大小、内容变了，全部重画 */
-  me.again = function () { Eyes.off(); const id = cfg.scenes.some(s => s.id === cfg.at) ? cfg.at : cfg.scenes[0].id; Object.keys(pages).forEach(drop); cur = null; dress(); me.show(id); };
+  me.again = function () { Eyes.off(); halt(); const id = cfg.scenes.some(s => s.id === cfg.at) ? cfg.at : cfg.scenes[0].id; Object.keys(pages).forEach(drop); cur = null; dress(); me.show(id); };
 
   /* ---- 摄像头。停稳了才要画面；有画面的那一格，把背景挖空 */
   const Eyes = me.eyes = (function () {
@@ -65,25 +65,30 @@ const Panel = (function () {
   window.eyeSaid = (slot, t) => Eyes.said(slot, t || '');
 
   /* ---- 节拍：有车速、动力的一秒二十次，别的十次，停着没事时五次 */
-  const state = {now: '', want: '', at: 0};
+  const state = {now: '', want: '', at: 0}; let told = '';
   function tick() {
-    timer = 0; if (held || document.hidden) return; const t = now(), slow = t - slowAt >= 480; D = Live.frame();
-    if (slow) { slowAt = t; Hist.tick(D); foot(); auto(t / 1000); if (ed() && moving()) { Edit.end(); me.say('车动了，已经存好'); } }
-    if (cur && !busy && !ed()) draw(cur, slow); timer = setTimeout(tick, D.park && !D.turnL && !D.turnR ? 200 : cur && cur.fast ? 50 : 100);
+    timer = 0; if (held || document.hidden) return; const t = now(), slow = t - slowAt >= 480;
+    /* 哪里出了错也接着走：停在这里，屏上会一直留着那一刻的车速 */
+    try {
+      D = Live.frame(); if (slow) { slowAt = t; Hist.tick(D); foot(); auto(t / 1000); if (moving() && ed()) { Edit.end(); me.close(); me.say('车动了，已经存好'); } }
+      if (cur && !busy && !ed()) draw(cur, slow);
+    } catch (x) { const s = `面板的节拍：${x.stack || x}`; if (s !== told) me.bad(told = s); }
+    timer = setTimeout(tick, D.park && !D.turnL && !D.turnR ? 200 : cur && cur.fast ? 50 : 100);
   }
   const wake = () => { if (!timer && !held && !document.hidden) { slowAt = -1e9; tick(); } };
-  const back = () => { wake(); if (cur) { Eyes.on(); near(); } };
-  const moving = me.moving = () => D.live && (D.real > 3 || D.gear != null && !D.park);
+  const back = () => { if (sized) size(); wake(); if (cur) { Eyes.on(); near(); } for (const id in pages) pages[id].l.forEach(m => { if (m.i.back) m.i.back(); }); };
+  /* 车在走，或者没挂 P。开着的时候数断了、只有挡位断了，都照断以前的算，不当作停好了；演示的不记 */
+  let went = false, geared = false; const moving = me.moving = () => { if (D.gear != null) geared = !D.park; const go = D.live && (D.real > 3 || geared); if (D.demo) return go; if (D.spd != null || D.gear != null) went = go; return went; };
   /* 人挑了这一页。开着车挑的，下次开车还回到这里 */
   me.hand = id => { const k = cfg.state = Auto.hand(state, Auto.read(D)); cfg.at = id; if (!k || k === 'road') cfg.last = id; me.save(); };
   function auto(t) {
     if (busy || sheetOn() || G.id != null || ed()) return; const k = Auto.step(state, Auto.read(D), t); if (!k) return; cfg.state = k; const id = cfg.auto ? Auto.pick(cfg, k) : ''; if (id && id !== cur.id) me.show(id); me.save();
   }
   /* 换到别的页去了，鸣野把这一页先留着：什么都停下，换回来接着动。@return 能留 */
-  window.panelHold = on => { held = !!on; if (!held) { back(); return true; } letGo(); if (busy) settle(); if (ed()) Edit.end(); if (sheetOn()) me.close(); Eyes.off(); clearTimeout(timer); timer = 0; Hist.save(); return true; };
+  window.panelHold = on => { held = !!on; if (!held) { back(); return true; } letGo(); halt(); if (busy) settle(); if (ed()) Edit.end(); if (sheetOn()) me.close(); Eyes.off(); clearTimeout(timer); timer = 0; Hist.save(); return true; };
   /* 马上要换回来了，先去要新的数：露出来时就有，不会先闪一下横杠 */
   window.warm = () => Live.pull();
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { letGo(); Eyes.off(); Hist.save(); } else back(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { letGo(); halt(); Eyes.off(); Hist.save(); } else back(); });
   addEventListener('pagehide', () => { Eyes.off(); Hist.save(); flush(); });
 
   /* ---- 最下面一条，换页它不动：左边是车上的数和不对的地方，中间换页，右边切歌、铺满整个屏。这一页里已经有的不再写一遍 */
@@ -105,9 +110,13 @@ const Panel = (function () {
      G.mode：wait 刚按下，slip 挪开了一点，swipe 在翻页，hold 按着喊话，lift knob 在拼，dead 不管了 */
   const G = me.G = {id: null, x: 0, y: 0, mode: '', press: null}, slack = () => min(innerWidth, innerHeight) / 60, own = t => { const e = t.closest('.mod'); return e && cur ? cur.l.filter(m => m.e === e)[0] : null; };
   const stage = $('#stage'); let long = 0, side = null;
+  /* 手指一按下就交给 #stage 管，它一直都在。不交的话，归按着的那个字、那张图管：它中途一换（数变了、切了歌、换了深浅色），后面的移动和松手就都收不到，喊话停不下来，面板也再点不动 */
+  const grip = e => { try { stage.setPointerCapture(e.pointerId); } catch (x) { /* 手指已经抬了 */ } };
+  /* 手指正在做的事到此为止，抬起来重新按才算。按着喊话的不停，等它松手 */
+  const halt = () => { clearTimeout(long); side = null; if (G.id != null && G.mode !== 'hold') G.mode = 'dead'; }; me.halt = halt;
   stage.addEventListener('pointerdown', e => {
-    if (G.id != null || !e.isPrimary) return; if (busy) settle(); G.id = e.pointerId; G.x = G.nx = e.clientX; G.y = G.ny = e.clientY; G.t = now(); G.mode = 'wait'; G.on = e.target;
-    if (ed()) { Edit.down(e); return; } const h = e.target.closest('[data-hold]'), m = h && own(h); if (m) { G.mode = 'hold'; G.press = m; try { h.setPointerCapture(e.pointerId); } catch (x) { /* 手指已经抬了 */ } m.i.hold(true); return; }
+    if (!e.isPrimary) return; if (G.id != null) up({type: 'pointercancel', pointerId: G.id, clientX: G.nx, clientY: G.ny}); if (busy) settle(); grip(e); G.id = e.pointerId; G.x = G.nx = e.clientX; G.y = G.ny = e.clientY; G.t = now(); G.mode = 'wait'; G.on = e.target;
+    if (ed()) { Edit.down(e); return; } const h = e.target.closest('[data-hold]'), m = h && own(h); if (m) { G.mode = 'hold'; G.press = m; m.i.hold(true); return; }
     /* 开着车按键按久了，照样算点了一下 */
     long = setTimeout(() => { const go = moving(); if (G.mode !== 'wait' || go && G.on.closest('button')) return; G.mode = 'dead'; if (go) me.say('停好车再编辑'); else Edit.begin(G.on); }, 480);
   });
@@ -137,27 +146,39 @@ const Panel = (function () {
   /* 条上的按钮也一样：按着挪开一点还算，滑出去了才不算 */
   me.taps = (e, on) => {
     let b = null; const of = t => t && t.closest('[data-do]'), go = v => { if (v && !v.disabled) setTimeout(run, 0, on, v); };
-    e.addEventListener('pointerdown', x => { if (x.isPrimary) b = of(x.target); }); e.addEventListener('pointerup', x => { const v = b; b = null; if (x.isPrimary && v === of(document.elementFromPoint(x.clientX, x.clientY))) go(v); }); e.addEventListener('pointercancel', () => { b = null; }); e.addEventListener('touchend', x => x.preventDefault(), {passive: false}); e.addEventListener('click', x => { if (!x.detail) go(of(x.target)); });
+    e.addEventListener('pointerdown', x => { if (x.isPrimary) b = of(x.target); }); e.addEventListener('pointerup', x => { if (!x.isPrimary) return; const v = b; b = null; if (v === of(document.elementFromPoint(x.clientX, x.clientY))) go(v); }); e.addEventListener('pointercancel', x => { if (x.isPrimary) b = null; }); e.addEventListener('touchend', x => x.preventDefault(), {passive: false}); e.addEventListener('click', x => { if (!x.detail) go(of(x.target)); });
   };
+  /* 同一个地方很快连点两下，第一下已经换了画面（开关弹层、进出编辑、挪了格子），第二下不算：它会点到刚换上来的东西。隔了多久按手指的时间算，页面正忙、轮到得晚也不差 */
+  let flip = 0, twice = false; const was = {t: -1e9, x: 0, y: 0}; me.turned = () => { flip = now(); };
+  addEventListener('pointerdown', e => { twice = e.timeStamp - was.t < 350 && (twice || flip > was.t) && abs(e.clientX - was.x) + abs(e.clientY - was.y) < rem * .8; if (twice) e.stopPropagation(); }, true);
+  addEventListener('pointerup', e => { was.t = e.timeStamp; was.x = e.clientX; was.y = e.clientY; }, true); addEventListener('click', e => { if (twice && e.detail) e.stopPropagation(); }, true);
   me.taps($('#foot'), {to: me.to, home: () => Edit.home(), music: Mods.music, full: toggle});
 
   /* ---- 弹层 */
   const mask = $('#mask'), sheetOn = () => mask.classList.contains('on'); let acts = {};
-  me.sheet = function (title, html, on, cls) { acts = Object.assign({close: me.close}, on); $('#sheet').className = cls || ''; $('#sheet').innerHTML = `<header><h2>${K.esc(title)}</h2><button data-do=close class=x>${K.icon('x')}</button></header><div class=body>${html}</div>`; mask.classList.add('on'); };
-  me.close = () => { mask.classList.remove('on'); $('#sheet').innerHTML = ''; acts = {}; };
+  me.sheet = function (title, html, on, cls) { if (!sheetOn() || $('#sheet h2').textContent !== title) me.turned(); acts = Object.assign({close: me.close}, on); $('#sheet').className = cls || ''; $('#sheet').innerHTML = `<header><h2>${K.esc(title)}</h2><button data-do=close class=x>${K.icon('x')}</button></header><div class=body>${html}</div>`; mask.classList.add('on'); };
+  me.close = () => { if (!sheetOn()) return; me.turned(); mask.classList.remove('on'); $('#sheet').innerHTML = ''; acts = {}; if (sized) sizing(900); };
   mask.addEventListener('click', e => { if (e.target === mask) return me.close(); const b = e.target.closest('[data-do]'); if (b && !b.disabled) run(acts, b); });
   window.goBack = () => { if (sheetOn()) { me.close(); return true; } if (ed()) { Edit.end(); return true; } return false; };
 
   /* ---- 存取。车机上一份，网页自己也留一份，开得快 */
-  let st = 0, last = ''; const flush = () => { clearTimeout(st); st = 0; const s = JSON.stringify(cfg); if (s === last || Q.has('scene') || Q.has('style')) return; last = s; try { localStorage.setItem(KEY, s); } catch (e) { /* 存不下就只存车机上 */ } K.call({act: 'panel', do: 'set', v: cfg}); };
+  let st = 0, last = ''; const OWE = 'panel.owe', keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* 存不下就只存车机上 */ } };
+  /* OWE 记着车机还没收下这一份，收下了划掉：下次打开好知道哪一份是新的 */
+  const flush = () => { clearTimeout(st); st = 0; const s = JSON.stringify(cfg); if (s === last || Q.has('scene') || Q.has('style')) return; last = s; keep(KEY, s); keep(OWE, 1); K.call({act: 'panel', do: 'set', v: cfg}).then(r => { if (!r.error && s === last) keep(OWE, ''); }); };
   me.save = () => { clearTimeout(st); st = setTimeout(flush, 800); };
   function start() {
-    let v = null; try { v = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { v = null; } cfg = Grid.clean(v); if (Q.has('style')) cfg.style = q('style'); if (Q.has('scene')) { cfg.at = q('scene'); cfg.auto = false; } if (Q.has('style') || Q.has('scene')) cfg = Grid.clean(cfg); state.now = cfg.state; last = v ? JSON.stringify(cfg) : '';
+    let v = null, owe = false; try { v = JSON.parse(localStorage.getItem(KEY) || 'null'); owe = !!v && !!localStorage.getItem(OWE); } catch (e) { v = null; } cfg = Grid.clean(v); if (Q.has('style')) cfg.style = q('style'); if (Q.has('scene')) { cfg.at = q('scene'); cfg.auto = false; } if (Q.has('style') || Q.has('scene')) cfg = Grid.clean(cfg); state.now = cfg.state; last = v ? JSON.stringify(cfg) : ''; const first = JSON.stringify(cfg), page = cfg.at;
     if (q('demo') != null) { Live.demo(true, q('demo')); if (q('at')) Live.at = +q('at'); if (q('fix')) Live.fix = JSON.parse(q('fix')); } else Live.connect(q('live'), 50);
     measure(); D = Live.frame(); Hist.tick(D); me.again(); fullIcon(); tick(); if (window.Bridge && Bridge.ready) Bridge.ready(); if (Q.has('style') || Q.has('scene')) return;
-    K.call({act: 'panel', do: 'get'}).then(r => { if (!r || !r.v) return; const c = Grid.clean(r.v), s = JSON.stringify(c); if (s === JSON.stringify(cfg) || ed()) return; cfg = c; last = s; state.now = c.state; me.again(); });
+    /* 座舱刚起来时要等几秒才回话，这几秒里人可能已经换了页、动了东西。拿刚打开时的那一份比：一样就不动；车机上的旧就补存；车机上的新才换过来，人还在他挑的那一页 */
+    K.call({act: 'panel', do: 'get'}).then(r => {
+      const c = r && r.v ? Grid.clean(r.v) : null; if (!c || JSON.stringify(c) === first) return; if (owe) { last = ''; me.save(); return; }
+      if (ed()) Edit.end(); me.close(); last = JSON.stringify(c); if (cfg.at !== page && c.scenes.some(s => s.id === cfg.at)) { c.at = cfg.at; c.last = cfg.last === cfg.at ? cfg.at : c.last; c.state = cfg.state; me.save(); } cfg = c; state.now = c.state; me.again();
+    });
   }
-  let rs = 0; addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() => { const a = W, b = H, c = rem; measure(); if (abs(a - W) + abs(b - H) > .01 || c !== rem) redo(); fullIcon(); }, 60); });
+  /* 没人看的时候大小变了（在别的页里进出整屏），打着字的时候窗口变矮了（出来的是键盘），都先记着，过后再量：多半已经变回去了，不用重画，也不用退出编辑 */
+  let rs = 0, sized = false; const size = () => { const a = W, b = H, c = rem; sized = false; measure(); if (abs(a - W) + abs(b - H) > .01 || c !== rem) redo(); fullIcon(); }, typing = () => (document.activeElement || {}).tagName === 'INPUT';
+  const sizing = ms => { clearTimeout(rs); rs = setTimeout(() => { if (held || typing()) sized = true; else size(); }, ms); }; addEventListener('resize', () => sizing(60));
   me.start = start;
   return me;
 })();

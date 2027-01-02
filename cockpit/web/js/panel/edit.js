@@ -13,26 +13,27 @@ const Edit = (function () {
   /* 哪几条边能拖：一条边界只画一根，归左边、上面那一块。贴着屏幕边的不用 */
   function bars(m) { const l = items(), o = l[mods().indexOf(m)], L = !l.some(q => q.x + q.w === o.x && q.y < o.y + o.h && o.y < q.y + q.h), T = !l.some(q => q.y + q.h === o.y && q.x < o.x + o.w && o.x < q.x + q.w); for (const b of [].slice.call(m.v.querySelectorAll('.knob'))) b.remove(); for (const s of [o.x + o.w < Grid.COLS ? 'r' : o.x > 0 && L ? 'l' : '', o.y + o.h < Grid.ROWS ? 'b' : o.y > 0 && T ? 't' : '']) if (s) { const k = document.createElement('div'); k.className = 'knob ' + s; k.dataset.side = s; k.innerHTML = '<i></i>'; m.v.appendChild(k); } }
   me.begin = function (t) {
-    if (on()) return; Panel.hand(page().s.id); Panel.eyes.off(); body.classList.add('ed'); page().e.classList.add('edit'); was = JSON.stringify(items()); mods().forEach(veil); const m = t && mod(t); if (m) lift(m, true); else G.mode = 'dead'; title();
+    if (on() || Panel.moving()) return; Panel.turned(); Panel.hand(page().s.id); Panel.eyes.off(); body.classList.add('ed'); page().e.classList.add('edit'); was = JSON.stringify(items()); mods().forEach(veil); const m = t && mod(t); if (m) lift(m, true); else G.mode = 'dead'; title();
   };
   me.end = function () {
-    if (!on()) return; cancel(); body.classList.remove('ed'); page().e.classList.remove('edit'); mods().forEach(m => { if (m.v) m.v.remove(); m.v = null; }); if (JSON.stringify(items()) !== was) save(); Panel.draw(); Panel.eyes.on();
+    if (!on()) return; cancel(); Panel.halt(); Panel.turned(); body.classList.remove('ed'); page().e.classList.remove('edit'); mods().forEach(m => { if (m.v) m.v.remove(); m.v = null; }); if (owed || mods().some(m => m.stale)) fresh(); if (JSON.stringify(items()) !== was) save(); Panel.draw(); Panel.eyes.on();
   };
   const title = () => { $('#edname').textContent = page().s.name; };
 
   /* ---- 拖 */
   const spot = $('#spot');
   /* 刚进来的那一下长按是 first：松手不算点了它 */
-  function lift(m, first) { const r = m.e.getBoundingClientRect(), k = scale(); drag = {m, i: mods().indexOf(m), from: copy(), now: items(), x: -1, y: -1, go: false, first}; gap = [(G.x - r.left) / k, (G.y - r.top) / k]; G.mode = 'lift'; m.e.classList.add('up'); page().up.appendChild(spot); spot.className = 'on'; Panel.put(spot, items()[drag.i]); follow(); }
+  function lift(m, first) { const r = m.e.getBoundingClientRect(), k = scale(); drag = {m, i: mods().indexOf(m), from: copy(), now: items(), x: -1, y: -1, go: false, first}; gap = [(G.x - r.left) / k, (G.y - r.top) / k]; G.mode = 'lift'; m.e.classList.remove('glide'); m.e.classList.add('up'); page().up.appendChild(spot); spot.className = 'on'; Panel.put(spot, items()[drag.i]); follow(); }
   function follow() { const m = drag.m, k = scale(), p = page().e.getBoundingClientRect(), rem = Panel.rem(), o = drag.now[drag.i], s = Panel.rect(o), x = ((G.nx - p.left) / k - gap[0]) / rem, y = ((G.ny - p.top) / k - gap[1]) / rem; m.e.style.transform = `translate3d(${(x - s.x).toFixed(3)}rem,${(y - s.y).toFixed(3)}rem,0)`; return [x, y]; }
   /* 停一小会儿别人才让开，免得一路扫过去全在动 */
   function target(x, y) { const c = Panel.cell(), o = drag.now[drag.i], gx = Math.max(0, Math.min(Grid.COLS - o.w, Math.round((x - c.PAD) / (c.U + c.GAP)))), gy = Math.max(0, Math.min(Grid.ROWS - o.h, Math.round((y - c.PAD) / (c.V + c.GAP)))); if (gx === drag.x && gy === drag.y) return; drag.x = gx; drag.y = gy; clearTimeout(aim); aim = setTimeout(() => { if (!drag) return; const l = Grid.place(drag.from, drag.i, gx, gy); if (!l) return; lay(l, drag.i); Panel.put(spot, l[drag.i]); follow(); }, 90); }
   function lay(l, skip) { const old = drag ? drag.now : items(); page().s.items = l; if (drag) drag.now = l; l.forEach((o, i) => { const m = mods()[i], a = old[i]; if (!m) return; if (!same(a, o)) { m.e.classList.toggle('glide', i !== skip); Panel.put(m.e, o); m.stale = m.stale || a.w !== o.w || a.h !== o.h; } }); }
-  /* 大小变了的，里面重画 */
-  function fresh() { const l = mods(); l.forEach((m, i) => { if (!m.stale) return; const n = Panel.make(items()[i], page().up); page().up.insertBefore(n.e, m.e); if (m.i.off) m.i.off(); m.e.remove(); l[i] = n; if (on()) veil(n); }); if (on()) l.forEach(bars); Panel.tally(page()); Panel.draw(); }
+  /* 大小变了的，里面重画。手指又按下来了就先不动，它按着的正是要换掉的；抬起来再说 */
+  let due = 0, owed = false; const soon = ms => { owed = true; clearTimeout(due); due = setTimeout(() => { if (G.id == null) fresh(); }, ms); };
+  function fresh() { clearTimeout(due); owed = false; const l = mods(); l.forEach((m, i) => { if (!m.stale) return; const n = Panel.make(items()[i], page().up); page().up.insertBefore(n.e, m.e); if (m.i.off) m.i.off(); m.e.remove(); l[i] = n; if (on()) veil(n); }); if (on()) l.forEach(bars); Panel.tally(page()); Panel.draw(); }
   /* 换成另一份排法。前面几块还是原来那几块，挪了的滑过去，大小、种类变了的重画；多出来的是新加的 */
   function become(l) {
-    const old = items(), n = mods(); page().s.items = l; l.forEach((o, i) => { const m = n[i], a = old[i]; if (!m) { n[i] = Panel.make(o, page().up); veil(n[i]); return; } m.stale = m.stale || a.k !== o.k || a.w !== o.w || a.h !== o.h; if (!same(a, o)) { m.e.classList.add('glide'); Panel.put(m.e, o); } }); Panel.tally(page()); setTimeout(fresh, l.every((o, i) => !old[i] || same(old[i], o)) ? 0 : 200); save();
+    const old = items(), n = mods(); page().s.items = l; l.forEach((o, i) => { const m = n[i], a = old[i]; if (!m) { n[i] = Panel.make(o, page().up); if (on()) veil(n[i]); return; } m.stale = m.stale || a.k !== o.k || a.w !== o.w || a.h !== o.h; if (!same(a, o)) { m.e.classList.add('glide'); Panel.put(m.e, o); } }); Panel.tally(page()); Panel.turned(); soon(l.every((o, i) => !old[i] || same(old[i], o)) ? 0 : 200); save();
   }
   function remove(i) { const old = items().slice(), l = Grid.drop(old, i), m = mods()[i]; if (m.i.off) m.i.off(); m.e.remove(); mods().splice(i, 1); old.splice(i, 1); page().s.items = old; become(l); }
 
@@ -48,7 +49,7 @@ const Edit = (function () {
   };
   function cancel() { clearTimeout(wait); clearTimeout(aim); wait = 0; if (drag) { drag.m.e.classList.remove('up'); drag.m.e.style.transform = ''; spot.className = ''; $('#stage').appendChild(spot); drag = null; } if (knob) { knob.el.classList.remove('held'); knob = null; } }
   me.up = function () {
-    const m = drag && drag.m, k = knob, tap = m && !drag.go && !drag.first; cancel(); if (tap) setTimeout(card, 0, m); if (m) { m.e.classList.add('glide'); setTimeout(() => m.e.classList.remove('glide'), 200); } if (m || k) setTimeout(fresh, 210); return m || k;
+    const m = drag && drag.m, k = knob, tap = m && !drag.go && !drag.first; cancel(); if (tap) setTimeout(card, 0, m); if (m) { m.e.classList.add('glide'); setTimeout(() => m.e.classList.remove('glide'), 200); } if (m || k || owed) soon(210); return m || k;
   };
   me.tap = function (t) {
     const m = mod(t); if (!m) return me.end(); if (t.closest('[data-do]')) remove(mods().indexOf(m)); else card(m);
@@ -91,21 +92,21 @@ const Edit = (function () {
     sheet('这一页', `<div class=line><label>名字</label><input maxlength=8 value="${K.esc(s.name)}"></div><div class=line><label>背景</label>${seg('art', Grid.ART.map(k => [k, Skins.ARTS[k]]), s.art)}</div><div class=line><label>自己换过来</label>${seg('when', WHEN, s.when)}</div><div class="foot multi"><button data-do=left${i ? '' : ' disabled'}>往前挪</button><button data-do=right${i < c.scenes.length - 1 ? '' : ' disabled'}>往后挪</button><button data-do=copy>复制一页</button>${own ? '<button data-do=back>恢复原样</button>' : ''}<button data-do=del${c.scenes.length > 1 ? '' : ' disabled'}>删除这一页</button><button data-do=ok class=hi>好了</button></div>`, {
       art(v) { name(); s.art = v; rebuild(); me.scene(); }, when(v) { name(); c.scenes.forEach(x => { if (v && x.when === v) x.when = ''; }); s.when = v; save(); me.scene(); }, left() { name(); c.scenes.splice(i, 1); c.scenes.splice(i - 1, 0, s); rebuild(); me.scene(); }, right() { name(); c.scenes.splice(i, 1); c.scenes.splice(i + 1, 0, s); rebuild(); me.scene(); },
       copy() { name(); if (c.scenes.length >= Grid.SCENES) return Panel.say(`最多 ${Grid.SCENES} 页`); const n = JSON.parse(JSON.stringify(s)); n.id = fresh_id(); n.when = ''; let k = 2; const a = s.name.replace(/\d+$/, '').slice(0, 6); while (c.scenes.some(x => x.name === a + k)) k++; n.name = a + k; c.scenes.splice(i + 1, 0, n); c.at = n.id; close(); rebuild(); }, back() { Object.assign(s, {name: own.name, art: own.art, items: own.items}); close(); rebuild(); }, ok() { name(); close(); rebuild(); },
-      del(v, b) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '再点一次删除'; b.classList.add('bad'); return; } c.scenes.splice(i, 1); c.at = c.scenes[Math.max(0, i - 1)].id; close(); me.end(); Panel.again(); save(); }
+      del(v, b) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '再点一次删除'; b.classList.add('bad'); Panel.turned(); return; } c.scenes.splice(i, 1); c.at = c.scenes[Math.max(0, i - 1)].id; close(); me.end(); Panel.again(); save(); }
     });
   };
 
   /* ---- 点「调整」：换页、换风格 */
-  const shelf = () => Grid.built().concat(Grid.ready());
+  const shelf = () => Grid.built().concat(Grid.ready()), /* 弹层是停着的时候开的，点的时候车可能已经在走 */ parked = f => (...a) => { if (!Panel.moving()) return f(...a); close(); Panel.say('停好车再编辑'); };
   me.home = function () {
     const c = Panel.get(), go = !Panel.moving(), pic = s => `<button data-do="to:${s.id}"${s === page().s ? ' class=on' : ''}>${map(s)}<span>${K.esc(s.name)}</span></button>`, blank = t => `<button data-do=new class=new><div class=map>${K.icon('plus')}</div><span>${t}</span></button>`;
     sheet('面板', `<div class="scs${c.scenes.length > 5 ? ' many' : ''}">${c.scenes.map(pic).join('')}${go && c.scenes.length < Grid.SCENES ? blank('新建') : ''}</div><div class=sts>${Grid.STYLES.map(k => `<button data-do="style:${k}"${c.style === k ? ' class=on' : ''}><div class="smp st-${k}${Panel.night() ? ' dark' : ' light'}">${Skins.art(k, 'far', 900, 330)}<b>72</b></div><span>${Skins.NAMES[k]}</span></button>`).join('')}</div><div class=line>${seg('tone', [['auto', '跟着车机'], ['dark', '深色'], ['light', '浅色']], c.tone)}<button class="sw2${c.auto ? ' on' : ''}" data-do=auto><span>自动换场景<small>充电、越野、停好车时自己换过去</small></span><i></i></button><button data-do=edit class=hi${go ? '' : ' disabled'}>${go ? '编辑这一页' : '停好车再编辑'}</button></div>`, {
-      to(id) { close(); Panel.to(id); }, style(k) { c.style = k; Panel.again(); save(); me.home(); }, tone(k) { c.tone = k; Panel.again(); save(); me.home(); }, auto() { c.auto = !c.auto; save(); me.home(); }, edit() { close(); me.begin(); },
+      to(id) { close(); Panel.to(id); }, style(k) { c.style = k; Panel.again(); save(); me.home(); }, tone(k) { c.tone = k; Panel.again(); save(); me.home(); }, auto() { c.auto = !c.auto; save(); me.home(); }, edit: parked(() => { close(); me.begin(); }),
       /* 空白的，按用处现成的，还有删掉了的自带的 */
-      new() {
+      new: parked(() => {
         const gone = shelf().filter(b => !c.scenes.some(s => s.id === b.id)), make = s => { if (c.scenes.some(x => x.when === s.when)) s.when = ''; c.scenes.push(s); Panel.hand(s.id); close(); Panel.again(); if (!s.items.length) { me.begin(); me.add(); } }, blankOne = () => { const id = fresh_id(); make(Grid.blank(id, '我的' + id.slice(2))); };
-        sheet('新建', `<div class=scs>${blank('空白的')}${gone.map(pic).join('')}</div>`, {new: blankOne, to(id) { make(gone.filter(b => b.id === id)[0]); }}, 'home');
-      }
+        sheet('新建', `<div class=scs>${blank('空白的')}${gone.map(pic).join('')}</div>`, {new: parked(blankOne), to: parked(id => make(gone.filter(b => b.id === id)[0]))}, 'home');
+      })
     }, 'home');
   };
   Panel.taps($('#edbar'), {done: me.end, add: me.add, way: me.ways, scene: me.scene});

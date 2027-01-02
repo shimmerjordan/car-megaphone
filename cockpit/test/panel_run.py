@@ -2,9 +2,10 @@
 """中控面板：在 Chromium 66（和车机一个内核）里打开，像手指一样去滑、去拼，再量它费不费。不用车机，不联网。
 
   CHROME=…/chrome.exe python cockpit/test/panel_run.py play           操作对不对，约一分钟
+  CHROME=…/chrome.exe python cockpit/test/panel_run.py odd            不顺的时候对不对：手指丢了、车忽然动了、连点两下、座舱还没起来，约一分钟
   CHROME=…/chrome.exe python cockpit/test/panel_run.py fit            四种窗口大小、四套风格、每一页：字有没有切掉、压着、跑出框
   CHROME=…/chrome.exe python cockpit/test/panel_run.py perf [秒数]    放着演示数据量 60 秒：脚本耗时、重画几次、节点和内存涨没涨
-  加 --shot 文件夹，play 每走一步留一张图
+  加 --shot 文件夹，play、odd 每走一步留一张图
   加 SLOW=3 把网页调慢三倍再跑，看有没有按时间猜的检查：流水线的机器慢，那种在那边才会不过
 
 外面套一层假的鸣野（HOST），和车上一样：左边 2.3 rem 的侧栏，面板在 iframe 里。
@@ -22,13 +23,15 @@ NAMES = {'city': '通勤', 'far': '长途', 'trail': '越野', 'charge': '充电
 HOST = '''<!doctype html><html style="font-size:100px"><meta charset=utf-8><body style="margin:0;background:#101214;overflow:hidden"><script>
 const did = [], mark = (n, r) => (...a) => { did.push([n].concat(a)); return Promise.resolve(r); }, now = {busy: '', name: '', ref: '', outside: false}, rev = {on: false, name: '直列四缸', where: 'in'};
 const change = f => (...a) => { f(...a); frames[0].megaChanged(); return Promise.resolve({}); };
+const amap = {id: 'com.autonavi.amapauto', name: '高德地图'}, lots = ['音乐', '收音机', '设置', '相机', '日历'].map((n, i) => ({id: 'a.b' + i, name: n})).concat(/noamap/.test(location.search) ? [] : amap);
 const words = ['谢谢礼让', '请先走', '借过一下', '倒车请注意', '远光灯请关一下', '车门要开了'];
 window.Mega = {phrases: () => Promise.resolve(words.map((t, i) => ({ref: 'say:s' + i, name: t, text: t}))),
   say: change(r => { did.push(['say', r]); Object.assign(now, {busy: 'play', name: '', ref: r, outside: true}); }), stop: change(() => { did.push(['stop']); Object.assign(now, {busy: '', ref: '', outside: false}); }),
   hold: change(on => { did.push(['hold', on]); Object.assign(now, {busy: on ? 'talk' : '', outside: on}); }), now: () => now, rev: change(on => { did.push(['rev', on]); rev.on = on; }), revNow: () => rev,
-  apps: () => Promise.resolve(['音乐', '收音机', '设置', '相机', '日历'].map((n, i) => ({id: 'a.b' + i, name: n})).concat({id: 'com.autonavi.amapauto', name: '高德地图'})), open: mark('open', {}), map: mark('map', {}), perm: mark('perm', {}), full: mark('full'), isFull: () => false, go: mark('go')};
-/* 座舱那头：办事转给 /call，摄像头只记下要看哪几格 */
-window.bridge = () => ({eyes: s => did.push(['eyes', JSON.parse(s)]), log: t => did.push(['log', t]), ask: (id, s) => fetch('/call', {method: 'POST', body: s}).then(r => r.json()).then(r => frames[0].got(id, r))});
+  apps: () => Promise.resolve(lots.slice()), open: mark('open', {}), map: mark('map', {}), perm: mark('perm', {}), full: mark('full'), isFull: () => false, go: mark('go')};
+/* 座舱那头：办事转给 /call，摄像头只记下要看哪几格。网址里写了 car 就当作连着车：数是 cars 里的，cut 以后再也没有新的 */
+window.bridge = () => Object.assign({eyes: s => did.push(['eyes', JSON.parse(s)]), log: t => did.push(['log', t]), ask: (id, s) => fetch('/call', {method: 'POST', body: s}).then(r => r.json()).then(r => frames[0].got(id, r))}, /car=1/.test(location.search) && {pull: () => { const now = performance.now(), v = {}; if (!cut) { beat = now; for (const k in cars) v[k] = [cars[k], now]; } return JSON.stringify({run: 1, seq: 1, now, link: beat, beat, v}); }});
+let cut = false, beat = 0; const cars = {speed: 62, shown: 65, gear: 'D4', power: 18, output: 21, rpm: 1800, eng: 2, hyb: 2, limit: 80, coolant: 88, gearOil: 74, outTemp: 4, navIcon: 3, navDist: 900, navRoad: '学院路', navLeft: 12400, navTime: 1260, soc: 71, fuel: 63, ev: 74, dte: 533};
 </script><iframe src="/web/panel.html?in=1&QUERY" style="position:absolute;left:SIDEpx;top:0;border:0;width:WIDEpx;height:HIGHpx"></iframe></html>'''
 # 页面里的帮手。面板的脚本都在 iframe 里，用 const 写的名字要在它自己那边取
 HELP = '''window.T = (() => { const w = frames[0], d = w.document, x = w.eval('({Panel, Grid, Live, Edit, Auto, Mods})'); return Object.assign({w, d}, x, {
@@ -65,6 +68,7 @@ FIT = r'''window.fit = (() => {
 class Site(http.server.SimpleHTTPRequestHandler):
     """/web/ 是座舱的网页，/assets/ui/ 是鸣野的（要它的字体），/host 是假的鸣野，/call 是假的座舱"""
     kept, asked, deny = None, [], False  # deny：没给读取通知的权限
+    pics, late, down = [{'name': '山路.webp', 'kind': 'img'}, {'name': '路口.webp', 'kind': 'img'}], 0, False  # late：读设置要等几秒才有回话；down：座舱还没起来，什么都办不成
 
     def translate_path(self, p):
         p = urllib.parse.unquote(p.split('?')[0]).lstrip('/')
@@ -80,11 +84,12 @@ class Site(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         o = json.loads(self.rfile.read(int(self.headers['Content-Length']))); Site.asked.append(o); act, do = o.get('act'), o.get('do'); r = {}
-        if act == 'panel' and do == 'get': r = {'v': Site.kept}
+        if Site.down and act in ('panel', 'photos'): r = {'error': '座舱没有在运行', 'down': True}
+        elif act == 'panel' and do == 'get': r = {'v': Site.kept}; time.sleep(Site.late)
         elif act == 'panel': Site.kept = o['v']; r = {'ok': True}
         elif act == 'music': r = {'ok': True}
         elif act == 'state': r = {'sources': [{'name': '歌', 'state': '要允许“读取通知”' if Site.deny else '在读'}]}
-        elif act == 'photos': r = {'list': [{'name': '山路.webp', 'kind': 'img'}, {'name': '路口.webp', 'kind': 'img'}], 'ver': 1}
+        elif act == 'photos': r = {'list': Site.pics, 'ver': 1}
         self.say('application/json', json.dumps(r).encode())
 
     def end_headers(self): self.send_header('Cache-Control', 'no-store'); super().end_headers()
@@ -141,7 +146,9 @@ class Page(Tab):
         self.js(HELP.replace('SIDE', str(SIDE)))
 
     # ---- 手指
-    def touch(self, kind, p=None): self.call('Input.dispatchTouchEvent', type=kind, touchPoints=[] if p is None else [{'x': round(p[0]), 'y': round(p[1])}])
+    def touch(self, kind, *l, at=None):
+        """l 是每根手指在哪儿，at 是什么时候按的，不写就是现在"""
+        self.call('Input.dispatchTouchEvent', type=kind, touchPoints=[{'x': round(p[0]), 'y': round(p[1]), 'id': i} for i, p in enumerate(l)], **({'timestamp': at} if at else {}))
 
     def rest(self, ms):
         """按网页自己的钟等：比它早到点的事，这时都已经办了，电脑再慢也一样"""
@@ -170,7 +177,8 @@ class Page(Tab):
 
 
 # ================================================================ 操作
-def play(t, url, shots):
+def desk(t, shots):
+    """记下哪一条不对。返回 bad check sure did"""
     bad = []
 
     def check(ok, what, more=''):
@@ -184,6 +192,11 @@ def play(t, url, shots):
         """网页要外面办的事，k 是哪一种。n：等到至少有几次"""
         if n: t.till(f"did.filter(x => x[0] === '{k}').length >= {n}")
         return t.js(f"did.filter(x => x[0] === '{k}').map(x => x.slice(1))")
+    return bad, check, sure, did
+
+
+def play(t, url, shots):
+    bad, check, sure, did = desk(t, shots)
 
     # 该成立的都等到成立为止；只有“过一会儿也不该变”的才睡固定的时间
     page, clear, quiet = 'T.Panel.page().id', lambda: t.js('did.length = 0; 1'), lambda: t.till("T.seen() === 1 && !T.Panel.page().e.style.transform")
@@ -268,9 +281,9 @@ def play(t, url, shots):
     new(); t.tap('#sheet [data-do=new]'); sure('T.Panel.page().s.items.length === 0 && T.ed() && T.sheet()', '新建一页，直接让挑放什么', '[T.Panel.page().s.items.length, T.ed(), T.sheet()]')
     t.tap('[data-do="pick:cam"]'); t.till("!!T.one('cam') && !T.sheet()"); t.press(t.part('cam')); t.tap('#sheet [data-do="see:rear"]'); sure("T.Panel.page().s.items[0].p.see === 'rear'", '摄像头换成看后面')
     t.tap('#edbar [data-do=scene]'); t.tap('#sheet [data-do=copy]'); sure('T.Panel.get().scenes.length === 7 && T.Panel.page().s.items.length === 1 && T.ed() && !T.sheet()', '复制一页', '[T.Panel.get().scenes.length, T.Panel.page().s.items.length, T.ed(), T.sheet()]')
-    t.tap('#edbar [data-do=scene]'); t.tap('#sheet [data-do=del]'); check(t.till("T.d.querySelector('#sheet [data-do=del]').classList.contains('bad')") and t.js('T.Panel.get().scenes.length') == 7, '删除要点两次'); t.tap('#sheet [data-do=del]'); sure('T.Panel.get().scenes.length === 6 && !T.ed()', '删掉了')
+    t.tap('#edbar [data-do=scene]'); t.tap('#sheet [data-do=del]'); check(t.till("T.d.querySelector('#sheet [data-do=del]').classList.contains('bad')") and t.js('T.Panel.get().scenes.length') == 7, '删除要点两次'); t.rest(400); t.tap('#sheet [data-do=del]'); sure('T.Panel.get().scenes.length === 6 && !T.ed()', '删掉了')
     t.js("T.Panel.show('city', 0, true)"); quiet(); t.js('T.Edit.begin()'); t.tap('#edbar [data-do=scene]'); t.tap('#sheet [data-do=back]'); sure("JSON.stringify(T.Panel.page().s.items) === JSON.stringify(T.Grid.built()[0].items) && T.Panel.page().s.name === '通勤'", '恢复原样')
-    gone = "!T.Panel.get().scenes.some(s => s.id === 'far')"; t.js("T.Edit.end(); T.Panel.show('far', 0, true)"); quiet(); t.js('T.Edit.begin()'); t.tap('#edbar [data-do=scene]'); t.tap('#sheet [data-do=del]'); t.tap('#sheet [data-do=del]'); t.till(gone + ' && !T.ed()'); new()
+    gone = "!T.Panel.get().scenes.some(s => s.id === 'far')"; t.js("T.Edit.end(); T.Panel.show('far', 0, true)"); quiet(); t.js('T.Edit.begin()'); t.tap('#edbar [data-do=scene]'); t.tap('#sheet [data-do=del]'); t.rest(400); t.tap('#sheet [data-do=del]'); t.till(gone + ' && !T.ed()'); new()
     sure(gone + " && T.d.querySelectorAll('#sheet .scs button').length === 7", '删掉自带的“长途”，“新建”里找得回来'); t.tap('#sheet [data-do="to:far"]'); sure(page + " === 'far' && T.Panel.page().s.items.length === 5 && !T.ed()", '加回来就是原来那样', '[T.Panel.page().id, T.Panel.page().s.items.length, T.ed(), T.sheet(), T.Panel.get().scenes.map(s => s.id).join()]')
     new(); t.tap('#sheet [data-do="to:music"]'); sure(page + " === 'music' && T.Panel.page().s.items.length === 4 && !T.ed() && T.Panel.get().scenes.length === 7", '按用处现成的一页，挑了就能用', '[T.Panel.page().id, T.ed(), T.Panel.get().scenes.length]'); sure('T.all() === 2', '超过六页，离得远的不备着', 'T.all()')
     t.js("T.Panel.show('city', 0, true)"); quiet(); home(); t.tap('[data-do="style:sand"]'); sure("T.d.body.classList.contains('st-sand') && T.sheet()", '换风格，弹层留着接着挑'); t.js('T.w.goBack()'); check(not t.js('T.sheet()'), '返回键关弹层')
@@ -293,6 +306,94 @@ def play(t, url, shots):
     t.js("T.Live.fix = {gear: 'P', speed: 0, coolant: 118}; 1"); a = t.js('''(async () => { const e = T.one('temp'), out = []; for (let i = 0; i < 900 && out[out.length - 1] !== '过热 118°'; i++) { const s = ['s0', 't0'].map(k => e.querySelector('[data-r=' + k + ']').textContent).join(' '); if (out[out.length - 1] !== s) out.push(s); await new Promise(r => setTimeout(r, 30)); } return out; })()''')
     check(a[-1] == '过热 118°' and '正常 118°' not in a and t.till("T.text('#warn').includes('水温过高') && T.d.querySelector('#warn').classList.contains('bad')"), '水温 118°：写“过热”、变红，最下面也说；稳住之前不写“正常”', [a, t.js("T.text('#warn')")])
     check(t.js("T.text('#e')") == '' and not did('log'), '从头到尾没有脚本出错', [t.js("T.text('#e')"), did('log')])
+    print('全部通过' if not bad else f'{len(bad)} 处不对：' + '；'.join(bad)); return not bad
+
+
+# ================================================================ 不顺的时候
+def odd(t, url, shots):
+    """每一段都从头打开一次，互不相干。这里的每一条都真的出过错。ONLY=车动,拼 只跑这几段"""
+    bad, check, sure, did = desk(t, shots); page, items, sizes = 'T.Panel.page().id', 'JSON.stringify(T.Panel.page().s.items)', "T.Panel.page().l.filter((m, i) => m.c !== T.Panel.page().s.items[i].w || m.r !== T.Panel.page().s.items[i].h).map(m => m.k).join()"
+    L, R, pics, P = (SIDE + 500, 560), (SIDE + 1900, 560), Site.pics, '{"gear":"P","speed":0}'; quiet = lambda: t.till("T.seen() === 1 && !T.Panel.page().e.style.transform")
+    where = lambda at, demo='park', fix=P: f'dark=1&demo={demo}&at=26&fix={urllib.parse.quote(fix)}' + (f'&scene={at}' if at else '')
+
+    def ready(*a, more=''):
+        """打开一页：哪一页、演示什么、哪些数定住，平常是停着的。网址里写了 scene，不存也不读"""
+        Site.pics, Site.late, Site.down = pics, 0, False; t.open(url, where(*a or ('city',)) + more); quiet(); t.js('did.length = 0; 1')
+
+    def alive(what):
+        """抬手以后，面板还听不听手指的：再划一下，看翻不翻"""
+        was = t.js(page); t.slide(R, L); check(t.till(f"{page} !== '{was}'", 6) and quiet(), what, t.js('[T.Panel.G.id, T.Panel.G.mode]'))
+
+    def twice(p):
+        """很快连点两下，隔 0.09 秒。页面忙着换画面时第二下轮到得晚，手指还是那时候按的"""
+        at = time.time()
+        for s, k in ((0, 'touchStart'), (.03, 'touchEnd'), (.12, 'touchStart'), (.15, 'touchEnd')): time.sleep(max(0, at + s - time.time())); t.touch(k, *([p] if k == 'touchStart' else []), at=at + s)
+        t.rest(400)
+    edit = lambda: (t.js('T.Edit.begin(); 1'), t.rest(250)); go = lambda: t.js("T.Live.fix = {gear: 'D10', speed: 30}; 1"); home = lambda: (t.tap('#foot [data-do=home]'), t.till('T.sheet()')); scene = lambda: (t.tap('#edbar [data-do=scene]'), t.till('T.sheet()'))
+    knob = lambda k: t.where(f"T.at(T.one('{k}').querySelector('.knob.r'))", '右边的竖条'); high = lambda h: (t.js(f"document.querySelector('iframe').style.height = '{h}px'; 1"), t.rest(200))
+
+    def lost():
+        print('按着的东西中途换掉了：在 iframe 里，老内核从此不说手指抬没抬')
+        ready('city', 'drive', '{}'); t.js("T.hit = T.d.querySelector('.m-nav .tu .r0'); 1"); t.touch('touchStart', t.at('.m-nav .tu', 0, .5, .75)); t.js('T.Live.fix = {navIcon: 8}; 1'); ok = t.till('!T.hit.isConnected', 5); t.touch('touchEnd'); check(ok, '按着路口的图，图换了一张'); alive('抬手以后还能翻页')
+        ready(); t.touch('touchStart', R); t.touch('touchMove', (R[0] - 500, 560)); t.js('T.w.setDark(false); 1'); t.rest(50); t.touch('touchEnd'); t.rest(300); alive('滑到一半换了深浅色，抬手以后还能翻页')
+        ready('trail'); t.js("T.Panel.page().s.items[1] = {k: 'talk', x: 0, y: 6, w: 8, h: 2, p: {}}; T.Panel.again(); 1"); quiet(); t.touch('touchStart', t.part('talk')); did('hold', 1); t.js('T.w.setDark(false); 1'); t.rest(100); t.touch('touchEnd'); t.till("did.filter(x => x[0] === 'hold').length > 1", 4); check(did('hold') == [[True], [False]], '按着喊话时换了深浅色，松手照样停', did('hold'))
+
+    def drives():
+        print('车忽然动了')
+        ready(); edit(); t.tap('#edbar [data-do=add]'); t.till('T.sheet()'); go(); check(t.till("!T.ed() && !T.sheet() && !T.d.querySelector('.veil')", 4), '正在挑加什么：编辑和弹层都收起来', t.js("[T.ed(), T.sheet(), T.d.querySelectorAll('.veil').length]"))
+        for k, what in (('edit', '“面板”开着时车动了，点“编辑这一页”进不去'), ('new', '新建也不行')):
+            ready(); home(); n = t.js('T.Panel.get().scenes.length'); go(); t.till('T.Panel.moving()'); t.tap(f'#sheet [data-do={k}]'); t.rest(200)
+            if t.js("T.text('#sheet h2')") == '新建': t.tap('#sheet [data-do=new]'); t.rest(200)
+            check(not t.js('T.ed()') and t.js('T.Panel.get().scenes.length') == n and '停好车' in t.js("T.text('#toast')"), what, t.js("[T.ed(), T.Panel.get().scenes.length, T.text('#toast')]"))
+        ready(); edit(); p = knob('nav'); t.touch('touchStart', p); t.touch('touchMove', (p[0] - 200, p[1])); t.touch('touchMove', (p[0] - 400, p[1])); t.rest(100); go(); t.till('!T.ed()'); t.touch('touchEnd'); t.rest(400)
+        check(t.js(sizes) == '' and t.js('T.bad()') == '', '正拖着边：停在那里，里面照新的大小画', t.js(sizes)); alive('抬手以后还能翻页')
+        t.open(url, 'dark=1&scene=far&car=1'); t.till("T.text('.m-curve [data-r=v]') === '65'", 8); t.js('T.cut = T.w.performance.now(); cut = true; 1'); ok = t.till("T.text('.m-curve [data-r=v]') === '--'", 6); late = t.js('Math.round(T.w.performance.now() - T.cut)'); check(ok and late < 2500 * SLOW, '开着车时数断了：两秒以后车速写 --', late)
+        sure("!T.Live.D.live && ['.m-curve [data-r=v]', '.m-temp [data-r=t0]', '.m-temp [data-r=t1]'].every(s => T.text(s) === '--') && T.text('#demo') === '没有收到车上的数据'", '别的也不留着，最下面说没有收到数据', "[T.text('.m-temp'), T.text('#demo')]"); t.press((SIDE + 1100, 300), 700); check(not t.js('T.ed()'), '不当作停好了：长按进不了编辑')
+        t.open(url, 'dark=1&scene=far&car=1'); t.till('T.Panel.moving()', 8); t.js('cars.speed = cars.shown = 0; delete cars.gear; 1'); ok = t.till('T.Live.D.gear === null && T.Live.D.spd === 0', 9); t.press((SIDE + 1100, 300), 700); check(ok and not t.js('T.ed()'), '挂着 D 停下来，只有挡位断了：也不当作停好了', t.js('[T.Live.D.gear, T.Live.D.spd]'))
+        t.js("cars.gear = 'P'; 1"); t.till('!T.Panel.moving()', 5); t.press((SIDE + 1100, 300), 700); check(t.js('T.ed()'), '看到挂了 P，就能编辑')
+
+    def quick():
+        print('很快连点两下：第二下不能点到刚换上来的东西')
+        ready(); edit(); was = t.js(items); twice(t.part('nav')); check(t.js(items) == was and t.js('T.sheet()'), '编辑时点一块：单子开着，没有顺手换掉', t.js('[T.sheet(), T.text("#sheet h2")]'))
+        ready(); twice(t.at('#foot [data-do=home]')); check(t.js('T.sheet()'), '“调整”：弹层开着，没有马上又关掉')
+        ready('far'); home(); twice(t.at('#sheet [data-do="to:city"]')); check(t.js(page) == 'city' and not t.js("did.filter(x => x[0] !== 'eyes').length"), '“面板”里点小图：换过去，没有点到那一页上的东西', t.js("did.filter(x => x[0] !== 'eyes')"))
+        ready('far'); edit(); scene(); n = t.js('T.Panel.get().scenes.length'); twice(t.at('#sheet [data-do=del]')); check(t.js('T.Panel.get().scenes.length') == n, '“删除这一页”：只算第一下，还要再点一次')
+        ready('far'); edit(); n = t.js('T.Panel.page().l.length'); twice(t.where("T.at(T.one('lyric').querySelector('.del'))", '叉')); check(t.js('T.Panel.page().l.length') == n - 1 and not t.js('T.sheet()'), '叉：只去掉一块', t.js("[T.Panel.page().l.length, T.text('#sheet h2')]"))
+        ready('trail'); n = len(Site.asked); twice(t.at('#mini [data-do="music:next"]')); check([x['do'] for x in Site.asked[n:] if x['act'] == 'music'] == ['next', 'next'], '画面没换的照样算两下：连着跳两首', Site.asked[n:])
+
+    def build():
+        print('拼的时候')
+        ready(); edit(); p, q = knob('nav'), t.part('nav', .3, .5); t.touch('touchStart', p); t.touch('touchMove', (p[0] - 200, p[1])); t.touch('touchMove', (p[0] - 400, p[1])); t.touch('touchEnd'); time.sleep(.05); t.touch('touchStart', q); t.rest(420); t.touch('touchMove', (q[0] + 200, q[1] + 60)); t.rest(150); t.touch('touchEnd'); t.rest(500)
+        check(t.js('T.bad()') == '' and t.js(sizes) == '' and t.js("T.text('#e')") == '' and not t.js('T.Panel.G.mode'), '刚改完大小马上又拖它，不出错', t.js("[T.bad(), T.text('#e').slice(0, 90)]"))
+        ready('far'); edit(); p = t.part('road'); t.touch('touchStart', p); t.rest(200); t.touch('touchMove', (p[0], p[1] + 380)); t.rest(260); t.touch('touchEnd'); t.rest(500); k = t.js("(T.Panel.page().l.filter(m => m.e.classList.contains('glide'))[0] || T.Panel.page().l[0]).k"); t.touch('touchStart', t.part(k)); t.rest(260); check(t.js(f"T.Panel.G.mode === 'lift' && !T.one('{k}').classList.contains('glide')"), '让开过的那一块再拖它，紧跟着手指', k); t.touch('touchEnd')
+        ready(); edit(); scene(); t.tap('#sheet input'); high(520); check(t.js('T.ed()'), '打字时键盘出来，窗口变矮：还在编辑'); t.js("T.d.querySelector('#sheet input').value = '上班'; T.d.querySelector('#sheet [data-do=ok]').click(); 1"); t.rest(100); high(H); t.rest(900)
+        now = t.js('[T.ed(), T.bad(), T.Panel.page().s.name, T.sheet()]'); check(now == [True, '', '上班', False], '点好了、键盘收走：名字改了，接着编辑', now); ready(); high(900); sure('Math.abs(T.Panel.cell().V - (9 - .3 - .94 - 7 * .2) / 8) < .01', '不打字时窗口变矮，照新的大小排', 'T.Panel.cell().V'); high(H)
+
+    def back():
+        print('换走再回来')
+        ready(); t.touch('touchStart', t.part('clock')); t.rest(150); t.js('T.w.panelHold(true); 1'); t.rest(600); check(not t.js('T.ed()'), '手指按着时换走了：藏起来以后不会自己进编辑'); t.touch('touchEnd'); t.js('T.w.panelHold(false); 1'); alive('回来照样能翻页')
+        ready(); t.js('T.was = T.Panel.page().e; T.w.panelHold(true); 1'); high(900); high(H); t.js('T.w.panelHold(false); 1'); t.rest(200); check(t.js('T.was === T.Panel.page().e'), '没人看时窗口变小又变回来：不用重画')
+        ready(more='&noamap'); gone = t.till("!T.shown('.m-nav .maps')", 5); t.js('lots.push(amap); T.w.panelHold(true); (d => { T.w.Date.now = () => d() + 61000; })(T.w.Date.now.bind(T.w.Date)); T.w.panelHold(false); 1'); check(gone and t.till("T.shown('.m-nav .maps')", 5), '去装了高德再回来：“回家”“去公司”出来了')
+        ready(); Site.pics = []; t.open(url, where('park')); t.till("T.shown('.m-photo .nop')"); t.js('T.w.panelHold(true); 1'); Site.pics = pics; t.js('T.w.panelHold(false); 1'); check(t.till("!T.shown('.m-photo .nop') && !!T.d.querySelector('.m-photo .ph img')", 5), '去“设置”加了照片再回来：看得到')
+
+    def early():
+        print('座舱还没起来')
+        ready(); Site.down = True; t.open(url, where('park')); t.rest(600); Site.down = False; check(t.till("!T.shown('.m-photo .nop') && !!T.d.querySelector('.m-photo .ph img')", 9 * SLOW), '照片的清单一开始要不到，起来以后再要')
+        Site.kept = None; ready(''); t.js("T.Panel.get().auto = false; T.Panel.show('far', 0, true); 1"); t.till("!!T.w.localStorage.getItem('panel.set')"); t.rest(200); Site.late = 2.5; t.open(url, where('')); t.js("T.Panel.to('trail'); T.Panel.get().style = 'sand'; T.Panel.again(); T.Panel.save(); 1"); t.rest(3200); now = t.js(f'[{page}, T.Panel.get().style]'); check(now == ['trail', 'sand'], '读设置的回话来得晚：不把人拽回去，刚挑的风格也在', now)
+        Site.late, Site.down = 0, True; n = len(Site.asked); t.js("T.Panel.get().scenes[0].name = '上班'; T.Panel.save(); 1"); end = time.time() + 20
+        while time.time() < end and not [x for x in Site.asked[n:] if x['act'] == 'panel']: time.sleep(.05)
+        t.rest(200); Site.down = False; t.open(url, where('')); t.rest(1500); now = [t.js('T.Panel.get().scenes[0].name'), Site.kept['scenes'][0]['name']]; check(now == ['上班'] * 2, '座舱没在时改的：下次打开还在，补存过去', now)
+
+    def rest():
+        print('别的')
+        ready(); t.js("T.was = T.Live.frame; T.n = 0; T.Live.frame = () => { T.Live.frame = function () { T.n++; return T.was.apply(this, arguments); }; throw new Error('试一试'); }; 1"); check(t.till('T.n > 3', 5), '取数时出了一次错，后面接着走')
+        ready(); a, b = t.at('#tabs [data-do="to:trail"]'), t.at('#foot', 0, .75, .5); t.touch('touchStart', a); t.touch('touchMove', a, b); time.sleep(.05); t.touch('touchMove', a); time.sleep(.05); t.touch('touchEnd'); check(t.till(page + " === 'trail'", 5), '按着页名时，另一根手指也碰了一下：照样换')
+    only = os.environ.get('ONLY')
+    for name, f in (('手指', lost), ('车动', drives), ('连点', quick), ('拼', build), ('回来', back), ('没起来', early), ('别的', rest)):
+        if only and name not in only.split(','): continue
+        at = time.time()
+        try: f(); e = t.js("T.text('#e')"); check(not e, f'没有脚本出错（{time.time() - at:.0f} 秒）', e)
+        except RuntimeError as e: check(False, name + '：做到一半做不下去了', str(e)[:200])
     print('全部通过' if not bad else f'{len(bad)} 处不对：' + '；'.join(bad)); return not bad
 
 
@@ -382,7 +483,9 @@ def perf(t, url, seconds):
     for _ in range(3):
         for i in ids: t.js(f"T.Panel.show('{i}', 1, true)"); time.sleep(.45)
     for s in ('draft', 'sand', 'paper', 'stone') * 2: t.js(f"T.Panel.get().style = '{s}'; T.Panel.again()"); time.sleep(.3)
+    t.js("T.Live.fix = {gear: 'P', speed: 0}; 1"); t.till('!T.Panel.moving()')  # 开着车进不了编辑
     for _ in range(6): t.js('T.Edit.begin(); T.Edit.end()')
+    t.js('T.Live.fix = null; 1')
     show('city'); c = settle()
     for what, x in (('开头', a), (f'{took:.0f} 秒后', b), ('再翻 15 次页、换 8 次风格、进出编辑 6 次', c)): print(f"{what}：节点 {x['Nodes']:.0f}，监听 {x['JSEventListeners']:.0f}，脚本内存 {x['JSHeapUsedSize'] / 1048576:.1f} MB")
     e = t.js("T.text('#e')"); ok = not e and b['Nodes'] - a['Nodes'] < 200 and c['Nodes'] - a['Nodes'] < 200 and c['JSEventListeners'] - a['JSEventListeners'] < 20 and c['JSHeapUsedSize'] - a['JSHeapUsedSize'] < 3 * 1048576
@@ -393,7 +496,7 @@ def main():
     a = sys.argv[1:]; shots = None
     if '--shot' in a: i = a.index('--shot'); shots = Path(a[i + 1]); del a[i:i + 2]; shots.mkdir(parents=True, exist_ok=True)
     chrome = os.environ.get('CHROME')
-    if not a or a[0] not in ('play', 'fit', 'perf') or not chrome: sys.exit(__doc__)
+    if not a or a[0] not in ('play', 'odd', 'fit', 'perf') or not chrome: sys.exit(__doc__)
 
     def free():
         for p in range(2820, 2890):
@@ -418,7 +521,7 @@ def main():
     try:
         t.call('Emulation.setDeviceMetricsOverride', width=W, height=H, deviceScaleFactor=1, mobile=False); t.call('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
         if SLOW > 1: t.call('Emulation.setCPUThrottlingRate', rate=SLOW)
-        url = f'http://127.0.0.1:{srv.server_address[1]}'; ok = play(t, url, shots) if a[0] == 'play' else fit(t, url) if a[0] == 'fit' else perf(t, url, float(a[1]) if len(a) > 1 else 60)
+        url = f'http://127.0.0.1:{srv.server_address[1]}'; ok = play(t, url, shots) if a[0] == 'play' else odd(t, url, shots) if a[0] == 'odd' else fit(t, url) if a[0] == 'fit' else perf(t, url, float(a[1]) if len(a) > 1 else 60)
     finally:
         shut(pr, home); srv.shutdown()
     sys.exit(0 if ok else 1)
