@@ -3,8 +3,8 @@
 开关仪表盘、进程坏了自己回来、换新版这些，tools/smoke-cockpit.js 已经看过，这里没有。
 
   python cockpit/tools/smoke.py 车机.apk              全部，除了 soak
-  python cockpit/tools/smoke.py 车机.apk heat ring    只看这几样：heat media motion charge music navi can feeder why ring lamp strip cams jam ball
-                                                      howl capture gone crash freeze rough long pages setup phone phoneeye boot
+  python cockpit/tools/smoke.py 车机.apk heat ring    只看这几样：heat media motion charge music navi can feeder why ring lamp lull strip cams jam
+                                                      ball howl capture gone crash freeze rough long pages setup phone phoneeye boot
   python cockpit/tools/smoke.py 车机.apk soak         投着两块屏放 33 分钟，一分钟记一次内存、线程、打开的文件、处理器，看有没有漏
   python cockpit/tools/smoke.py - heat                不重装，用模拟器里已经有的，数据清空重来
 
@@ -445,6 +445,11 @@ class Qnx:
         l = re.findall('正在录：(.*)', self.log.read_text(encoding='utf-8', errors='replace'))
         return l[-1].strip() if l and '没有' not in l[-1] else ''
 
+    def sins(self):
+        """它数着的、应用不该做的事：{哪一样: 几次}"""
+        l = re.findall('记数：(.*)', self.log.read_text(encoding='utf-8', errors='replace'))
+        return {k: int(n) for k, n in re.findall(r'([^，]+) (\d+)', l[-1])} if l else {}
+
 
 def tell(cls, args=''):
     """叫假应用里的一个服务做事"""
@@ -721,6 +726,8 @@ def feeder(q):
 
 # 假画面里四边的天空各是一种颜色，看颜色就知道是哪一路
 SKY = {'front': lambda r, g, b: b > r + 40 and g > r, 'rear': lambda r, g, b: r > b + 60, 'left': lambda r, g, b: g > r + 25 and g > b, 'right': lambda r, g, b: b > g + 25 and r > g}
+# 录像程序没了，崩的、停掉的都一样，这么多秒以后位子才空出来
+EMPTY = 18
 SEATS = {'front': 'q6', 'rear': 'q4', 'left': 'q7', 'right': 'q5'}
 
 
@@ -752,7 +759,7 @@ def around(q):
     say(wait(lambda: state()['cams']['hold'] is None, 12), '停着车，可以打开', state()['cams']['hold'])
 
 
-def crew():
+def crew(q):
     """这一样里，四路录像程序开和停的先后。它们有脾气：最早开的那一路一停，别的全停住，所以它要最后停；一起开容易崩，所以上一路来了画面才开下一路；
     有停住的还在那边，这时候开新的，以后哪一路都开不成"""
     run, sick, last, risk, bad, n = [], [], 0, [], [], 0
@@ -781,6 +788,9 @@ def crew():
         run, sick = [k for k in run if k != i] + ([i] if what == '已请它录' else []), [k for k in sick if k != i]
     if n:
         say(not bad, f'四路录像程序开了 {n} 次：上一路有了画面才开下一路，最早开的最后停，停住的还在时不开新的', bad)
+        sin = q.sins()
+        if sin:
+            say(not any(sin.values()), '假的仪表系统那边数着的，都是 0：' + '，'.join(sin), sin)
 
 
 def tiles():
@@ -827,7 +837,7 @@ def ring(q):
             if not x[0] and k not in seen:
                 seen[k] = time.time() - t
         return len(seen) == 4
-    say(wait(shown, 60, .3), '影像页上四路都有画面', tiles())
+    say(wait(shown, 90, .3), '影像页上四路都有画面', tiles())
     note('影像页，打开以后：' + '，'.join(f'{k} {v:.1f} 秒' for k, v in seen.items()))
     time.sleep(1)
     look('影像页', 'center')
@@ -846,7 +856,7 @@ def ring(q):
     leave()
     q.gear('D')
     q.say('speed', 30)
-    say(wait(lambda: all(runs()[k]['live'] for k in ('left', 'right')), 40), '开着车，左右两路先热着', runs())
+    say(wait(lambda: all(runs()[k]['live'] for k in ('left', 'right')), 70), '开着车，左右两路先热着', runs())
     say(not windows(), '没打转向时没有小窗', windows())
     for i in range(4):
         for name, seat in (('左', 'left'), ('右', 'right')):
@@ -950,14 +960,14 @@ def lamp(q):
     around(q)
     # 顺利打开过一次，左右两路才会先热着
     page('eyes')
-    say(wait(lambda: len(tiles()) == 4 and not any(x[0] for x in tiles().values()), 60, .3), '影像页四路都有画面', tiles())
+    say(wait(lambda: len(tiles()) == 4 and not any(x[0] for x in tiles().values()), 90, .3), '影像页四路都有画面', tiles())
     do('camSure')
     cast()
     opts(turn=True, turnAt='both', turnKeep=0, turnPos='side', turnSize=1)
     leave()
     q.gear('D')
     q.say('speed', 30)
-    say(wait(lambda: all(runs()[k]['live'] for k in ('left', 'right')), 40), '开着车，左右两路先热着', runs())
+    say(wait(lambda: all(runs()[k]['live'] for k in ('left', 'right')), 70), '开着车，左右两路先热着', runs())
     time.sleep(12)
 
     # ---------------------------------------------------------------- 多快
@@ -980,6 +990,7 @@ def lamp(q):
     for i in range(3):
         opts(ring=False)
         wait(lambda: not q.filming(), 40, .5)
+        time.sleep(EMPTY)
         opts(ring=True)
         wait(lambda: state()['cams']['ring']['on'], 20, .1)
         # 关掉环视，小窗也跟着关了
@@ -988,7 +999,15 @@ def lamp(q):
     l = took('现开')
     note(f'摄像头现开的，灯亮到有画面：{l}')
     say(len(l) == 2 and all(len(x) == 3 for x in l.values()), '现开的三次，也都有画面', l)
-    wait(lambda: all(runs()[k]['live'] for k in ('left', 'right')), 40)
+    # 刚全停了就打转向：要等位子空出来，等的时候小窗里写着为什么
+    opts(ring=False)
+    wait(lambda: not q.filming(), 40, .5)
+    opts(ring=True)
+    wait(lambda: state()['cams']['ring']['on'], 20, .1)
+    opts(turn=True)
+    say(blink('左', lambda: [len(x) for x in took('现开').values()] == [4, 4], EMPTY + 15), '刚全停了就打转向，等位子空出来，也有画面', took('现开'))
+    note(f'刚停就打转向，灯亮到有画面：{ {k: x[-1] for k, x in took("现开").items()} }')
+    wait(lambda: all(runs()[k]['live'] for k in ('left', 'right')), 70)
 
     # ---------------------------------------------------------------- 靠在哪
     for pos in ('side', 'mid'):
@@ -1029,7 +1048,7 @@ def lamp(q):
     plain()
     opts(turnSize=1)
     open_app('eyes')
-    say(wait(lambda: len(tiles()) == 4 and not any(x[0] for x in tiles().values()), 60, .3), '影像页四路都有画面', tiles())
+    say(wait(lambda: len(tiles()) == 4 and not any(x[0] for x in tiles().values()), 90, .3), '影像页四路都有画面', tiles())
     page('eyes')
 
     def pops(name, sec=3):
@@ -1135,7 +1154,8 @@ def why(q):
     """没有画面时说清卡在哪；要先敲门的防火墙；应用突然没了，下次启动收拾干净。以前来过画面的就不敲门了，所以排在别的环视前面"""
     words = lambda: [x[0] for x in tiles().values()]
     fine = lambda: len(words()) == 4 and not any(words())
-    told = lambda: any(x and '正在' not in x for x in words())
+    # “刚停，要等十几秒”是还没轮到开，不是原因
+    told = lambda: any(x and '正在' not in x and '要等' not in x for x in words())
 
     def again(k, v):
         """关掉环视，换一种毛病，再打开来看"""
@@ -1145,19 +1165,19 @@ def why(q):
         around(q)
         page('eyes')
     again('camWall', 2)
-    say(wait(told, 60), '防火墙一直挡着：写了原因', words())
+    say(wait(told, 90), '防火墙一直挡着：写了原因', words())
     note('格子里写的：' + '；'.join(sorted(set(words()))))
     again('camWall', 1)
     t = time.time()
-    say(wait(fine, 120, 1), '防火墙要先敲门：敲过就有画面', words())
+    say(wait(fine, 180, 1), '防火墙要先敲门：敲过就有画面', words())
     note(f'{time.time() - t:.0f} 秒后四路都有了。' + '；'.join(logs('环视', '敲过门以后画面才来')[-1:]))
     q.say('camWall', 0)
     again('camQuit', 1)
-    say(wait(told, 60), '录像程序自己退出：写了原因', words())
+    say(wait(told, 90), '录像程序自己退出：写了原因', words())
     note('格子里写的：' + '；'.join(sorted(set(words()))))
     say(logs('环视', 'input is busy'), '它说的那句话记进了日志', logs('环视')[-6:])
     q.say('camQuit', 0)
-    say(wait(fine, 120, 1), '好了自己回来', words())
+    say(wait(fine, 180, 1), '好了自己回来', words())
 
     # 登录一断，录像程序有的跟着没，有的留着。这里看留着的
     q.say('camHardy', 1)
@@ -1168,10 +1188,100 @@ def why(q):
     global FROM
     FROM = int(sh('date +%s')) * 1000
     open_app()
-    say(wait(lambda: len([x for x in logs('环视') if '已停掉' in x]) >= len(was.split()), 60, 1), '下次启动，把上次留下的录像程序停掉', f'{was}：{logs("环视")[-8:]}')
+    say(wait(lambda: len([x for x in logs('环视') if '已停掉' in x]) >= len(was.split()), 90, 1), '下次启动，把上次留下的录像程序停掉', f'{was}：{logs("环视")[-8:]}')
     q.say('camHardy', 0)
     do('camSet', set={'ring': False})
     wait(lambda: not q.filming(), 40, .5)
+
+
+def lull(q):
+    """录像程序刚没的十几秒，谁也不开视频解码器：两路录着、仪表的背景正动着，应用突然没了，再打开。
+    这期间仪表上是一张静止的画，不是黑的；到时间自己动起来，摄像头也才去开"""
+    opts = lambda **k: do('camSet', set=k)
+    both = lambda: all(runs()[k]['live'] for k in ('left', 'right'))
+    now = lambda: int(float(sh('date +%s.%N')) * 1000)
+    around(q)
+    page('eyes')
+    say(wait(lambda: len(tiles()) == 4 and not any(x[0] for x in tiles().values()), 90, .3), '影像页四路都有画面', tiles())
+    do('camSure')
+    cast()
+    do('web', set={'cluster': '', 'theme': 'titan', 'motion': True})
+    # 影像页刚看过，四路都还开着。关一次再开，只剩打转向要用的左右两路
+    opts(ring=False)
+    wait(lambda: not q.filming(), 40, .5)
+    opts(ring=True)
+    wait(lambda: state()['cams']['ring']['on'], 20, .1)
+    opts(turn=True, turnAt='both', turnKeep=0)
+    leave()
+    q.gear('D')
+    q.say('speed', 30)
+
+    def decoders(since):
+        """鸣野的哪个进程，什么时候开了视频解码器：[(毫秒, 进程)]"""
+        own_, got = {v: k or '鸣野' for k, v in alive().items()}, []
+        for l in sh('logcat -d -v epoch -s MediaCodec', 90).split('\n'):
+            m = re.match(r'\s*(\d+)\.(\d{3})\s+(\d+)\s.*\[OMX\.\S*(?:264|265|avc|hevc|vp\d)\S*\] setting surface generation', l)
+            if m and int(m[1] + m[2]) >= since and m[3] in own_:
+                got.append((int(m[1] + m[2]), own_[m[3]]))
+        return got
+
+    def gone(what, hardy, kill):
+        global FROM
+        say(wait(lambda: both() and len(q.filming().split()) == 2, 90), f'{what}：先有两路录着', f'{runs()} {q.filming()}')
+        say(wait(lambda: moves() > .05, 60, 1), f'{what}：先有背景在动', logs(t='视频')[-3:])
+        # 上一次开得太近的话，会当成接连没撑过一分钟
+        time.sleep(max(0, 65 - (time.time() - born[0])))
+        q.say('camHardy', hardy)
+        steady('cluster')
+        FROM = at = now()
+        kill()
+        t, seen = time.time(), []
+        if not say(wait(lambda: len(q.filming().split()) == (2 if hardy else 0), 5, .2), f'{what}：录像程序{"还在那边" if hardy else "跟着没了"}', q.filming()):
+            return
+        open_app('')
+        born[0] = time.time()
+        # 一秒看两眼仪表：有没有画，动没动
+        while time.time() - t < 75:
+            a = pixels('cluster', (640, 160, 1280, 520))
+            time.sleep(.4)
+            b = pixels('cluster', (640, 160, 1280, 520))
+            seen.append((round(time.time() - t, 1), rich(b), rich(a) and apart(a, b) > .05))
+            if seen[-1][2] and len([x for x in seen if x[2]]) > 2 and both():
+                break
+            if len(seen) == 12 and seen[-1][1]:
+                look(f'刚没，{what}')
+        # 位子从最后一路没了算起。留在那边的，应用起来以后才一路一路停；那以前开解码器，和平常一边录一边放一样，不要紧
+        stops = [x for x, m in logs('环视', at=True) if '已停掉' in m and hardy] or [at]
+        last = max(stops)
+        starts = [x for x, m in logs('环视', at=True) if '已请它录' in m]
+        d = [x for x in decoders(at) if x[0] >= at]
+        first = next((i for i, x in enumerate(seen) if x[1]), None)
+        move = next((x[0] for x in seen if x[2]), None)
+        note(f'{what}：从没了算起，仪表 {seen[first][0] if first is not None else "-"} 秒有画，{move} 秒动起来；解码器 {[(round((x - last) / 1000, 1), k) for x, k in d][:6]}；开录 {[round((x - last) / 1000, 1) for x in starts]} 秒')
+        note('；'.join(x for x in logs(t='录像程序刚停'))[-300:] or '日志里没有“录像程序刚停”')
+        if first is None:
+            say(False, f'{what}：仪表自己回来', seen[-5:])
+            return
+        dark = [x[0] for x in seen[first:] if not x[1]]
+        say(not dark, f'{what}：等的时候仪表上一直有画，不是黑的', dark)
+        say(d and not [1 for x, k in d for y in stops if 0 <= x - y < (EMPTY - 1) * 1000], f'{what}：录像程序没了的 {EMPTY - 1} 秒里，谁也没开解码器', [(x - last, k) for x, k in d])
+        say(move and move < 60, f'{what}：到时间背景自己动起来', seen[-4:])
+        say(starts and min(starts) - last >= (EMPTY - 1) * 1000, f'{what}：摄像头也歇够了才开', [x - last for x in starts])
+        say(wait(both, 60), f'{what}：两路摄像头都回来了', f'{runs()} {state()["cams"]["hold"]} {logs("环视")[-5:]}')
+        look(f'回来以后，{what}')
+    born = [0]
+    gone('强行停掉', 0, lambda: sh(f'am force-stop {CAR}'))
+    gone('强行停掉，录像程序留着', 1, lambda: sh(f'am force-stop {CAR}'))
+    gone('只有座舱的进程没了', 0, lambda: own(f'kill -9 {alive()[":cockpit"]}'))
+    q.say('camHardy', 0)
+    opts(turn=False)
+    opts(ring=False)
+    wait(lambda: not q.filming(), 40, .5)
+    plain()
+    do('stop', out='cluster')
+    q.gear('P')
+    q.say('speed', 0)
+    open_app()
 
 
 def cams(q):
@@ -2884,6 +2994,15 @@ def eyeing(q, ours, wide):
 # ---------------------------------------------------------------- 重启
 
 
+def steady(name):
+    """稳定用过两次的屏，两分钟内断电、没了，才不上锁。这里把账补上，不用真等。座舱正跑着的话，马上就要停掉它，不然又会被它存掉"""
+    f = 'files/cockpit/settings.json'
+    s = json.loads(own(f'cat {f}'))
+    s[f'good.{name}'] = 3
+    s.pop(f'bad.{name}', None)
+    own(f'echo {base64.b64encode(json.dumps(s).encode()).decode()} | base64 -d > {f}')
+
+
 def boot(q):
     """车机重启：没人碰应用，仪表自己亮起来，数据也接上"""
     q.gear('P')
@@ -2891,11 +3010,7 @@ def boot(q):
     cast()
     plain()
     turn(False)
-    # 稳定用过两次的屏，两分钟内断电才不上锁。这里把账补上，不用真等
-    f = 'files/cockpit/settings.json'
-    s = json.loads(own(f'cat {f}'))
-    s['good.cluster'] = 3
-    own(f'echo {base64.b64encode(json.dumps(s).encode()).decode()} | base64 -d > {f}')
+    steady('cluster')
     turn(True)
     page('cluster')
     say(wait(lambda: out('cluster')['state'] == 'on', 40, .5), '关掉仪表盘再打开，仪表自己投回去', out('cluster'))
@@ -3017,7 +3132,7 @@ def soak(q, front=24, back=9):
 
 # ---------------------------------------------------------------- 开头和结尾
 
-PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, lamp, strip, cams, jam, ball, howl, capture, gone, crash, freeze, rough, long, pages, setup, phone, phoneeye, boot)}
+PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, lamp, lull, strip, cams, jam, ball, howl, capture, gone, crash, freeze, rough, long, pages, setup, phone, phoneeye, boot)}
 
 
 def ready(apk):
@@ -3086,7 +3201,7 @@ def main():
                 # 上一样可能停在别处：没人看、也没投屏的时候，座舱自己会退
                 open_app()
                 (soak if k == 'soak' else PARTS[k])(q)
-                crew()
+                crew(q)
             except Exception:
                 say(False, f'{k}：没做完', traceback.format_exc()[-1500:])
                 look(f'没做完-{k}', 'center')
