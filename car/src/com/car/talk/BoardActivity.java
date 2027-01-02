@@ -480,7 +480,9 @@ public class BoardActivity extends Activity {
 
     /** 返回键先关页面里开着的弹层；没有就退到后台，音乐和喊话不断 */
     @Override public void onBackPressed() {
-        if (web != null) web.evaluateJavascript("window.goBack ? goBack() : false", new ValueCallback<String>() {
+        // “界面打不开”那一页没有网页可问，直接退出去：悬浮球在这一页上是收着的，出去才看得见
+        if (web == null) moveTaskToBack(true);
+        else web.evaluateJavascript("window.goBack ? goBack() : false", new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) { if (!"true".equals(v)) moveTaskToBack(true); }
         });
     }
