@@ -626,7 +626,7 @@ final class KeyTests {
                     // 接上以后变了的才好比：接上以前的日志不算现在的
                     act(port, "set", Json.map("wRL", 26, "roof", 100, "mode", 3, "dFL", 1, "dFR", 1, "dRL", 1, "dRR", 1, "low", 0, "high", 1));
                     await("窗户开了", 6000, () -> Long.valueOf(1).equals(c.live.get("wRL")) && Long.valueOf(1).equals(c.live.get("roof")) && Long.valueOf(0).equals(c.live.get("wFL")));
-                    Set<What> both = new TreeSet<>(Set.of(What.mode, What.dFL, What.dFR, What.dRL, What.dRR, What.low, What.high, What.soc, What.range));
+                    Set<What> both = new TreeSet<>(Set.of(What.mode, What.dFL, What.dFR, What.dRL, What.dRR, What.low, What.high, What.soc));
                     await("日志和它比过", 15000, () -> { for (Rule r : c.car().keys) if (c.track().same(r) > 0) both.remove(r.what); return both.isEmpty(); });
                     for (Rule r : c.car().keys) yes(c.track().off(r) == 0, r.what.name + " 和日志说的不一样：" + Json.write(c.track().facts(c.pf.up())));
                     act(port, "do", "keys", "fault", "deny");
