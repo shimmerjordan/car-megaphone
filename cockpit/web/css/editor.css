@@ -5,8 +5,8 @@
 #ed header p{flex:1;min-width:0;color:var(--t2);font-size:.34rem}
 #ed header .btn{height:1.1rem;margin-left:.18rem}
 #ed header .hi{margin:0;min-width:2.6rem}
-/* 悬浮球停在最左边，那个圈在 ui.css 里 */
-.whole #ed .bay{display:flex;align-items:center;justify-content:center;flex:none;width:1.5rem;height:1.5rem;margin:-.2rem .2rem -.2rem -.14rem}
+/* 悬浮球停在最左边，那个圈在 ui.css 里，这里画小一点，球才盖得住 */
+.whole #ed .bay{display:flex;align-items:center;justify-content:center;flex:none;width:1.5rem;height:1.5rem;margin:-.2rem .2rem -.2rem -.14rem}.whole #ed .bay:after{width:1.1rem;height:1.1rem}
 #ed .ic{width:1.1rem;padding:0}
 #ed .ic svg{margin:0}
 #ed main{flex:1;min-height:0;display:flex}
