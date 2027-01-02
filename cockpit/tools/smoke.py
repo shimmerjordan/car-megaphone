@@ -4,8 +4,8 @@
 
   python cockpit/tools/smoke.py 车机.apk              全部，除了 soak
   python cockpit/tools/smoke.py 车机.apk heat ring    只看这几样：heat media motion charge music navi can feeder why ring cams ball howl
-                                                      capture gone crash pages phone boot
-  python cockpit/tools/smoke.py 车机.apk soak         投着两块屏放 30 分钟，一分钟记一次内存、线程、打开的文件、处理器，看有没有漏
+                                                      capture gone crash pages phone phoneeye boot
+  python cockpit/tools/smoke.py 车机.apk soak         投着两块屏放 33 分钟，一分钟记一次内存、线程、打开的文件、处理器，看有没有漏
   python cockpit/tools/smoke.py - heat                不重装，用模拟器里已经有的，数据清空重来
 
 先备好：
@@ -13,6 +13,7 @@
   python cockpit/tools/build.py prop hvac stage
   python cockpit/tools/emu.py start --mem 2048
   能调试的车机包：清单的 <application 后面加上 android:debuggable="true" 再打。不能调试的看不到仪表那一页，也读不到座舱的日志
+  phoneeye 还要手机端：清单也加上那一句，先打手机端再打车机端，它就在车机包里
 模拟器里原来装着的鸣野会被卸掉。截图和日志在 cockpit/out/smoke/ 里，不进仓库。
 """
 import base64
@@ -30,7 +31,6 @@ import time
 import traceback
 import urllib.request
 import zipfile
-from pathlib import Path
 
 import build
 import emu
@@ -38,7 +38,7 @@ import emu
 ROOT = build.ROOT
 OUT = ROOT / 'out/smoke'
 ADB, SERIAL, ENV = str(emu.ADB), emu.SERIAL, dict(emu.ENV, MSYS_NO_PATHCONV='1')
-CAR, HVAC, PROPS = 'com.car.talk', 'com.gwm.app.hvac', 'com.cockpitlab.props'
+CAR, TEL, HVAC, PROPS = 'com.car.talk', 'com.car.talk.phone', 'com.gwm.app.hvac', 'com.cockpitlab.props'
 # 打转向弹的小窗：仪表上的、中控上的（悬浮窗也是这一种）
 DASH, SIDE = '鸣野 转向', '鸣野 小窗'
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -103,14 +103,14 @@ def taken(p, kind=socket.SOCK_STREAM):
 
 
 def ports():
-    """挑五个端口：2300 到 2399 里用得了的。Windows 会自己占掉整段整段的，每次开机都不一样。上次留下的转发先收掉"""
+    """挑六个端口：2300 到 2399 里用得了的。Windows 会自己占掉整段整段的，每次开机都不一样。上次留下的转发先收掉"""
     for p in re.findall(rf'{SERIAL} tcp:(23\d\d) ', adb('forward', '--list')):
         adb('forward', '--remove', f'tcp:{p}')
     free = [p for p in range(2300, 2400) if not taken(p)]
-    if len(free) < 5:
-        raise SystemExit('2300 到 2399 里没有五个能用的端口')
-    PORT.update(zip(('', ':cluster', ':hud', 'phone'), free))
-    emu.SCREENS = free[4]
+    if len(free) < 6:
+        raise SystemExit('2300 到 2399 里没有六个能用的端口')
+    PORT.update(zip(('', ':cluster', ':hud', 'phone', TEL), free))
+    emu.SCREENS = free[5]
 
 
 def own(cmd, timeout=60):
@@ -118,9 +118,9 @@ def own(cmd, timeout=60):
     return sh(f"run-as {CAR} --user {ME} sh -c '{cmd}'", timeout)
 
 
-def alive():
+def alive(app=CAR):
     """在跑的几个进程：{'' 鸣野自己、':cockpit'、':cluster'、':hud': 进程号}"""
-    return {n[len(CAR):]: p for p, n in re.findall(rf'(\d+) ({CAR}\S*)', sh('ps -A -o PID,NAME')) if re.match('$|:', n[len(CAR):])}
+    return {n[len(app):]: p for p, n in re.findall(rf'(\d+) ({app}\S*)', sh('ps -A -o PID,NAME')) if re.match('$|:', n[len(app):])}
 
 
 def front():
@@ -203,11 +203,11 @@ def moves(box=(640, 160, 1280, 520)):
 
 class Page:
     """应用里开着的一个网页，在里面跑一句脚本，走网页自带的调试口。who 是哪个进程的。它换了进程，下一句自己接上新的"""
-    def __init__(self, who):
-        self.who, self.s, self.n = who, None, 0
+    def __init__(self, who, app=CAR):
+        self.who, self.app, self.s, self.n = who, app, None, 0
 
     def link(self):
-        pid, port = alive().get(self.who), PORT[self.who]
+        pid, port = alive(self.app).get(self.who), PORT[self.who if self.app == CAR else self.app]
         if not pid:
             raise OSError('进程不在')
         adb('forward', f'tcp:{port}', f'localabstract:webview_devtools_remote_{pid}')
@@ -231,7 +231,7 @@ class Page:
             except (OSError, ValueError, IndexError, struct.error) as e:
                 self.s, why = None, e
                 time.sleep(.5)
-        raise Lost(f'{self.who or "鸣野"}的网页接不上：{why}')
+        raise Lost(f'{self.who or ("鸣野" if self.app == CAR else "手机 App ")}的网页接不上：{why}')
 
     def call(self, method, **params):
         self.n += 1
@@ -255,6 +255,13 @@ class Page:
             raise RuntimeError(js[:200] + ' → ' + json.dumps(r['exceptionDetails'], ensure_ascii=False)[:600])
         return r['result'].get('value')
 
+    def part(self):
+        """断开调试口。接着的时候，浏览器自己也不让屏幕熄"""
+        if self.s:
+            self.f.close()
+            self.s.close()
+            self.s = None
+
     def crash(self):
         """把画它的那个进程弄没"""
         self.run('window.old = 1')
@@ -264,7 +271,7 @@ class Page:
             self.s = None
 
 
-APP, DIAL, HUD = Page(''), Page(':cluster'), Page(':hud')
+APP, DIAL, HUD, PHONE = Page(''), Page(':cluster'), Page(':hud'), Page('', TEL)
 
 
 def done(js):
@@ -311,6 +318,15 @@ def open_app(at='cluster'):
     # 不带 -W：它已经在最前面时，这个版本的系统有时候永远等不到“画好了”
     sh(f'am start -n {CAR}/.BoardActivity')
     return wait(lambda: APP.run('!!(window.S && window.api && window.deckAsk)'), 60, 1) and (not at or not APP.run('deckOn()') or page(at))
+
+
+def past(p):
+    """第一次打开的声明、引导，都点过去"""
+    key = lambda t: p.run(f"(l => {{ if (l[0]) l[0].click(); return !!l[0]; }})([].filter.call(document.querySelectorAll('button,.btn'), e => e.textContent.trim() === '{t}' && e.offsetParent))")
+    for i in range(8):
+        if not key('知道了') and not key('跳过') and i > 3:
+            break
+        time.sleep(.9)
 
 
 def page(name):
@@ -373,6 +389,10 @@ class Qnx:
 
     def __init__(self):
         self.log, self.side, self.road = OUT / 'qnx.txt', '', False
+        self.start()
+        threading.Thread(target=self.blink, daemon=True).start()
+
+    def start(self):
         # 四路画面从这四个端口送。电脑上的环视测试也用它们，等它用完
         if not wait(lambda: not [p for p in range(46001, 46005) if taken(p, socket.SOCK_DGRAM)], 120, 2):
             raise SystemExit('UDP 端口 46001 到 46004 有人占着')
@@ -382,15 +402,21 @@ class Qnx:
         time.sleep(2)
         if self.p.poll() is not None:
             raise SystemExit('假的 QNX 没起来：' + self.log.read_text(encoding='utf-8', errors='replace')[-600:])
-        threading.Thread(target=self.blink, daemon=True).start()
+
+    def stop(self):
+        self.p.kill()
+        self.p.wait()
 
     def say(self, k, v):
-        self.p.stdin.write(f'{k} {v}\n'.encode())
-        self.p.stdin.flush()
+        try:
+            self.p.stdin.write(f'{k} {v}\n'.encode())
+            self.p.stdin.flush()
+        except OSError:
+            pass        # 正停着
 
     def blink(self):
         on = n = 0
-        while self.p.poll() is None:
+        while True:
             time.sleep(.36)
             on, n = 1 - on, n + 1
             for k in ('turnL', 'turnR'):
@@ -1198,6 +1224,14 @@ def crash(q):
     page('cluster')
     APP.crash()
     say(wait(fresh, 20, .2) and alive()[''] == me and not wait(deck, 3), '三分钟里第三次：先回到喊话那一边', alive())
+    # 仪表上的画面也是网页，有它自己的进程
+    open_app()
+    cast()
+    DIAL.crash()
+    t = time.time()
+    say(wait(lambda: DIAL.run("typeof old === 'undefined' && typeof Live !== 'undefined' && Live.seq > 0") and rich(pixels('cluster')), 30, .3), '仪表的网页没了，自己重开', out('cluster'))
+    note(f'{time.time() - t:.1f} 秒重开好')
+    do('stop', out='cluster')
 
 
 def pages(q):
@@ -1298,6 +1332,420 @@ def phone(q):
         do('files', do='delete', root='disk', paths=['Download/' + n for n, _ in mine()])
 
 
+# ---------------------------------------------------------------- 手机 App 上看摄像头
+
+NX, NY = 32, 24
+
+
+def snap():
+    """中控这一屏原样的点：(宽, 高, 一点四个字节)"""
+    d = adb('exec-out', 'screencap', raw=True)
+    w, h = struct.unpack('<II', d[:8])
+    return w, h, d[len(d) - w * h * 4:]
+
+
+def small(s, box, wide=0):
+    """这一块缩成 32×24 个亮度。给了宽高比 wide，就只取正中那个比例的一块"""
+    w, h, d = s
+    l, t, r, b = box
+    if wide:
+        x, y = min(r - l, (b - t) * wide) / 2, min(b - t, (r - l) / wide) / 2
+        l, t, r, b = (l + r) / 2 - x, (t + b) / 2 - y, (l + r) / 2 + x, (t + b) / 2 + y
+    o = []
+    for j in range(NY * 3):
+        for i in range(NX * 3):
+            k = (min(h - 1, int(t + (b - t) * (j + .5) / NY / 3)) * w + min(w - 1, int(l + (r - l) * (i + .5) / NX / 3))) * 4
+            o.append((d[k] * 3 + d[k + 1] * 6 + d[k + 2]) / 10)
+    return [sum(o[(j * 3 + a) * NX * 3 + i * 3 + c] for a in range(3) for c in range(3)) / 9 for j in range(NY) for i in range(NX)]
+
+
+def like(a, b):
+    """两张小图有多像：1 是一样，0 是不相干，负的是反着"""
+    p, q = sum(a) / len(a), sum(b) / len(b)
+    return sum((x - p) * (y - q) for x, y in zip(a, b)) / max(1e-9, sum((x - p) ** 2 for x in a) * sum((y - q) ** 2 for y in b)) ** .5
+
+
+def same(a, b):
+    """(整张像不像, 上下有没有反)。后一样只比不对称的地方，反了就是负的"""
+    ud = lambda m: [m[j * NX + i] - m[(NY - 1 - j) * NX + i] for j in range(NY) for i in range(NX)]
+    return round(like(a, b), 2), round(like(ud(a), ud(b)), 2)
+
+
+def lean(s, box):
+    """假的摄像头自己画在顶上的那块牌子，字比牌子的正中偏左一点。偏左是负的，左右反了就是正的，几千分之几；看不见字是 None"""
+    w, h, d = s
+    l, t, r, b = box
+    lit = [x for x in range(round(l + (r - l) * .4), round(l + (r - l) * .6))
+           if any(min(d[(y * w + x) * 4:(y * w + x) * 4 + 3]) > 150 for y in range(round(t + (b - t) * .045), round(t + (b - t) * .1)))]
+    return round(((lit[0] + lit[-1] + 1) / 2 - (l + r) / 2) / (r - l) * 1000) if lit else None
+
+
+def edge(s, box, far=5):
+    """这一格的画面画到哪：左上右下各比框多出去几个点，往里缩是负的。全黑是 None"""
+    w, h, d = s
+    l, t, r, b = map(round, box)
+    lit = lambda x, y: 0 <= x < w and 0 <= y < h and max(d[(y * w + x) * 4:(y * w + x) * 4 + 3]) > 24
+    col, row = lambda x: any(lit(x, y) for y in range(t, b, 3)), lambda y: any(lit(x, y) for x in range(l, r, 3))
+    o = [next((k for k in range(far, -40, -1) if f(k)), None) for f in (lambda k: col(l - k), lambda k: row(t - k), lambda k: col(r - 1 + k), lambda k: row(b - 1 + k))]
+    return None if None in o else o
+
+
+def phoneeye(q):
+    """手机 App 上看车外的摄像头。App 装在同一台模拟器里，连 127.0.0.1，屏先改成手机那样"""
+    z = zipfile.ZipFile(io.BytesIO(adb('exec-out', 'cat', re.search(r'package:(\S+)', sh(f'pm path --user {ME} {CAR}'))[1], raw=True, timeout=180)))
+    if 'assets/phone/CarTalkPhone.apk' not in z.namelist():
+        return say(False, '车机包里没有手机端：先打手机端，再打车机端')
+    f = OUT / 'phone.apk'
+    f.write_bytes(z.read('assets/phone/CarTalkPhone.apk'))
+
+    # 车机自己的影像页是什么样，等会儿拿来对
+    around(q)
+    page('eyes')
+    say(wait(lambda: len(tiles()) == 4 and not any(x[0] for x in tiles().values()), 60, .3), '车机上四路都有画面', tiles())
+    time.sleep(1)
+    s, l = snap(), tiles()
+    ours = {k: small(s, x[1:]) for k, x in l.items()}
+    _, a, b, c, d = l['q6']
+    look('手机看-车机上的', 'center')
+    leave()
+    try:
+        # 车机的悬浮球、“有人在看摄像头”那一条，和手机的画面挤在同一块屏上了，先不让它们出来。系统头一次全屏时的那张说明也先点掉
+        sh(f'appops set --user {ME} {CAR} SYSTEM_ALERT_WINDOW deny; settings put --user {ME} secure immersive_mode_confirmations confirmed; wm size 1080x2340; wm density 440')
+        adb('uninstall', TEL)
+        r = adb('install', '-g', f, timeout=180)
+        if 'Success' not in r:
+            return say(False, '手机端装上了', r[-600:])
+        eyeing(q, ours, (c - a) / (d - b))
+    finally:
+        sh(f'am force-stop {TEL}; wm size reset; wm density reset; appops set --user {ME} {CAR} SYSTEM_ALERT_WINDOW allow')
+        time.sleep(2)
+
+
+def eyeing(q, ours, wide):
+    """ours 是车机影像页上四路各是什么样。那边每格宽高比是 wide，上下裁掉了一点；手机上是整张"""
+    run = PHONE.run
+    names = {v: k for k, v in SEATS.items()}
+    there = lambda: inner('MainActivity')
+    words = lambda: [x for x in json.loads(run('JSON.stringify(EY.list.map((c, i) => c && EY.say[i]))')) if x is not None]
+    live = lambda: run("EY.on && EY.list.every((c, i) => !c || EY.say[i] === '')")
+    text = lambda: run("(document.querySelector('.scroll') || {}).innerText || ''").replace('\n', ' ')
+    saved = lambda: [x['name'] for x in do('files', do='list', root='disk', path='Pictures')['items'] if x['name'].startswith('车外 ')]
+
+    def spot(sel):
+        """网页里这一样东西在屏上哪里：左上右下"""
+        at = there()
+        b = json.loads(run(f"""JSON.stringify((e => {{ const b = e.getBoundingClientRect(), k = devicePixelRatio; return [b.left * k, b.top * k, b.right * k, b.bottom * k]; }})(document.querySelector({json.dumps(sel)})))"""))
+        return [b[i] + at[i % 2] for i in range(4)]
+
+    def touch(sel):
+        """手指点它"""
+        b = spot(sel)
+        tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+
+    def cells():
+        """网页留出来的几格：[(第几格, 哪一路, 左, 上, 右, 下)]"""
+        at = there()
+        return [(i, k, *(x + at[n % 2] for n, x in enumerate(b))) for i, k, *b in json.loads(run("""JSON.stringify([].map.call(document.querySelectorAll('#eye .ey'), (e, i) => {
+            const b = e.getBoundingClientRect(), k = devicePixelRatio; return EY.list[i] && b.width ? [i, EY.list[i].id, b.left * k, b.top * k, b.right * k, b.bottom * k] : null; }).filter(Boolean))"""))]
+
+    def mine(s, b, k):
+        """画在 b 这一格里的是不是第 k 路：(天的颜色对不对, 整张像不像, 上下反没反, 左右反没反)"""
+        x, w, h, d = b[0] + (b[2] - b[0]) * .7, *s
+        p = [d[(y * w + i) * 4:(y * w + i) * 4 + 3] for y in range(round(b[1]) + 2, min(h, round(b[1]) + 30)) for i in range(round(x) - 15, min(w, round(x) + 15))]
+        r = SKY[names[k]](*(sum(c[i] for c in p) // len(p) for i in range(3))), *same(ours[k], small(s, b, wide)), lean(s, b)
+        return r[0] and r[1] > .6 and r[2] > .6 and (r[3] or 0) < 0, r
+
+    def check(what, n=4):
+        """这一屏上的几格：是不是它自己那一路，反没反，是不是正好画在框里，字和按钮看不看得见"""
+        time.sleep(1)
+        s, l = snap(), cells()
+        look('手机看-' + what, 'center')
+        got = {names[k]: mine(s, b, k) for i, k, *b in l}
+        if not say(len(l) == n and all(x[0] for x in got.values()), f'{what}：每一格都是它自己那一路，没有左右反、上下倒', got) and not l:
+            return s, l
+        off = {names[k]: edge(s, b) for i, k, *b in l}
+        say(all(x and max(map(abs, x)) <= 3 for x in off.values()), f'{what}：画面正好在网页留的框里', f'{off} {l}')
+        lit = lambda b: sum(min(p[:3]) > 190 for p in dots(s, b)) / max(1, len(dots(s, b)))
+        seen = [round(lit(spot(f'#eye .ey:nth-of-type({i + 1}) b')), 2) for i, *_ in l] + [round(lit(spot(f'#eye footer .btn:nth-of-type({i})')), 2) for i in (1, 2)]
+        say(all(.01 < x < .8 for x in seen), f'{what}：名字和按钮没有被盖住', seen)
+        return s, l
+
+    def dots(s, b):
+        w, h, d = s
+        return [d[(y * w + x) * 4:(y * w + x) * 4 + 4] for y in range(max(0, round(b[1])), min(h, round(b[3])), 2) for x in range(max(0, round(b[0])), min(w, round(b[2])), 2)]
+
+    def fits(what):
+        """网页正好占满系统栏以外的那一块。多让一次、少让一次，按钮就点不准了"""
+        l, t, r, b = there()
+        w, h = json.loads(run('JSON.stringify([innerWidth * devicePixelRatio, innerHeight * devicePixelRatio])'))
+        say(abs(w - r + l) < 4 and abs(h - b + t) < 4, f'{what}：网页正好占满系统栏以外的那一块', f'{w:.0f}×{h:.0f}，该是 {r - l}×{b - t}')
+
+    flat = lambda: run('innerWidth > innerHeight')
+    def wish():
+        """手机 App 现在要横着还是竖着：13 手机怎么拿就怎么转，1 竖着，6 横着"""
+        l = [x for x in sh('dumpsys window tokens').split('AppWindowToken{') if TEL in x.split('\n')[0] and 'mOrientation=' in x]
+        return int(re.search(r'mOrientation=(-?\d+)', l[0])[1]) if l else None
+
+    def turn(over):
+        """把手机横过来、竖回来。这台模拟器是车机，屏不会转，改成换一个尺寸：App 收到的和真转了一样"""
+        sh('wm size ' + ('2340x1080' if over else '1080x2340'))
+        return wait(lambda: flat() == over, 10)
+
+    def start():
+        """点开，到四路都有画面用了几秒"""
+        t = time.time()
+        touch('.eyes')
+        return wait(live, 40, .1) and time.time() - t
+
+    # ---------------------------------------------------------------- 配对
+    sh(f'am start -n {TEL}/.MainActivity')
+    say(wait(lambda: run('!!(window.Q && window.eyeOpen)'), 60, 1), '手机 App 打开了')
+    past(PHONE)
+    run("api('me/join', {host: '127.0.0.1'}); 1")
+    say(wait(lambda: api('state')['phone']['ask'], 20), '手机 App 来配对，车机上问了', run('JSON.stringify([Q.phase, Q.why])'))
+    api('phone', op='allow')
+    say(wait(lambda: run('!!on() && deckHas()'), 20), '连上了，有「座舱」这一页', run('JSON.stringify([Q.phase, Q.why])'))
+    touch('[data-tab=deck]')
+    say(wait(lambda: '投屏' in text(), 15), '「座舱」页读到了车机的情况', text())
+
+    # ---------------------------------------------------------------- 看不了、投不了的时候写的什么
+    o = next((o for o in state()['outs'] if not o['trusted']), None)
+    if o:
+        say('第一次要停好车、挂 P 挡，在车机「座舱 → ' in text(), '没在车上投过的屏：写了要先在车机上投', text())
+        note('没投过的屏，手机上写：' + text()[-120:])
+    do('camSet', set={'remote': False})
+    say(wait(lambda: '手机远程看' in text() and not run("!!document.querySelector('[data-do=eyeOpen]')"), 12), '车机上没开「手机远程看」：写了去哪里打开', text())
+    note('没开远程看，手机上写：' + text()[:90])
+    do('camSet', set={'ring': False, 'remote': True})
+    say(wait(lambda: '打开「环视摄像头」才能看' in text(), 12), '环视没打开：也写了', text())
+    around(q)
+    say(wait(lambda: run("!!document.querySelector('[data-do=eyeOpen]')"), 12), '都打开了，能点了', text())
+
+    # ---------------------------------------------------------------- 一起看、放大、横过来
+    n = start()
+    say(n, '点开以后四路都有画面', words())
+    note(f'点开到四路都有画面 {n or 0:.1f} 秒')
+
+    def lit():
+        """手机 App 让不让屏幕自己熄"""
+        PHONE.part()
+        time.sleep(1)
+        return 'KEEP_SCREEN_ON' in sh("dumpsys window windows | grep -A9 'Window{.*MainActivity}:'")
+    say(lit(), '看着的时候屏幕不自己熄')
+    a, l = check('四路')
+    time.sleep(.4)
+    b = snap()
+    far = {names[k]: round(apart(dots(a, x), dots(b, x), 10), 2) for i, k, *x in l}
+    say(min(far.values()) > .01, '四路都在动', far)
+    say(wish() == 13, '看的时候，手机怎么拿画面就怎么转', wish())
+    say(turn(True), '手机横过来拿，网页也横过来')
+    check('横着拿')
+    say(turn(False), '竖着拿，又竖回来')
+    check('又竖着拿')
+    touch('#eye .ey:nth-of-type(2)')
+    say(wait(lambda: run('EY.big') == 1, 5), '点「后」，它放大了')
+    a, l = check('放大')
+    say(len(l) == 4 and l[1][4] - l[1][2] > 2.5 * (l[0][4] - l[0][2]), '放大的那一格比别的大得多', l)
+    touch('#eye footer .btn:nth-of-type(2)')
+    say(wait(lambda: wish() == 6, 5) and turn(True), '点「横过来」，App 要横着了', wish())
+    check('横着放大')
+    touch('#eye .ey:nth-of-type(2)')
+    say(wait(lambda: run('EY.big') == -1, 5), '再点一下，回到四路')
+    check('横着四路')
+    touch('#eye footer .btn:nth-of-type(2)')
+    say(wait(lambda: wish() == 1, 5) and turn(False), '点「竖回来」，App 要竖着了', wish())
+    check('竖回来')
+    touch('#eye .ey:nth-of-type(3)')
+    wait(lambda: run('EY.big') == 2, 5)
+    sh('input keyevent BACK')
+    say(wait(lambda: run('EY.big') == -1 and run('EY.on'), 5), '放大时按返回键，先回到四路')
+
+    # ---------------------------------------------------------------- 截图
+    def photo(what, want):
+        """点「截图」，看存进相册的那张。want 是里面该有哪几路，几个一行"""
+        was = saved_or_none()
+        touch('#eye footer .btn:nth-of-type(1)')
+        new = wait(lambda: [x for x in saved_or_none() if x not in was], 15)
+        if not say(new, f'{what}：截图存进了相册', run("document.querySelector('#toast').textContent")):
+            return
+        pics = f'--user {ME} --uri content://media/external/images/media'
+        k = wait(lambda: re.search(rf'_id=(\d+), _display_name={re.escape(new[0])}', sh(f'content query {pics} --projection _id:_display_name')), 10)
+        b = adb('exec-out', f'content read {pics}/{k[1]}', raw=True) if k else b''
+        (OUT / f'手机看-{what}-存的.jpg').write_bytes(b)
+        cols = 2 if len(want) > 1 else 1
+        w, h, px = json.loads(run("""(b => new Promise(ok => { const i = new Image(), c = document.createElement('canvas'), g = c.getContext('2d');
+            i.onerror = () => ok('[0, 0, []]'); i.onload = () => { c.width = %d; c.height = %d; g.drawImage(i, 0, 0, c.width, c.height); ok(JSON.stringify([i.naturalWidth, i.naturalHeight, [].slice.call(g.getImageData(0, 0, c.width, c.height).data)])); };
+            i.src = 'data:image/jpeg;base64,' + b; }))('%s')""" % (cols * 384, len(want) // cols * 288, base64.b64encode(b).decode())))
+        s = cols * 384, len(want) // cols * 288, bytes(px)
+        got = {names[k]: mine(s, (i % cols * 384, i // cols * 288, i % cols * 384 + 384, i // cols * 288 + 288), k) for i, k in enumerate(want)} if px else {}
+        say(px and all(x[0] for x in got.values()), f'{what}：存的图和看到的一样，没有反', f'{w}×{h} {got}')
+        note(f'{what}：{new[0]}，{w}×{h}，{len(b) // 1024} KB')
+
+    def saved_or_none():
+        try:
+            return saved()
+        except Refused:
+            return []
+    photo('一起截', [k for i, k, *b in cells()])
+    touch('#eye .ey:nth-of-type(2)')
+    wait(lambda: run('EY.big') == 1, 5)
+    photo('单独截一路', [SEATS['rear']])
+    touch('#eye .ey:nth-of-type(2)')
+    wait(lambda: run('EY.big') == -1, 5)
+
+    # ---------------------------------------------------------------- 切到后台、断了再接上
+    gone = lambda: len(logs('摄像头', '没有人在远程看了'))
+    color = lambda p: sum(max(x[:3]) - min(x[:3]) > 40 for x in p) / len(p)
+    dark = lambda: all(color(dots(s, b)) < .005 for s in [snap()] for i, k, *b in cells())
+    n = gone()
+    leave()
+    say(wait(lambda: gone() > n, 12), '切到后台，车机那边就停了', logs('摄像头')[-3:])
+    sh(f'am start -n {TEL}/.MainActivity')
+    t = time.time()
+    say(wait(lambda: 'MainActivity' in front() and not live(), 5, .05) is not None and wait(live, 40, .1), '回来接着出画面', words())
+    note(f'回来 {time.time() - t:.1f} 秒四路都有了')
+    check('回来以后')
+    n = gone()
+    sh('input keyevent 223')
+    say(wait(lambda: gone() > n, 12), '锁屏也停', logs('摄像头')[-3:])
+    sh('input keyevent 224; wm dismiss-keyguard')
+    say(wait(live, 40, .1), '亮屏又有了', words())
+
+    own(f"kill -9 {alive()[':cockpit']}")
+    t = time.time()
+    say(wait(lambda: all(words()), 10, .1), '座舱的进程没了：每一格都写着原因', words())
+    note('座舱没了，手机上写：' + '、'.join(sorted(set(words()))))
+    say(dark(), '画面涂黑了，不留旧的')
+    say(wait(lambda: all('车机「座舱 → 影像」里点「再试一次」' in x for x in words()), 60, .2), '座舱起来了。上次没有正常关，要在车机上点一下才开：手机上写了去哪里点', words())
+    note(f'{time.time() - t:.1f} 秒后座舱起来了，手机上写：' + '、'.join(sorted(set(words()))))
+    do('camAgain')
+    t = time.time()
+    say(wait(live, 60, .1), '在车机上点了「再试一次」：手机自己回来', words())
+    note(f'{time.time() - t:.1f} 秒后四路都回来了')
+
+    q.stop()
+    t = time.time()
+    say(wait(lambda: all(words()), 20, .1), '仪表系统断了：每一格都写着原因', words())
+    say(dark(), '也涂黑了')
+    time.sleep(8)
+    note('仪表系统断了，手机上写：' + '、'.join(sorted(set(words()))))
+    q.start()
+    q.gear('P')
+    t = time.time()
+    say(wait(live, 120, .2), '仪表系统好了以后自己回来', words())
+    note(f'{time.time() - t:.0f} 秒后四路都回来了')
+    check('断过以后')
+
+    do('camSet', set={'remote': False})
+    say(wait(lambda: all('远程看' in x for x in words()), 10, .1), '正看着时车机上关掉「手机远程看」：写了原因', words())
+    note('正看着被关掉，手机上写：' + '、'.join(sorted(set(words()))))
+    do('camSet', set={'remote': True})
+    if not wait(live, 8, .1):
+        touch('#eye .ey:nth-of-type(1)')
+    say(wait(live, 40, .1), '车机上又打开了：接着看', words())
+
+    # ---------------------------------------------------------------- 只有一路
+    touch('#eye .back')
+    say(wait(lambda: not run('EY.on'), 5), '点左上角退出来')
+    run("DK.s.cams.list = DK.s.cams.list.filter(c => c.seat === 'left'); 1")
+    say(start(), '只有一路的车，也打得开', words())
+    a, l = check('只有一路', 1)
+    touch('#eye .back')
+    wait(lambda: not run('EY.on'), 5)
+    wait(lambda: run('DK.s.cams.list.length') == 4, 15)
+
+    fits('有背景')
+    run("api('me/bg/clear')")
+    time.sleep(2)
+    fits('不用背景')
+    if say(start(), '手机不用背景，也打得开', words()):
+        check('不用背景')
+        turn(True)
+        check('不用背景横着')
+        turn(False)
+        touch('#eye .back')
+        wait(lambda: not run('EY.on'), 10)
+        time.sleep(1)
+        fits('不用背景，看完退出来')
+    run("api('me/bg/clear', {own: true})")
+    time.sleep(2)
+    fits('又用背景')
+
+    # 横着看的时候，画网页的进程没了
+    say(start(), '再打开', words())
+    touch('#eye footer .btn:nth-of-type(2)')
+    wait(lambda: wish() == 6, 5)
+    turn(True)
+    n, me = gone(), alive(TEL)['']
+    PHONE.crash()
+    say(wait(lambda: run("typeof old === 'undefined' && !!(window.Q && window.eyeOpen)"), 30, .5) and alive(TEL)[''] == me, '看着的时候网页没了：换上新的，手机 App 没跟着没', alive(TEL))
+    say(wait(lambda: gone() > n, 12), '车机那边也停了', logs('摄像头')[-3:])
+    say(wait(lambda: wish() == 1, 10), '又要竖着了', wish())
+    turn(False)
+    touch('[data-tab=deck]')
+    say(wait(lambda: run("!!document.querySelector('[data-do=eyeOpen]')"), 15), '还能再点开', text())
+
+    # ---------------------------------------------------------------- 开开关关、一直开着
+    def shut():
+        """退出来，返回界面顿了几毫秒：一秒里相邻两次重画最久隔了多久"""
+        run('last = gap = 0; (function f() { const t = performance.now(); if (last) gap = Math.max(gap, t - last); last = t; if (gap >= 0) requestAnimationFrame(f); })(); 1')
+        time.sleep(.3)
+        run('gap = 0')
+        touch('#eye .back')
+        wait(lambda: not run('EY.on'), 5)
+        time.sleep(1)
+        return round(run('(g => { gap = NaN; return g; })(gap)'))
+
+    def now():
+        """收过垃圾以后，手机 App 占多少：(内存, 线程, 文件, 网页的内存, 看摄像头的线程)"""
+        sh(f'run-as {TEL} --user {ME} kill -10 {alive(TEL)[""]}')
+        PHONE.call('HeapProfiler.collectGarbage')
+        time.sleep(3)
+        w = weigh(TEL)
+        return (*w[''][:3], w['/网页'][0], len(re.findall(r'(?m)^(?:eye-|CodecLooper|MediaCodec)', sh(f'cat /proc/{alive(TEL)[""]}/task/*/comm'))))
+    say(start(), '先开关一次')
+    touch('#eye .back')
+    wait(lambda: not run('EY.on'), 5)
+    a, slow, stuck, soon = now(), [], [], []
+    for i in range(20):
+        t = start()
+        slow.append(t or 99)
+        stuck.append(shut())
+        if i % 4 == 3:          # 还没出画面就走
+            for k in range(3):
+                touch('.eyes')
+                wait(lambda: run('EY.on'), 5, .05)
+                time.sleep(.2 * k)
+                soon.append(shut())
+    b = now()
+    slow.sort()
+    note(f'退出来的那一下，界面停顿几毫秒：有画面时 {sorted(stuck)}，还没出画面时 {sorted(soon)}')
+    say(max(stuck + soon) < 450, '退出来不卡', f'{stuck} {soon}')
+    note(f'开关 20 次（另外 15 次还没出画面就关），四路都有画面要 {slow[0]:.1f}～{slow[-1]:.1f} 秒。内存 {a[0]:.0f} → {b[0]:.0f} MB，线程 {a[1]} → {b[1]}，文件 {a[2]} → {b[2]}，网页 {a[3]:.0f} → {b[3]:.0f} MB')
+    say(slow[-1] < 40, '20 次都开得出来', slow)
+    say(b[0] - a[0] < 12 and b[1] - a[1] <= 2 and b[2] - a[2] <= 6 and not b[4], '开关 20 次，内存、线程、文件都没有涨', f'{a} → {b}')
+    say(start(), '再打开，放着')
+    time.sleep(30)
+    rows = []
+    for i in range(6):
+        w = weigh(TEL)
+        rows.append((*w[''][:3], w['/网页'][0]))
+        if i < 5:
+            time.sleep(54)
+    say(live() and ':cockpit' in alive(), '放着 5 分钟，四路还都有画面', words())
+    note('放着 5 分钟，每分钟一次：内存 ' + '、'.join(f'{x[0]:.0f}' for x in rows) + ' MB，线程 ' + '、'.join(str(x[1]) for x in rows) + '，文件 ' + '、'.join(str(x[2]) for x in rows) + '，网页 ' + '、'.join(f'{x[3]:.0f}' for x in rows) + ' MB')
+    say(min(x[0] for x in rows[-2:]) - min(x[0] for x in rows[:2]) < 8 and rows[-1][1] - rows[0][1] <= 2 and rows[-1][2] - rows[0][2] <= 6, '放着 5 分钟，内存、线程、文件都没有涨', rows)
+    n = gone()
+    touch('#eye .back')
+    say(wait(lambda: gone() > n, 12), '退出来，车机那边就停了', logs('摄像头')[-3:])
+    say(not lit(), '不看了，屏幕照常会熄')
+    l = sh(f'logcat -d -v brief --pid={alive(TEL)[""]} "*:W"', 90)
+    (OUT / 'phone-logcat.txt').write_text(l, encoding='utf-8')
+    say('解码器没有反应' not in l, '解码器没有卡住，也没有把忙当成卡住', [x for x in l.split('\n') if '解码器没有反应' in x][:4])
+    l = [x for x in l.split('\n') if re.match(r'[EF]/|W/(Eye|页面|CarLink)', x)]
+    note(f'手机 App 自己记的警告和错误 {len(l)} 行' + ('，比如：' + '；'.join(l[-3:])[:400] if l else ''))
+
+
 # ---------------------------------------------------------------- 重启
 
 
@@ -1335,26 +1783,28 @@ def boot(q):
 # ---------------------------------------------------------------- 放着跑
 
 
-def drawers():
+def drawers(app=CAR):
     """画网页的那几个进程，系统另外起的：{哪个进程的网页: 进程号}"""
     r = {}
-    for b in sh(f'dumpsys activity services {CAR}').split('* ServiceRecord{')[1:]:
-        pid, host = re.search(r'app=ProcessRecord\{\w+ (\d+):', b), re.search(rf'AppBindRecord\{{\w+ ProcessRecord\{{\w+ \d+:{CAR}([:\w]*)/', b)
+    for b in sh(f'dumpsys activity services {app}').split('* ServiceRecord{')[1:]:
+        pid, host = re.search(r'app=ProcessRecord\{\w+ (\d+):', b), re.search(rf'AppBindRecord\{{\w+ ProcessRecord\{{\w+ \d+:{app}([:\w]*)/', b)
         if 'SandboxedProcessService' in b.split('\n')[0] and pid and host:
             r[host[1] + '/网页'] = pid[1]
     return r
 
 
-def weigh():
-    """各进程现在占的：{进程: (内存 MB, 线程, 打开的文件, 处理器用过几秒, 图片缓存 MB)}。
+def weigh(app=CAR):
+    """各进程现在占的：{进程: (内存 MB, 线程, 打开的文件, 处理器用过几秒, 图片缓存 MB, 原生堆里分出去的 MB, 起来以后画了几帧)}。
+    线程不算 Binder 那一池：用到几条起几条，最多 16 条，起了就不收。
     画网页的进程里，内核自己留着的图片缓存单算：能到一百多兆，系统内存一紧就全还，不是漏。它打开了几个文件不让看，记成 0"""
     r = {}
-    for who, pid in {**alive(), **drawers()}.items():
-        x = sh(f'dumpsys meminfo {pid} | grep -E "^ *(TOTAL|Ashmem) "; grep Threads /proc/{pid}/status; cut -d" " -f14,15 /proc/{pid}/stat; run-as {CAR} --user {ME} ls /proc/{pid}/fd 2>/dev/null | wc -l')
+    for who, pid in {**alive(app), **drawers(app)}.items():
+        x = sh(f'dumpsys meminfo {pid} | grep -E "^ *(TOTAL|Ashmem|Native Heap) "; dumpsys gfxinfo {pid} | grep "Total frames"; echo Threads $(cat /proc/{pid}/task/*/comm | grep -vc "^Binder:"); cut -d" " -f14,15 /proc/{pid}/stat; run-as {app} --user {ME} ls /proc/{pid}/fd 2>/dev/null | wc -l')
         l, g = x.split('\n'), lambda k: int((re.search(rf'\b{k}:?\s+(\d+)', x) or [0, 0])[1])
         if g('TOTAL') and g('Threads'):
             held = g('Ashmem') if '网页' in who else 0
-            r[who] = ((g('TOTAL') - held) / 1024, g('Threads'), int(l[-1]), sum(map(int, l[-2].split())) / 100, held / 1024)
+            heap = re.search(r'Native Heap((?: +\d+){6})', x)
+            r[who] = ((g('TOTAL') - held) / 1024, g('Threads'), int(l[-1]), sum(map(int, l[-2].split())) / 100, held / 1024, int(heap[1].split()[5]) / 1024 if heap else 0, g('Total frames rendered'))
     return r
 
 
@@ -1362,8 +1812,17 @@ def called(who):
     return who if who[:1] == ':' else '鸣野' + who
 
 
-def soak(q, minutes=30):
-    """投着两块屏、数据在走，座舱的页面开着一半时间，再退到后台一半时间。涨个不停的就是漏"""
+def climb(l):
+    """[(第几分钟, 多少)] 平均一分钟涨多少。两两之间的快慢排一排，取正中间的：偶尔跳一下的不算数"""
+    s = sorted((b - a) / (j - i) for n, (i, a) in enumerate(l) for j, b in l[n + 1:])
+    return s[len(s) // 2]
+
+
+def soak(q, front=24, back=9):
+    """投着两块屏、数据在走，座舱的页面先开着，再退到后台。每次量之前收一遍垃圾，剩下的还在涨就是漏。
+    同一个画面放满 15 分钟才开始算，退到后台从第 2 分钟算：再早的是在装东西。一分钟 0.3 MB，开几个小时就是上百兆。
+    :cluster 和 :hud 的内存另算，按每画一帧涨几个字节：模拟器的显卡驱动老说“还没画完”，网页内核给每帧留的记录就一直不删，
+    一帧两三百字节。这不是我们漏的，车机的驱动不该这样，看日志里“流畅”那一行就知道。一帧超过 450 字节才算漏"""
     cast()
     cast('hud')
     plain()
@@ -1372,17 +1831,25 @@ def soak(q, minutes=30):
     time.sleep(20)
     rows, t0 = [], time.time()
     with open(OUT / 'soak.csv', 'w', encoding='utf-8', newline='\n') as f:
-        f.write('分钟,在哪,进程,内存MB,线程,打开的文件,处理器秒,图片缓存MB\n')
-        for i in range(minutes + 1):
+        f.write('分钟,在哪,进程,内存MB,线程,打开的文件,处理器秒,图片缓存MB,原生分出去MB,一共画了几帧\n')
+        for i in range(front + back + 1):
             time.sleep(max(0, t0 + i * 60 - time.time()))
-            where = '前台' if i <= minutes // 2 else '后台'
+            where = '前台' if i <= front else '后台'
+            sh('; '.join(f'run-as {CAR} --user {ME} kill -10 {p}' for p in alive().values()))
+            for p in (APP, DIAL, HUD):
+                try:
+                    p.run('1')
+                    p.call('HeapProfiler.collectGarbage')
+                except (Lost, OSError):
+                    note(f'{p.who or "鸣野"}的网页没接上')
+            time.sleep(1)
             w = weigh()
             rows.append((i, where, w))
             for k, v in w.items():
-                f.write(f'{i},{where},{called(k)},{v[0]:.1f},{v[1]},{v[2]},{v[3]:.1f},{v[4]:.1f}\n')
+                f.write(f'{i},{where},{called(k)},{v[0]:.1f},{v[1]},{v[2]},{v[3]:.1f},{v[4]:.1f},{v[5]:.1f},{v[6]}\n')
             f.flush()
-            note(f'{i} 分钟 {where}　' + '　'.join(f'{called(k)} {v[0]:.0f}{f"+{v[4]:.0f}" if v[4] else ""}MB {v[1]}线程 {v[2]}文件' for k, v in w.items()))
-            if i == minutes // 2:
+            note(f'{i} 分钟 {where}　' + '　'.join(f'{called(k)} {v[0]:.1f}{f"+{v[4]:.0f}" if v[4] else ""}MB（原生 {v[5]:.1f}） {v[1]}线程 {v[2]}文件' for k, v in w.items()))
+            if i == front:
                 # 退到后台时演示数据会自己停，换成假的 QNX 一直报着车速
                 leave()
                 q.gear('D')
@@ -1390,26 +1857,27 @@ def soak(q, minutes=30):
     q.road = False
     q.gear('P')
     q.say('speed', 0)
-    for where in ('前台', '后台'):
-        # 头几分钟还在装东西，不算
-        part = [(i, w) for i, h, w in rows if h == where][4:]
+    l = logs('投屏', '重开')
+    say(not l, '画面一直没有收掉重开（有的话多半是电脑太忙，这一轮不作数）', l[-3:])
+    for where, skip in (('前台', 15), ('后台', front + 3)):
+        part = [(i, w) for i, h, w in rows if h == where and i >= skip]
         for who in ('', ':cockpit', ':cluster', ':hud', '/网页', ':cluster/网页', ':hud/网页'):
             l = [(i, w[who]) for i, w in part if who in w]
             if len(l) < 5:
                 say(False, f'{where}：{called(who)} 一直在', len(l))
                 continue
-            name, n = called(who), len(l)
-            mx = sum(i for i, _ in l) / n
-            up = [sum((i - mx) * (v[k] - sum(x[k] for _, x in l) / n) for i, v in l) / sum((i - mx) ** 2 for i, _ in l) for k in range(3)]
-            cpu = (l[-1][1][3] - l[0][1][3]) / (l[-1][0] - l[0][0]) / 60 * 100
-            say(up[0] < 1 and up[1] < .3 and up[2] < .5, f'{where}：{name} 没有一直涨', f'每分钟 内存 {up[0]:+.2f} MB，线程 {up[1]:+.2f}，文件 {up[2]:+.2f}')
-            note(f'{where} {name}：内存 {l[0][1][0]:.0f} → {l[-1][1][0]:.0f} MB（每分钟 {up[0]:+.2f}），线程 {l[0][1][1]} → {l[-1][1][1]}，文件 {l[0][1][2]} → {l[-1][1][2]}，处理器 {cpu:.0f}%' + (f'，图片缓存 {l[0][1][4]:.0f} → {l[-1][1][4]:.0f} MB' if '网页' in who else ''))
+            name, (a, b) = called(who), (l[0][1], l[-1][1])
+            up = [climb([(i, v[k]) for i, v in l]) for k in (0, 5, 1, 2, 6)]
+            one = max(up[:2]) * 1048576 / max(1, up[4]) if who in (':cluster', ':hud') else 1e9
+            say((max(up[:2]) < .3 or one < 450) and up[2] < .3 and up[3] < .5, f'{where}：{name} 没有一直涨', f'每分钟 内存 {up[0]:+.2f} MB，原生 {up[1]:+.2f} MB，线程 {up[2]:+.2f}，文件 {up[3]:+.2f}')
+            note(f'{where} {name}：内存 {a[0]:.1f} → {b[0]:.1f} MB（每分钟 {up[0]:+.2f}），原生 {a[5]:.1f} → {b[5]:.1f}（{up[1]:+.2f}），线程 {a[1]} → {b[1]}，文件 {a[2]} → {b[2]}，处理器 {(b[3] - a[3]) / (l[-1][0] - l[0][0]) / 60 * 100:.0f}%'
+                 + (f'，图片缓存 {a[4]:.0f} → {b[4]:.0f} MB' if '网页' in who else '') + (f'，每分钟画 {up[4]:.0f} 帧，一帧涨 {one:.0f} 字节' if one < 1e9 else ''))
     open_app()
 
 
 # ---------------------------------------------------------------- 开头和结尾
 
-PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, cams, ball, howl, capture, gone, crash, pages, phone, boot)}
+PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, cams, ball, howl, capture, gone, crash, pages, phone, phoneeye, boot)}
 
 
 def ready(apk):
@@ -1434,11 +1902,7 @@ def ready(apk):
     sh('svc wifi enable; logcat -G 8M; logcat -c; input keyevent 224')
     if not open_app(''):
         raise SystemExit('鸣野打不开：' + sh('logcat -d -b crash -t 60'))
-    key = lambda t: APP.run(f"(l => {{ if (l[0]) l[0].click(); return !!l[0]; }})([].filter.call(document.querySelectorAll('button,.btn'), e => e.textContent.trim() === '{t}' && e.offsetParent))")
-    for i in range(8):
-        if not key('知道了') and not key('跳过') and i > 3:
-            break
-        time.sleep(.9)
+    past(APP)
     say(turn(True) and page('cluster'), '仪表盘打开了', APP.run('JSON.stringify(S.deck)'))
     if not state()['qnx']:
         do('qnxlink', on=True)
