@@ -8,6 +8,8 @@
 /* 全部尺寸按 2736×980 的屏幕设计，1rem = 其中的 100px；别的屏幕等比缩放 */
 function fit(){document.documentElement.style.fontSize=Math.min(innerWidth/27.36,innerHeight/9.8)+'px'}
 fit();
+/* 下面的文件一个一个装进来，ui.js 在最后。还没轮到它，窗口就可能变了大小、悬浮球就可能叫换边，要用的先有 */
+var S=null,tab='talk';
 </script>
 <link rel="stylesheet" href="ui.css">
 <link rel="stylesheet" href="dash.css">

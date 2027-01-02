@@ -75,6 +75,12 @@ const two = async (type, p) => { if (p.length) await still(); return send('Input
 /* 歌单里的一首：点名字，点加号 */
 const SONG = '.scroll .item>button:not(.ad)', PLUS = '.scroll .item>.ad';
 const STEPS = {
+  /* 页面的文件是一个一个装进来的，中间手机转了个方向：不能出错 */
+  async early() {
+    const {identifier} = await send('Page.addScriptToEvaluateOnNewDocument', {source: `window.__n=0;document.addEventListener('load',function(e){if(e.target.tagName!=='SCRIPT')return;__n++;dispatchEvent(new Event('resize'));document.dispatchEvent(new Event('visibilitychange'))},true)`});
+    await open('?phase=on'); check(await js('__n') > 12, '文件还没装完窗口就变了大小：照常打开');
+    await send('Page.removeScriptToEvaluateOnNewDocument', {identifier});
+  },
   async join() {
     await open('?phase=find&first=1'); await shot('find');
     await open('?phase=none&first=1&lan=0'); check(await js(`!!document.querySelector('[data-do=wifi]')`), '没连 Wi-Fi 时带去系统设置'); await shot('none');

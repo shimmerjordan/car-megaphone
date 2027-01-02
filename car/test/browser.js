@@ -97,6 +97,15 @@ function homeKit() {
 }
 
 const STEPS = {
+  /* 页面的文件是一个一个装进来的。中间窗口变了大小、外面叫它换到座舱，都不能出错，也不能白叫 */
+  async early() {
+    const url = 'http://127.0.0.1:' + HTTP + '/?bg=0&deck=1', {identifier} = await send('Page.addScriptToEvaluateOnNewDocument', {source: `window.__n=0;document.addEventListener('load',function(e){if(e.target.tagName!=='SCRIPT')return;__n++;dispatchEvent(new Event('resize'));document.dispatchEvent(new Event('visibilitychange'));if(window.goSide&&!window.__told){__told=window.S?'晚了':'早';goSide('cockpit')}},true)`});
+    await go(url, '#rail button');
+    check(await js('__n') > 15 && await js('__told') === '早' && await till(`tab==='deck'`), '文件还没装完就叫它去座舱：装完就去');
+    for (const p of ['cluster', 'hud', 'eyes', 'set']) { await js(`deckGo('${p}');1`); check(await till(`DK.at==='${p}'&&DK.frame.className==='on'&&DK.frame.contentWindow.__n>1`), '座舱的 ' + p + ' 也一样'); }
+    await send('Page.removeScriptToEvaluateOnNewDocument', {identifier});
+    await go('http://127.0.0.1:' + HTTP + '/?bg=0', '#stage');
+  },
   async talk() {
     const st = () => js(`document.querySelector('#stage').dataset.s`);
     await shot('talk-idle');
