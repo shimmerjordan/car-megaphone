@@ -37,6 +37,13 @@ test('换个摆法：铺满、不叠、不小于最小的大小，还是那几�
   assert.deepEqual(plain(Grid.ways([], 11)), []); const city = Grid.built()[0].items, nav = w => w.filter(q => q.k === 'nav')[0], [a] = Grid.ways(city, 11); assert.ok(nav(a).x + nav(a).w / 2 < 8, '第一种里，导航还在左边');
 });
 
+test('换个摆法：一页全是小的也不会算太久', () => {
+  /* 一拨占 153 个数。六组每组最多四块，16 块最多分出 107 拨。一组并进去七八块的话，车机上要算半秒 */
+  let most = 0; const F = vm.runInContext('Float64Array', c), r = dice(5), tiny = KINDS.filter(k => Grid.KINDS[k][3][0] * Grid.KINDS[k][3][1] <= 10); c.Float64Array = class extends F { constructor(n) { super(n); most = Math.max(most, n / 153); } };
+  try { for (let n = 0; n < 20; n++) { let l = []; for (let i = 0; i < 60 && l.length < 16; i++) l = Grid.add(l, pick(r, i % 4 ? tiny : KINDS)) || l; assert.equal(l.length, 16); assert.ok(Grid.ways(l, 11).length); } } finally { delete c.Float64Array; }
+  assert.ok(most > 60 && most <= 107, '分了 ' + most + ' 拨');
+});
+
 test('换成别的：地方不动；页上已经有的两块对调；太小放不下就说不行', () => {
   const city = plain(Grid.built()[0].items), at = (l, k) => plain(l.filter(q => q.k === k)[0]), box = q => [q.x, q.y, q.w, q.h]; let l = Grid.swap(city, 2, 'speed'); assert.deepEqual(box(at(l, 'speed')), box(city[2])); assert.equal(l.length, 5); assert.equal(sound(l, '换一块'), 128);
   assert.equal(Grid.swap(city, 2, 'nav'), null, '时钟那块太小，放不下导航'); l = Grid.swap(city, 0, 'song'); assert.deepEqual([box(at(l, 'song')), box(at(l, 'nav'))], [box(city[0]), box(city[4])], '页上有的两块对调'); assert.equal(sound(l, '对调'), 128);
@@ -83,6 +90,9 @@ test('存的那一份坏了也开得了', () => {
     {id: 'a', name: '重名的编号', items: []}, {id: 'b', name: '一二三四五六七八九', when: 'park'}]});
   assert.deepEqual(plain(q), {v: 1, style: 'stone', tone: 'auto', auto: false, at: 'a', last: 'b', state: '', scenes: [
     {id: 'a', name: '场景', art: 'city', when: 'park', items: [{k: 'nav', x: 0, y: 0, w: 4, h: 2, p: {}}, {k: 'nav', x: 0, y: 2, w: 4, h: 2, p: {}}, {k: 'song', x: 13, y: 6, w: 3, h: 2, p: {}}]}, {id: 'b', name: '一二三四五六七八', art: 'city', when: '', items: []}]});
+  /* 每种模块自己的选项，认不得的当没选，不能写出 undefined */
+  const opts = (...l) => plain(Grid.clean({scenes: [{id: 'a', name: '一', items: l.map(([k, p], i) => ({k, x: i % 2 * 8, y: i > 1 ? 4 : 0, w: 4, h: 3, p}))}]}).scenes[0].items.map(q => q.p));
+  assert.deepEqual(opts(['cam', {see: 'up'}], ['photo', {every: -5}], ['apps', {ids: 'abc'}], ['apps', {ids: ['a', 3, null, '']}]), [{}, {}, {}, {ids: ['a']}]); assert.deepEqual(opts(['cam', {see: 'four'}], ['photo', {every: 60}], ['apps', {ids: ['a', 'b']}], ['nav', {see: 'rear'}]), [{see: 'four'}, {every: 60}, {ids: ['a', 'b']}, {}]);
   const r = dice(7), junk = () => pick(r, [null, -1, 3, 99, 2.5, 'x', NaN, {}, []]);
   for (let n = 0; n < 40; n++) { const v = {at: junk(), scenes: Array.from({length: 14}, (z, i) => ({id: pick(r, ['s' + i, junk()]), name: junk(), when: pick(r, ['park', junk()]), items: Array.from({length: 20}, () => ({k: pick(r, KINDS.concat('zz')), x: pick(r, [0, 5, junk()]), y: pick(r, [0, 3, junk()]), w: pick(r, [4, 9, junk()]), h: pick(r, [2, 5, junk()]), p: junk()}))}))}, a = Grid.clean(v); assert.ok(a.scenes.length <= Grid.SCENES); for (const s of a.scenes) { assert.ok(s.items.length <= Grid.MOST); sound(s.items, '乱写的第 ' + n + ' 份'); } assert.deepEqual(plain(Grid.clean(plain(a))), plain(a), '整理两遍不一样'); }
 });

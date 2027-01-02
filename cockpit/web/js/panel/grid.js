@@ -90,22 +90,26 @@ const Grid = (function () {
 
   /* ---- 换个摆法：还是这几块，算出几种铺满一页、互相又不一样的，最多 most 种。
      一块地切一刀，分给两拨，两边再各自接着切；每一块的大小、长宽越像它刚放上去的样子越好，轮流让大的几块当主角。
-     超过六块的，小的先两两并成一组，不然算不过来。切开的两边谁在左、谁在上，照着现在的样子，要找的东西还在老地方 */
+     超过六块的，小的先两两并成一组，一组最多四块，不然算不过来。切开的两边谁在左、谁在上，照着现在的样子，要找的东西还在老地方 */
   me.ways = function (items, most) {
     const n = items.length, M = ROWS + 1, Z = (COLS + 1) * M, L = items.map(q => ({m: min(q.k), d: q.k === 'cam' && q.p && q.p.see === 'four' ? [7, 5] : def(q.k)})), area = i => L[i].d[0] * L[i].d[1], sum = g => g.reduce((s, i) => s + area(i), 0), bits = g => g.reduce((s, i) => s | 1 << i, 0);
-    if (!n) return []; const G = items.map((q, i) => [i]); while (G.length > 6) { G.sort((a, b) => sum(a) - sum(b) || a[0] - b[0]); G.push(G.shift().concat(G.shift())); }
-    /* sets 是可能分到一起的几块，小的排在前面；cuts 是它能怎么分成两拨 */
+    if (!n) return []; const G = items.map((q, i) => [i]); while (G.length > 6) { G.sort((a, b) => (a.length > 2) - (b.length > 2) || sum(a) - sum(b) || a[0] - b[0]); G.push(G.shift().concat(G.shift())); }
+    /* sets 是可能分到一起的几块，小的排在前面；cuts 是它能怎么分成两拨；x[高]、y[宽] 是至少要多宽、多高，装不下的不用算 */
     const sets = [], id = {}, part = S => { const g = G.map(bits).filter(b => (b & S) === b); return g.length > 1 ? g : items.map((q, i) => 1 << i).filter(b => b & S); };
-    const set = S => { if (id[S] === undefined) { const u = part(S), cuts = []; for (let m = 1; m < (1 << u.length) - 1; m += 2) { let A = 0; u.forEach((b, i) => { if (m >> i & 1) A |= b; }); cuts.push(set(A), set(S ^ A)); } sets.push({S, cuts, i: u.length > 1 ? -1 : 31 - Math.clz32(S)}); id[S] = sets.length - 1; } return id[S]; };
+    const need = (S, j, k) => { const l = L.filter((q, i) => S >> i & 1), all = l.reduce((a, q) => a + q.m[0] * q.m[1], 0), big = j => Math.max(...l.map(q => q.m[j])), o = []; for (let v = 0; v <= k; v++) o.push(v < big(1 - j) ? 99 : Math.max(big(j), Math.ceil(all / v))); return o; };
+    const set = S => { if (id[S] === undefined) { const u = part(S), cuts = []; for (let m = 1; m < (1 << u.length) - 1; m += 2) { let A = 0; u.forEach((b, i) => { if (m >> i & 1) A |= b; }); cuts.push(set(A), set(S ^ A)); } sets.push({S, cuts, i: u.length > 1 ? -1 : 31 - Math.clz32(S), x: need(S, 0, ROWS), y: need(S, 1, COLS)}); id[S] = sets.length - 1; } return id[S]; };
     const top = set((1 << n) - 1), C = new Float64Array(sets.length * Z), how = new Int32Array(sets.length * Z), got = [];
-    /* 最好的一刀：竖着切在第几列，或者横着切在第几行（加 16） */
-    const cut = (s, w, h, X, Y) => { let r = 1e9, c = 0; for (let i = 0; i < s.cuts.length; i += 2) { const A = s.cuts[i] * Z, B = s.cuts[i + 1] * Z; if (X) for (let v = 2; v <= w - 2; v++) { const t = C[A + v * M + h] + C[B + (w - v) * M + h]; if (t < r) { r = t; c = i * 32 + v; } } if (Y) for (let v = 1; v < h; v++) { const t = C[A + w * M + v] + C[B + w * M + h - v]; if (t < r) { r = t; c = i * 32 + 16 + v; } } } return [r, c]; };
+    /* 这一拨的每种大小（从 W 宽 H 高起）各找最好的一刀：竖着切在第几列，或者横着切在第几行（加 16） */
+    const run = (a, b, d, m, k, c) => { let r = C[k], g = -1; for (let i = 0; i <= m; i++) { const z = C[a] + C[b]; if (z < r) { r = z; g = i; } a += d; b -= d; } if (g >= 0) { C[k] = r; how[k] = c + g; } };
+    const cut = (t, W, H, X, Y) => { const s = sets[t].cuts, o = t * Z; C.fill(1e9, o, o + Z); for (let i = 0; i < s.length; i += 2) { const A = s[i] * Z, B = s[i + 1] * Z, a = sets[s[i]], b = sets[s[i + 1]];
+      if (X) for (let h = H; h <= ROWS; h++) for (let p = a.x[h], q = b.x[h], w = Math.max(W, p + q); w <= COLS; w++) run(A + p * M + h, B + (w - p) * M + h, M, w - p - q, o + w * M + h, i * 32 + p);
+      if (Y) for (let w = W; w <= COLS; w++) for (let p = a.y[w], q = b.y[w], h = Math.max(H, p + q); h <= ROWS; h++) run(A + w * M + p, B + w * M + h - p, 1, h - p - q, o + w * M + h, i * 32 + 16 + p); } };
     const mid = (S, p, s) => { let a = 0, b = 0; items.forEach((q, i) => { if (S >> i & 1) { a += q[p] * 2 + q[s]; b++; } }); return a / b; };
-    const lay = (t, x, y, w, h, c, out) => { const s = sets[t]; if (s.i >= 0) { out[s.i] = at(items[s.i], x, y, w, h); return out; } if (c < 0) c = how[t * Z + w * M + h]; const Y = c & 16, k = Y ? ['y', 'h'] : ['x', 'w']; let A = s.cuts[c >> 5], B = s.cuts[(c >> 5) + 1], v = c & 15; if (mid(sets[A].S, k[0], k[1]) > mid(sets[B].S, k[0], k[1])) { [A, B] = [B, A]; v = (Y ? h : w) - v; } lay(A, x, y, Y ? w : v, Y ? v : h, -1, out); return lay(B, Y ? x : x + v, Y ? y + v : y, Y ? w : w - v, Y ? h - v : h, -1, out); };
+    const lay = (t, x, y, w, h, out) => { const s = sets[t]; if (s.i >= 0) { out[s.i] = at(items[s.i], x, y, w, h); return out; } const c = how[t * Z + w * M + h], Y = c & 16, k = Y ? ['y', 'h'] : ['x', 'w']; let A = s.cuts[c >> 5], B = s.cuts[(c >> 5) + 1], v = c & 15; if (mid(sets[A].S, k[0], k[1]) > mid(sets[B].S, k[0], k[1])) { [A, B] = [B, A]; v = (Y ? h : w) - v; } lay(A, x, y, Y ? w : v, Y ? v : h, out); return lay(B, Y ? x : x + v, Y ? y + v : y, Y ? w : w - v, Y ? h - v : h, out); };
     for (const hero of [-1].concat(items.map((q, i) => i).sort((a, b) => area(b) - area(a)).slice(0, 6))) {
       const want = L.map((q, i) => area(i) * (i === hero ? 2.2 : 1)), k = COLS * ROWS / want.reduce((a, b) => a + b);
-      sets.forEach((s, t) => { for (let w = 2; w <= COLS; w++) for (let h = 1; h <= ROWS; h++) { const o = t * Z + w * M + h; if (s.i < 0) { [C[o], how[o]] = cut(s, w, h, 1, 1); continue; } const q = L[s.i], a = Math.log(w * q.d[1] / h / q.d[0]), b = Math.log(w * h / want[s.i] / k); C[o] = w < q.m[0] || h < q.m[1] ? 1e9 : a * a + .7 * b * b; } });
-      for (const X of n > 1 ? [1, 0] : [1]) { const [r, c] = n > 1 ? cut(sets[top], COLS, ROWS, X, !X) : [0, 0]; if (r > 9) continue; const l = lay(top, 0, 0, COLS, ROWS, c, []); got.push([r + (hero < 0 ? 0 : .1), l], [r + .2, l.map(q => at(q, COLS - q.x - q.w, q.y, q.w, q.h))]); }
+      sets.forEach((s, t) => { if (s.i < 0) { if (t !== top) cut(t, 2, 1, 1, 1); return; } const q = L[s.i]; for (let w = 2; w <= COLS; w++) for (let h = 1; h <= ROWS; h++) { const a = Math.log(w * q.d[1] / h / q.d[0]), b = Math.log(w * h / want[s.i] / k); C[t * Z + w * M + h] = w < q.m[0] || h < q.m[1] ? 1e9 : a * a + .7 * b * b; } });
+      for (const X of n > 1 ? [1, 0] : [1]) { if (n > 1) cut(top, COLS, ROWS, X, !X); const r = n > 1 ? C[top * Z + COLS * M + ROWS] : 0; if (r > 9) continue; const l = lay(top, 0, 0, COLS, ROWS, []); got.push([r + (hero < 0 ? 0 : .1), l], [r + .2, l.map(q => at(q, COLS - q.x - q.w, q.y, q.w, q.h))]); }
     }
     const out = [], far = (a, b) => a.reduce((s, q, i) => s + Math.abs(q.x - b[i].x) + Math.abs(q.y - b[i].y) + Math.abs(q.w - b[i].w) + Math.abs(q.h - b[i].h), 0) / n; got.sort((a, b) => a[0] - b[0]);
     for (const g of got) if (out.length < most && [items].concat(out).every(l => far(l, g[1]) >= 3)) out.push(g[1]); return out;
@@ -113,6 +117,8 @@ const Grid = (function () {
 
   /* ---- 存下来的那一份。不认识的、坏的去掉，叠着的挪开 */
   const str = (v, n) => (typeof v === 'string' ? v : '').slice(0, n), one = (v, l, d) => l.indexOf(v) >= 0 ? v : d;
+  /* 摄像头、照片、应用自己的选项，认不得的当没选 */
+  const opt = (k, p) => { p = p && typeof p === 'object' ? p : {}; return k === 'cam' && one(p.see, ['front', 'rear', 'left', 'right', 'four'], '') ? {see: p.see} : k === 'photo' && p.every >= 5 && p.every <= 3600 ? {every: +p.every} : k === 'apps' && Array.isArray(p.ids) ? {ids: p.ids.filter(s => s && typeof s === 'string').slice(0, 24)} : {}; };
   me.ART = ['city', 'far', 'trail', 'charge', 'park']; me.STYLES = ['stone', 'draft', 'sand', 'paper'];
   me.clean = function (v) {
     const seen = {}, used = {}, scenes = [];
@@ -120,7 +126,7 @@ const Grid = (function () {
       if (!s || typeof s !== 'object' || !/^[a-z0-9]{1,16}$/.test(s.id) || seen[s.id] || scenes.length >= me.SCENES) continue; seen[s.id] = 1; const l = [];
       for (const q of Array.isArray(s.items) ? s.items : []) {
         if (!q || !KINDS.hasOwnProperty(q.k) || l.length >= me.MOST) continue; const m = min(q.k), n = [q.x, q.y, q.w, q.h].map(z => Math.round(z)); if (n.some(z => !(z >= 0 && z <= COLS))) continue;
-        const w = lim(n[2], m[0], COLS), h = lim(n[3], m[1], ROWS), a = {k: q.k, x: lim(n[0], 0, COLS - w), y: lim(n[1], 0, ROWS - h), w, h, p: q.p && typeof q.p === 'object' && !Array.isArray(q.p) ? q.p : {}}, z = clear(a, l) ? a : near(a, l); if (z) l.push(z);
+        const w = lim(n[2], m[0], COLS), h = lim(n[3], m[1], ROWS), a = {k: q.k, x: lim(n[0], 0, COLS - w), y: lim(n[1], 0, ROWS - h), w, h, p: opt(q.k, q.p)}, z = clear(a, l) ? a : near(a, l); if (z) l.push(z);
       }
       let when = one(s.when, ['charge', 'trail', 'park'], ''); if (used[when]) when = ''; if (when) used[when] = 1; scenes.push({id: s.id, name: str(s.name, 8).trim() || '场景', art: one(s.art, me.ART, 'city'), when, items: l});
     }
