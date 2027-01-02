@@ -926,8 +926,8 @@ function noticeSeen() { api('me/set', {noticed: true}).then(pull); }
 /* ---- 作者写给大家的话，内容在 letter.js ---- */
 
 function letterPage() {
-  return '<div class="nt">' + letterText() + LETTER.links.map(function (x) { return credit(x[0], x[1], x[2]); }).join('')
-    + (Q.up.phone.beta ? '<p class="para">内测版。有问题请在「设置 → 上报问题」告诉作者。</p>' : '') + '</div><div class="foot">' + btn('close', '知道了', 'hi') + '</div>';
+  return '<div class="nt">' + letterText(Q.up.phone.beta) + LETTER.links.map(function (x) { return credit(x[0], x[1], x[2]); }).join('')
+    + (Q.up.phone.beta ? '<p class="para">有问题请在「设置 → 上报问题」告诉作者。</p>' : '') + '</div><div class="foot">' + btn('close', '知道了', 'hi') + '</div>';
 }
 function letterSeen() { api('me/set', {lettered: LETTER.id}).then(pull); }
 
@@ -991,7 +991,7 @@ function upSheet() {
     return '<h1 class="ver">有新版 ' + esc(u.ver) + '</h1><p class="para">'
       + (a.length > 1 ? '手机 ' + esc(p.now) + '，车机 ' + esc(c.now) + '，一起更新。' + (carWay() === 2 ? '更新后自动重启，设置会保留。' : '车机端：' + way)
         : a[0] === 'car' ? '车机当前 ' + esc(c.now) + '。' + way : '当前 ' + esc(p.now) + '。更新后自动重启，设置和配对会保留。')
-      + '</p><div class="notes' + (u.notes.length > 300 ? ' long' : '') + '">' + esc(u.notes) + '</div>' + (full ? '<p class="para small">音色单独下载：' + voiceUrl() + '</p>' : '') + btn('upGo', '更新', full && c.like ? 'big' : 'hi big', 'down') + (full ? btn('upGo:big', '更新，车机带全部音色，' + mb(c.full), c.like ? 'hi big' : 'big', 'down') : '') + '<div class="foot">' + btn('close', '忽略') + btn('upSkip', '忽略此版本') + '</div>';
+      + '</p><div class="notes' + (u.notes.length > 300 ? ' long' : '') + '">' + notesText(u.notes) + '</div>' + (full ? '<p class="para small">音色单独下载：' + voiceUrl() + '</p>' : '') + btn('upGo', '更新', full && c.like ? 'big' : 'hi big', 'down') + (full ? btn('upGo:big', '更新，车机带全部音色，' + mb(c.full), c.like ? 'hi big' : 'big', 'down') : '') + '<div class="foot">' + btn('close', '忽略') + btn('upSkip', '忽略此版本') + '</div>';
   });
   sheetAt = Date.now();
   sheetKind = 'up';

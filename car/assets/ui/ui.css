@@ -701,6 +701,7 @@ body.show{background:none}
 .lt{height:100%;overflow-y:auto;padding:0 .3rem .5rem 0;font-size:.38rem;line-height:1.66}
 .lt>*{margin-bottom:.16rem}
 .lt p{min-width:0;overflow-wrap:break-word}
+.lt .trial{padding:.16rem .28rem;border-radius:.14rem;background:var(--s2);font-size:.4rem;line-height:1.5}
 .lt .no{display:flex}
 .lt .no i{flex:none;width:.5rem;font-style:normal;color:var(--t2)}
 .who{display:flex;align-items:center;padding:.16rem .24rem;border-radius:.2rem;background:var(--s2)}

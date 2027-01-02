@@ -19,13 +19,13 @@
    * 地址里 ?new=1 一打开就有新版要问，?new=car 只有车机旧，?next=1.8.0+pre1 新版是哪一版，?mail=1 更新内容很长；?new=fell 换过、没起来；?sys=1 得走系统安装器；?oldcar=1.4.0 车机是哪一版；?net=0 上不了网
    */
   var NEXT = q.get('next') || '1.9.0', ask = q.get('new');
-  function app(now) { return {now: now, beta: false, ver: '', notes: '', at: now ? Date.now() - 5 * 3600000 : 0, state: '', why: '', size: 0, done: 0, ask: false, skip: false, fell: false, sys: false, old: false, full: 0, big: false, like: false}; }
+  function app(now) { return {now: now, beta: q.get('beta') === '1', ver: '', notes: '', at: now ? Date.now() - 5 * 3600000 : 0, state: '', why: '', size: 0, done: 0, ask: false, skip: false, fell: false, sys: false, old: false, full: 0, big: false, like: false}; }
   d.up = {phone: app(ask === 'car' ? NEXT : '1.8.0'), car: app(q.get('first') ? '' : d.version)};
   d.app = d.up.phone.now;
   d.up.phone.old = q.get('icon') === 'old';
   d.up.phone.move = d.up.phone.cartalk = q.has('legacy');
   function found() {
-    [['phone', 1187654], ['car', 7987654]].forEach(function (x) { var u = d.up[x[0]]; u.at = now(); if (!u.now || u.now === NEXT) return; u.ver = NEXT; u.notes = (q.get('mail') ? LETTER.text.join('\n') + '\n' : '') + '- 发现新版时提示，一键更新\n- 更新不用手动安装\n- 更新失败自动退回\n- 可以忽略某个版本'; u.size = x[1]; });
+    [['phone', 1187654], ['car', 7987654]].forEach(function (x) { var u = d.up[x[0]]; u.at = now(); if (!u.now || u.now === NEXT) return; u.ver = NEXT; u.notes = (q.get('beta') ? LETTER.beta + '\n' : '') + (q.get('mail') ? LETTER.text.join('\n') + '\n' : '') + '- 发现新版时提示，一键更新\n- 更新不用手动安装\n- 更新失败自动退回\n- 可以忽略某个版本'; u.size = x[1]; });
   }
   if (q.get('news')) found();
   if (ask) setTimeout(function () { found(); ['phone', 'car'].forEach(function (w) { var u = d.up[w]; if (u.ver) u[ask === 'fell' ? 'fell' : 'ask'] = true; }); me(); }, 400);

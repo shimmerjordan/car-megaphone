@@ -875,12 +875,15 @@ const STEPS = {
     await tap('#sheet .foot .btn'); check(await till(`__phone.d.lettered===LETTER.id&&GD.on`), '点了知道了：记下来，接着是引导');
     await tap(doing('guide:end')); check(await till(`sheetKind==='up'`), '最后才问更新');
     await go(home + '&letter=1&theme=light', '#sheet .lt'); await sleep(500); await js(`document.querySelector('#sheet .body').scrollTop=99999`); await sleep(150); await shot('letter-light');
+    check(await js(`document.querySelector('#sheet').textContent.indexOf('内测')<0`), '正式版里不提内测');
     await js('goBack();paint()'); check(await till('__phone.d.lettered===LETTER.id') && await kind() === '', '按返回键关掉也算看过，这时正好来刷新也不会又弹出来');
+    await go(home + '&letter=1&beta=1', '#sheet .lt'); await sleep(500); check(await js(`document.querySelector('#sheet .lt').firstChild.textContent===LETTER.beta&&document.querySelector('#sheet .body').scrollTop===0`), '内测版最上面写明是内测版本'); await shot('letter-beta'); await js('goBack()');
     await js(`go('setup');Do.page('about');1`); await sleep(200); await tap(doing('letter')); check(await kind() === 'letter', '「致谢」里随时能再看');
     /* 更新说明很长时 */
     await go(home + '&new=1&next=2.0.0&mail=1', '#sheet .notes'); await sleep(500); await shot('up-long');
     const r = await js(`(function(){var n=document.querySelector('.notes'),s=document.querySelector('#sheet').getBoundingClientRect(),b=document.querySelector('#sheet .body'),f=document.querySelector('#sheet .foot .btn').getBoundingClientRect();return n.scrollHeight>n.clientHeight&&n.scrollWidth<=n.clientWidth+1&&b.scrollHeight<=b.clientHeight+1&&s.top>=0&&f.bottom<=innerHeight?'':[n.scrollHeight,n.clientHeight,n.scrollWidth,n.clientWidth,b.scrollHeight,b.clientHeight,s.top,f.bottom].join(' ')})()`);
     check(!r, '更新说明很长：只有它自己能滑，按钮一直看得到，网址不会切掉 ' + r);
+    await go(home + '&new=1&next=2.0.0&mail=1&beta=1', '#sheet .notes'); await sleep(500); check(await js(`document.querySelector('.notes .b').textContent===LETTER.beta`), '要更新到内测版的，说明第一句写明'); await shot('up-beta');
     await go('http://127.0.0.1:' + HTTP + '/' + base + '&notice=1&theme=light', '#sheet .nt'); await sleep(500); await shot('notice-light');
     await js(`document.querySelector('#sheet .body').scrollTop=9999`); await sleep(100); await shot('notice-end');
     await js('goBack();paint()'); check(await till('__phone.d.noticed') && await kind() === '', '按返回键关掉也算看过，这时正好来刷新也不会又弹出来');

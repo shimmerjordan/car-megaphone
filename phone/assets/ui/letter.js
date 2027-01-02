@@ -9,6 +9,8 @@
 var LETTER = {
   id: '2.0',
   name: '鸣野 2.0',
+  /* 内测版才有，写在最前面。更新弹窗和发布页上的那一句由 tools/version.sh 写，两处要一样 */
+  beta: '此为内测版本，后续会在鸣野正式包推送正式的更新。',
   text: [
     '是的没错，鸣野迎来了它的2.0版本，这是一次重大的版本更新，欢迎并感谢大家愿意参与这个开源项目的体验。',
     '【这是夸克网盘链接（您也可以直接更新）/~476b3dODF0~:/https://pan.quark.cn/s/0c34d48abbf2】',
@@ -29,12 +31,18 @@ var LETTER = {
   ]
 };
 
-/** 正文。带编号的，编号单独占一列，后面的字对得齐 */
-function letterText() {
-  return '<div class="lt">' + LETTER.text.map(function (t) {
+/** 正文。带编号的，编号单独占一列，后面的字对得齐。@param beta 装着的是内测版 */
+function letterText(beta) {
+  return '<div class="lt">' + (beta ? '<p class="trial b">' + LETTER.beta + '</p>' : '') + LETTER.text.map(function (t) {
     var m = /^(\d+)\. (.*)$/.exec(t);
     return m ? '<div class="no"><i>' + m[1] + '</i><p>' + esc(m[2]) + '</p></div>' : '<p>' + esc(t) + '</p>';
   }).join('') + '</div>';
+}
+
+/** 更新说明。要更新到内测版的，第一句醒目一点 */
+function notesText(s) {
+  var n = s.indexOf(LETTER.beta) ? 0 : LETTER.beta.length;
+  return (n ? '<span class="b">' + LETTER.beta + '</span>' : '') + esc(s.slice(n));
 }
 
 var lettered = false;

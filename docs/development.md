@@ -88,6 +88,7 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 - 推送用 `git push -u origin beta:beta`。别把 `beta` 推到 `main`：那就按 2.0.0 发给所有人了
 - 连着推几次，只发最后一次。新的一推上去，旧的那次还没测完就停掉
 - 测好后把 `beta` 合入 `main`，就按 2.0.0 正式发布
+- 更新弹窗、第一次打开时的弹窗、发布页，开头都写明「此为内测版本」。句子在 `tools/version.sh` 和 `letter.js` 里各写一份，要一样。正式版没有这一句
 - 内测版的清单叫 `beta.json`，正式版的叫 `update.json`。镜像上万一把内测版当成最新的，正式版也读不到它
 
 `tools/publish_test.sh` 会检查内测版没有被标成最新。发布以后再到 [GitHub](https://github.com/shimmerjordan/car-megaphone/releases/latest) 和镜像的发布页看一眼，最新的应该还是正式版。

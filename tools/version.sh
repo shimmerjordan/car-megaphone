@@ -20,6 +20,8 @@ cd "${ROOT:-$(dirname "$0")/..}"
 APP=(car/AndroidManifest.xml car/src car/res car/assets phone/AndroidManifest.xml phone/src phone/res phone/assets shared/src shared/tell.txt
   cockpit/core cockpit/droid cockpit/car cockpit/assets cockpit/web cockpit/cars cockpit/tools/build.py tools/stubs
   LICENSE LICENSE-MIT tools/build-car.sh tools/build-phone.sh tools/pack.py ':(exclude)car/assets/radio.json')
+# 内测版的说明都以这一句开头，正式版没有。装好第一次打开时弹的那封信上也有，写在 letter.js 里，两处要一样
+SAID='此为内测版本，后续会在鸣野正式包推送正式的更新。'
 # 内测版的样子，和 AppVersion.beta() 是同一条规矩
 beta() { [[ $1 =~ ^[0-9]+\.99\.[0-9]+$ ]]; }
 # 1.99.3 是 2.0.0 的内测
@@ -51,6 +53,7 @@ notes() {   # 版本 上一次
   base=$(cut -d. -f1-3 <<< "$1") was=("v$base" "v$base.*")
   if beta "$1"; then base=$(target "$1") was=("beta-${1%.*}.*"); fi
   [ -n "$(section "$base" < CHANGELOG.md)" ] || { echo "::error::CHANGELOG.md 里没写 $base" >&2; exit 1; }
+  ! beta "$1" || echo "$SAID"
   for from in $([ -z "${2:-}" ] || git tag -l "${was[@]}" | sort -rV); do
     new=$(git show "$to:CHANGELOG.md" | section "$base" | grep -vxFf <(git show "$from:CHANGELOG.md" | section "$base"; echo -) || true)
     [ -n "$new" ] || new=$(git log --reverse --no-merges --format='- %s' "$from..$to" -- "${APP[@]}")

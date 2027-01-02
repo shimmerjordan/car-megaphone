@@ -65,7 +65,10 @@ base 1.10.1; put 还不是大版本
 case $(v beta; echo " 退出 $?") in *大版本*"退出 1") check 1 1 "不是大版本的没有内测版";; *) check 0 1 "不是大版本的没有内测版";; esac
 base 2.0.0; mkdir -p cockpit/web cockpit/test; printf '# 更新记录\n\n## 2.0.0\n\n- 仪表盘\n\n## 1.10.0\n\n- 旧的\n' > CHANGELOG.md; echo a > cockpit/web/a.js; put 仪表盘
 check "$(beta)" "1.99.1 19901 yes" "第一次内测"
-check "$(v notes 1.99.1)" "- 仪表盘" "说明是要发的那个大版本的一节"
+said=此为内测版本，后续会在鸣野正式包推送正式的更新。
+check "$(v notes 1.99.1)" "$(printf -- '%s\n- 仪表盘' $said)" "说明先写明是内测版，再是要发的那个大版本的一节"
+check "$(v page 1.99.1)" "$(printf -- '%s\n\n- 仪表盘' $said)" "发布页上也先写这一句，单独一行"
+check "$(v notes 2.0.0)" "- 仪表盘" "正式版的说明里没有这一句"
 check "$(v show 1.99.1) / $(v show 1.99.12)" "2.0.0 内测 1 / 2.0.0 内测 12" "给人看的写法"
 git tag beta-1.99.1; git tag -f beta-latest > /dev/null
 check "$(beta)" "1.99.1 19901 1.99.1 no" "软件没动：不发"
@@ -73,7 +76,7 @@ echo x > cockpit/test/T.java; put 只改座舱的测试
 check "$(beta)" "1.99.1 19901 1.99.1 no" "只改了座舱的测试：不发"
 echo b > cockpit/web/a.js; put 仪表更顺
 check "$(beta)" "1.99.2 19902 1.99.1 yes" "座舱的网页改了：接着上一次加一"
-check "$(v notes 1.99.2 1.99.1)" "$(printf -- '- 仪表更顺\n\n2.0.0 内测 1 的改动：\n- 仪表盘')" "说明先写这次改的，再写上一次的"
+check "$(v notes 1.99.2 1.99.1)" "$(printf -- '%s\n- 仪表更顺\n\n2.0.0 内测 1 的改动：\n- 仪表盘' $said)" "说明先写这次改的，再写上一次的。写明是内测版的那一句只有开头有"
 check "$(now)" "2.0.0 20000 yes" "内测的标签不算正式发布过"
 for i in 2 3 4 5 6 7 8 9 10 11; do git tag beta-1.99.$i; done; echo c > cockpit/web/a.js; put 又改
 check "$(beta)" "1.99.12 19912 1.99.11 yes" "第十次以后也接得上"

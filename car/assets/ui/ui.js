@@ -944,7 +944,7 @@ function noticeSeen() { api('settings', {noticed: true}).then(refresh); }
 
 function letterPage() {
   return '<div class="nt ltr"><div>' + LETTER.links.map(function (x) { return '<div class="who"><img src="' + x[3] + '"><div><div class="b">' + x[0] + '</div><p>' + x[1] + '<br>' + x[2].replace(/\/(?=[^/]*$)/, '/<wbr>') + '</p></div></div>'; }).join('')
-    + (S.beta ? '<p class="para">内测版。有问题请在「设置 → 上报问题」告诉作者</p>' : '') + '<div class="foot">' + btn('close', '知道了', 'hi') + '</div></div><div class="ltw">' + letterText() + '</div></div>';
+    + (S.beta ? '<p class="para">有问题请在「设置 → 上报问题」告诉作者</p>' : '') + '<div class="foot">' + btn('close', '知道了', 'hi') + '</div></div><div class="ltw">' + letterText(S.beta) + '</div></div>';
 }
 function letterSeen() { api('settings', {lettered: LETTER.id}).then(refresh); }
 
@@ -1146,7 +1146,7 @@ function bugSheet(i) {
 function updateSheet(ask) {
   function got(d) { UP = d.up; if (sheetPaint) sheetPaint(); if (tab === 'setup') V.setup.paint(); }
   sheet('软件更新', function () {
-    var u = UP, st = u.state, name = '<h1 class="ver">', end = '</h1>', notes = u.notes ? '<div class="notes' + (u.full ? ' few' : u.notes.length > 300 ? ' long' : '') + '">' + esc(u.notes) + '</div>' : '';
+    var u = UP, st = u.state, name = '<h1 class="ver">', end = '</h1>', notes = u.notes ? '<div class="notes' + (u.full ? ' few' : u.notes.length > 300 ? ' long' : '') + '">' + notesText(u.notes) + '</div>' : '';
     function foot(h) { return '<div class="foot">' + h + '</div>'; }
     var test = u.beta ? '你装的是内测版，正式版发布后会自动换过去。' : '';
     if (st === 'check') return '<p class="para">正在检查</p>';
@@ -1159,7 +1159,7 @@ function updateSheet(ask) {
     if (st === 'ready' && u.sys) return name + esc(u.ver) + ' 已下载' + end + notes + '<p class="para">这一版要手动安装，设置和声音会保留。车机禁止安装时，存到 Download 后用沙发管家安装。</p>'
       + foot(btn('up:install', '安装', 'hi') + btn('up:keep', '存到 Download'));
     if (u.fell) return name + esc(u.ver) + ' 更新失败' + end + '<p class="para">已退回 ' + esc(u.now) + '，声音和设置都在。</p>' + foot(btn('up:go', '重试'));
-    if (u.ver) return name + '有新版 ' + esc(u.ver) + end + '<p class="para">当前 ' + esc(u.now) + '。更新后自动重启，设置和声音会保留。' + test + (u.skip ? '已忽略此版本，不再弹窗。' : '') + '</p>' + notes
+    if (u.ver) return name + '有新版 ' + esc(u.ver) + end + '<p class="para">当前 ' + esc(u.now) + '。更新后自动重启，设置和声音会保留。' + (u.skip ? '已忽略此版本，不再弹窗。' : '') + '</p>' + notes
       + (u.full ? '<p class="para">音色单独下载：' + voiceUrl() + '</p>' + foot(btn('up:small', '更新，' + mb(u.size), u.like ? '' : 'hi', 'down') + btn('up:big', '更新并带全部音色，' + mb(u.full), u.like ? 'hi' : '', 'down')) : '')
       + foot((u.full ? '' : btn('up:go', '更新', 'hi', 'down')) + (ask ? btn('close', '忽略') : '') + (u.skip ? '' : btn('up:skip', '忽略此版本')));
     return name + esc(u.now) + ' 已是最新' + end + '<p class="para">' + (u.at ? ago(u.at) + '检查。' : '') + '每次打开软件自动检查。' + test + '</p>' + foot(btn('up:check', '重新检查'));
