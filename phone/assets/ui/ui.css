@@ -516,7 +516,7 @@ body[data-eye]{background:none}
 #eye header{position:absolute;left:0;top:0;right:0;height:.66rem;display:flex;align-items:center;padding:0 .2rem}
 #eye h1{font-size:.22rem}
 #eye .back{width:.52rem}
-#eye .ey{position:absolute;background:#15181B}
+#eye .ey{position:absolute;margin:0;background:#15181B}
 #eye .ey.seen{background:none}
 #eye .ey b{position:absolute;left:.06rem;top:.06rem;padding:0 .08rem;border-radius:.06rem;background:rgba(0,0,0,.55);font:700 .14rem/.26rem H,sans-serif}
 #eye .ey.big b{left:.1rem;top:.1rem;font-size:.17rem;line-height:.32rem}
