@@ -13,7 +13,7 @@
 var DECK = [['panel', '面板', 'panel', 'panel.html?'], ['cluster', '仪表', 'rev', 'center.html?page=cluster&'], ['hud', 'HUD', 'hud', 'center.html?page=hud&'],
   ['eyes', '影像', 'eye', 'center.html?page=eyes&'], ['set', '设置', 'setup', 'center.html?page=set&']];
 /* at 在看哪一页；talk 喊话那边上次在哪一页；frame 正看着的 iframe，kept 换走了先留着的那些；full 整屏；side 一打开要去哪一边；down 从什么时候起座舱没在运行。
-   iframe 上记着：page 是哪一页，ok 画出来了，bad 出过错，dark、mark 它知道的深浅色和鸣野那边的样子，left 什么时候换走的 */
+   iframe 上记着：page 是哪一页，ok 画出来了，bad 出过错，came 文件都读完了，dark、mark 它知道的深浅色和鸣野那边的样子，left 什么时候换走的 */
 var DK = {at: 'panel', talk: 'talk', frame: null, kept: [], full: false, down: 0, side: (/[?&]side=(\w+)/.exec(location.search) || [])[1] || '', begun: false};
 
 function deckOn() { return !!(S && S.deck && S.deck.on); }
@@ -104,10 +104,10 @@ function deckBox() {
   return document.body.insertBefore(b, $('#show'));
 }
 
-/** 换一页。还留着的接着看，没有的才从头打开 */
+/** 换一页。还留着的接着看，没有的才从头打开。正在打开的就等它：又点了一下也从头来的话，点得越急开得越慢 */
 function deckLoad() {
   var f = DK.frame, had;
-  if (f && f.page === DK.at && f.ok && !f.bad) return;
+  if (f && f.page === DK.at && !f.bad && (f.ok || !f.came)) return;
   had = deckKept(DK.at);
   if (had) DK.kept.splice(DK.kept.indexOf(had), 1);
   deckRest();
@@ -126,7 +126,7 @@ function deckMake(id) {
   f.mark = deckMark();
   f.setAttribute('allowtransparency', 'true');
   f.src = '/web/' + deckPage(id)[3] + 'in=1&dark=' + (S.dark ? 1 : 0) + '&v=' + encodeURIComponent(S.deck.ver || '');
-  f.onload = function () { deckShow(f); };
+  f.onload = function () { f.came = true; deckShow(f); };
   return deckBox().appendChild(f);
 }
 /* 手指一按到页签上就先备着，松手时已经好了一截：留着的那页先去要新数，没有的先打开。最后没点成也不要紧，过一分钟就拿掉 */
