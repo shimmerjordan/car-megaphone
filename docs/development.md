@@ -48,7 +48,7 @@ bash tools/test.sh                     # 全部测试，约十二分钟
 - 座舱的测试是 `cockpit/test.sh`，见 [cockpit.md](cockpit.md)
 - 座舱在车机模拟器里的检查是 `cockpit/tools/smoke.py`，GitHub 上不跑，改了 `cockpit/car` 就自己跑一次。怎么准备写在文件开头
 
-推送到 `main` 或 `beta`（合入 PR 也算）后，GitHub Actions 会运行全部测试、打包，再装进 Android 9 和 14 的模拟器，测试打开、从上一版更新、覆盖安装、更新到下一版（见 `tools/make-ladder.sh`）。Android 9 上还会走一遍仪表盘：打开、四个页面、投两块屏、各个进程坏掉后能不能自己回来、关掉（`tools/smoke-cockpit.js`）。安装包在 [Actions](https://github.com/shimmerjordan/car-megaphone/actions/workflows/build.yml) 里，文件名带 `-testkey` 的用临时密钥签名，不能和正式版互相覆盖。
+推送到 `main` 或 `beta`（合入 PR 也算）后，GitHub Actions 会运行全部测试、打包，再装进 Android 9 和 14 的模拟器，测试打开、从上一版更新、覆盖安装、更新到下一版（见 `tools/make-ladder.sh`）。Android 9 上还会走一遍仪表盘：打开、五个页面、投两块屏、各个进程坏掉后能不能自己回来、关掉（`tools/smoke-cockpit.js`）。安装包在 [Actions](https://github.com/shimmerjordan/car-megaphone/actions/workflows/build.yml) 里，文件名带 `-testkey` 的用临时密钥签名，不能和正式版互相覆盖。
 
 提 PR 不会触发。想在合入前先测，在 Actions 页点「Run workflow」选分支运行，不会发布。
 
@@ -312,7 +312,7 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 
 - 车机的 WebView 是 Chromium 66，不支持 flex 的 `gap`、`clamp()`、`?.`、`??`，`contract_test.js` 会检查
 - 同一页的脚本共用全局变量，动作和函数不能重名，`tools/dups.js` 会检查
-- `auto.js`、`back.js`、`credit.js`、`guard.js`、`guide.js`、`jig.js`、`learn.js`、`mind.js`、`morph.js`、`song.js` 两端各有一份，内容必须一致。首页卡片的 `home.js` 和声浪的 `rev.js`、`dash.js` 只有车机端有
+- `auto.js`、`back.js`、`credit.js`、`guard.js`、`guide.js`、`jig.js`、`learn.js`、`letter.js`、`mind.js`、`morph.js`、`song.js` 两端各有一份，内容必须一致。首页卡片的 `home.js` 和声浪的 `rev.js`、`dash.js` 只有车机端有
 - 使用声明、免责说明、参考的项目、贡献者写在 `credit.js`，首次安装和每次更新后弹出一次。有新的人提交代码时，把名字加进 `PEOPLE`，`contract_test.js` 会和提交记录核对
 - `back.js` 的裁剪换算要和 `Fit.java` 一致，用 `car/test/fit.txt` 核对。背景视频由原生画在网页下面，网页背景要透明
 - 界面、文档里提到的页面路径要真实存在，`contract_test.js` 会检查。改了界面名称，`Manual` 也要改
