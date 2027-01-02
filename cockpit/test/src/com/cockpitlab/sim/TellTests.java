@@ -1,14 +1,9 @@
 package com.cockpitlab.sim;
 
 import com.cockpitlab.core.Cockpit;
-import com.cockpitlab.core.car.CarFile;
-import com.cockpitlab.core.car.Rule;
-import com.cockpitlab.core.car.Track;
-import com.cockpitlab.core.car.What;
 import com.cockpitlab.core.json.Json;
 import com.cockpitlab.core.net.HttpServer;
 import com.cockpitlab.core.net.Reports;
-import com.cockpitlab.core.sig.KeyPlan;
 import com.cockpitlab.core.sig.Sig;
 
 import java.io.ByteArrayInputStream;
@@ -106,23 +101,6 @@ final class TellTests {
                 for (Map.Entry<String, String> e : z.entrySet()) for (String bad : new String[]{"45678", "123.4", "987.6", "192.168.31.7", "我家门口", "某某小区"})
                     yes(!e.getValue().contains(bad), e.getKey() + " 里有“" + bad + "”：" + e.getValue().substring(Math.max(0, e.getValue().indexOf(bad) - 80), Math.min(e.getValue().length(), e.getValue().indexOf(bad) + 40)));
                 s.quit();
-            });
-            g.test("每个来源的原始数也进报告，只有总里程不写，写两处差多少", () -> {
-                CarFile car = UiTests.sim().app().cars.now();
-                Track t = new Track(car);
-                int odo = 0;
-                double v = 45678;
-                for (Rule r : car.all()) if (r.what == What.odo) { t.hit(r, v, v, 1000, false); t.hit(r, v, v, 2000, false); v += 12; odo++; }
-                    else if (r.what == What.range) t.hit(r, 321, 321, 1000, false);
-                yes(odo >= 3, "总里程只有 " + odo + " 个来源");
-                t.compare(9000);
-                String s = Json.write(t.facts(9000));
-                yes(!s.contains("456") && s.contains("odo ") && s.contains("已隐藏") && s.contains("，差 24") && s.contains("321"), s.substring(0, 900));
-                KeyPlan p = new KeyPlan(car, "");
-                for (long now = 1000; now < 120000; now += 110) { KeyPlan.Ask a = p.next(now, false, KeyPlan.ALL); if (a != null) p.heard(a, "45678", false, now); }
-                Map<String, Object> f = p.facts();
-                yes(Json.str(f, "car.basic.total_odometer", "").endsWith("：已隐藏"), "总里程：" + f.get("car.basic.total_odometer"));
-                yes(Json.str(f, "car.basic.remain_odometer", "").endsWith("：45678"), "别的也没写：" + f.get("car.basic.remain_odometer"));
             });
         });
     }

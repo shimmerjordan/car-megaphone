@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Environment;
 
-import com.car.talk.link.Clean;
 import com.car.talk.link.Log;
 import com.car.talk.link.Pack;
 
@@ -93,7 +92,7 @@ public class SoundLib {
             cache.put(s.id, c);
             return c;
         } catch (IOException e) {
-            Log.w(TAG, "读不出 " + Clean.name(s.name) + ": " + e);
+            Log.w(TAG, "读不出 " + s.name + ": " + e);
             return null;
         }
     }
@@ -127,7 +126,7 @@ public class SoundLib {
         cache.put(s.id, c.voice == s.voice() ? c : new Clip(c.pcm, c.rate, s.voice()));
         list.add(s);
         saveIndex();
-        Log.w(TAG, "存入音效 " + Clean.name(s.name) + String.format(Locale.US, " %.2f 秒，共 %d 个", dur, list.size()));
+        Log.w(TAG, "存入音效 " + s.name + String.format(Locale.US, " %.2f 秒，共 %d 个", dur, list.size()));
         return s;
     }
 
@@ -149,7 +148,7 @@ public class SoundLib {
                         add(name, c);
                         n++;
                     }
-                } catch (Exception e) { Log.w(TAG, "声音包里的 " + Clean.name(name) + " 没收进来: " + e); bad = "「" + name + "」" + e.getMessage(); }
+                } catch (Exception e) { Log.w(TAG, "声音包里的 " + name + " 没收进来: " + e); bad = "「" + name + "」" + e.getMessage(); }
             }
         }
         if (n == 0 && bad.length() > 0) throw new IOException(bad);
@@ -164,7 +163,7 @@ public class SoundLib {
             @Override public JSONObject about(int i) throws JSONException { return new JSONObject().put("name", a.get(i).name).put("voice", a.get(i).voice()); }
             @Override public byte[] wav(int i) {
                 try { return WavUtil.pcmToWav(readAll(new File(dir, a.get(i).id + ".pcm")), a.get(i).rate); }
-                catch (IOException e) { Log.w(TAG, "读不出 " + Clean.name(a.get(i).name) + ": " + e); return null; }
+                catch (IOException e) { Log.w(TAG, "读不出 " + a.get(i).name + ": " + e); return null; }
             }
         }, zip);
     }
@@ -305,7 +304,7 @@ public class SoundLib {
                     if (same == null || Math.abs(same.dur - c.ms() / 1000.0) > 0.02) insert(name, c, id);
                 }
             } catch (Exception e) {
-                Log.w(TAG, "没能找回 " + Clean.name(f.getName()) + ": " + e.getMessage());
+                Log.w(TAG, "没能找回 " + f.getName() + ": " + e.getMessage());
             }
         }
     }

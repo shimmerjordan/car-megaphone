@@ -21,7 +21,7 @@
     music: {track: null, playing: false, at: 0, pos: 0, level: 6, scanning: false, cut: false, way: 0, key: 0, wait: [], voices: 1, mono: false, testing: false}, stage: {on: false, drive: false, note: ''},
     sing: {mics: [], most: 4, vol: 7, echo: 4, song: 7},
     set: {debug: false, cabin_fix: false, ball: true, ball_sz: 'm', ball_tap: 'open', ball_dbl: '', ball_form: 'one', ball_op: 10, ball_pic: '', hd: 0, say_who: 'f', ext_play: false, autostart: true, nr: false, vb: false, vrkey: true, music_on: false, out_most: 30, out_sum: 180},
-    noticed: !q.get('notice'), guided: !q.get('guide'), said: {rev: false, song: false}, up: {on: false, keep: false}, store: q.get('store') !== '0', seq: 0, wave: []
+    noticed: !q.get('notice'), guided: !q.get('guide'), lettered: q.get('letter') ? '' : '2.0', moving: q.get('moving') === '1', said: {rev: false, song: false}, up: {on: false, keep: false}, store: q.get('store') !== '0', seq: 0, wave: []
   };
   /* 仪表盘。?deck=1 开着、again 要重新安装、os 系统太旧；?side=1 上次在座舱那一边；?lack=mic,overlay 缺的权限 */
   var dk = q.get('deck') || '', lack = (q.get('lack') || '').split(',').filter(Boolean), deck = {want: dk === '1' || dk === 'again', can: dk === 'os' || dk === 'again' ? dk : '', read: dk === '1', side: q.has('side'), old: q.has('old'), ver: 1, full: false, eyes: [], calls: []};
@@ -140,10 +140,10 @@
       out: !/^(belt|low|start|off)$/.test(k[0]), parts: k[0] === 'ajar' ? PARTS : null, at: k[0] === 'low' ? 20 : null}; })};
   /*
    * 软件更新，规矩和 Update.java 一样：查一次就发现新版，两秒下完，闲下来就换上。
-   * 地址里 ?new=1 一打开就有新版要问，?next=1.8.0+pre1 新版是哪一版；?new=fell 换过、没起来；?sys=1 得走系统安装器；?net=0 上不了网
+   * 地址里 ?new=1 一打开就有新版要问，?next=1.8.0+pre1 新版是哪一版，?mail=1 更新内容很长；?new=fell 换过、没起来；?sys=1 得走系统安装器；?net=0 上不了网
    */
-  var NOTES = '- 发现新版时提示，一键更新\n- 更新不用手动安装\n- 更新失败自动退回\n- 可以忽略某个版本', up = {now: '1.8.0', beta: false, ver: '', notes: '', at: now() - 5 * 3600000, state: '', why: '', size: 0, done: 0, ask: false, skip: false, fell: false, sys: false, old: q.get('icon') === 'old', move: q.has('legacy'), cartalk: q.has('legacy'), full: 0, big: false, like: q.get('like') === '1'};
-  function found() { Object.assign(up, {ver: q.get('next') || '1.9.0', notes: NOTES, size: 7987654, at: now()}); }
+  var NOTES = '- 发现新版时提示，一键更新\n- 更新不用手动安装\n- 更新失败自动退回\n- 可以忽略某个版本', up = {now: '1.8.0', beta: q.get('beta') === '1', ver: '', notes: '', at: now() - 5 * 3600000, state: '', why: '', size: 0, done: 0, ask: false, skip: false, fell: false, sys: false, old: q.get('icon') === 'old', move: q.has('legacy'), cartalk: q.has('legacy'), full: 0, big: false, like: q.get('like') === '1'};
+  function found() { Object.assign(up, {ver: q.get('next') || '1.9.0', notes: q.get('mail') ? LETTER.text.concat(NOTES).join('\n') : NOTES, size: 7987654, at: now()}); }
   if (q.get('new')) setTimeout(function () { found(); up[q.get('new') === 'fell' ? 'fell' : 'ask'] = true; if (window.refresh) window.refresh(); }, 400);          // 机器慢，页面可能还没读完
   /* 手上没事了就换：真的会重新打开，这里只是换个版本号 */
   function swap() {
@@ -238,7 +238,7 @@
       morph: morph.brief(), debug: d.set.debug, guard: guard(), cabin: d.cabin, inside: d.inside || (auto.now ? auto.now.title : ''), news: up.skip || up.fell ? '' : up.ver, ask: up.ask, move: !!up.move, linkReason: d.linkReason || '', song: d.music.playing, music: d.set.music_on, sing: true, ktv: true, mics: d.sing.mics.length, rev: {on: W.state > 0, out: W.state > 0 && W.out, follow: W.mode === 3, name: motor().name}, vol: Object.assign({scene: scene.level}, d.vol), sounds: sounds, notice: d.notice, mic: q.get('mic') !== '0', store: d.store, sandbox: d.sandbox || !!d.noext, noext: !!d.noext, link: d.noext ? '' : d.link, theme: d.theme,
       home: d.home, say: d.set.say_who + ' ' + VOX.filter(function (x) { return have[x.id]; }).length, quick: d.quick.split(',').filter(find).map(function (r) { var x = find(r); return {ref: r, name: x.name, text: x.text}; }),
       phone: {on: d.phone.on, peer: d.phone.peer, open: d.phone.open, ask: d.phone.ask}, takes: takes.length, bg: {on: back.on, seq: backSeq, frame: back.frame},
-      noticed: d.noticed, guided: d.guided, said: d.said, wrong: q.get('wrong') === '1', ai: mind.m.on, deck: deckJson(), dark: d.theme !== 'light'};
+      noticed: d.noticed, guided: d.guided, lettered: d.lettered, beta: q.get('beta') === '1', moving: d.moving, said: d.said, wrong: q.get('wrong') === '1', ai: mind.m.on, deck: deckJson(), dark: d.theme !== 'light'};
   }
   /* 车型配置，规矩和 Cars.java 一样。?car=stock 用着「其他车型」的，?car=tank300-2025 坦克 300，车外喇叭还没适配，?fits=0 认不出是哪款车 */
   function file(id, name, more) { return Object.assign({id: id, name: name, author: '', note: '', rev: 20261228, built: false, fits: false, knows: [], speaker: '193.18.1.200:23', locked: false, wheel: true}, more); }
@@ -565,7 +565,7 @@
       if (bad.length && !b.sure) return {ok: false, error: '调高上限可能损坏车外喇叭，需要确认后修改'};
       if (bad.some(function (x) { return x[1].indexOf(b[x[0]]) < 0; })) return {ok: false, error: '没有这一档'};
       delete b.sure;
-      Object.keys(b).forEach(function (k) { if (k === 'theme') d.theme = b.theme; else if (k === 'mode') d.sandbox = b.mode === 'sandbox'; else if (k === 'quick') d.quick = b.quick; else if (k === 'home') d.home = b.home; else if (k === 'guided' || k === 'noticed') d[k] = b[k]; else if (/^said_/.test(k)) d.said[k.slice(5)] = b[k]; else if (k === 'phone') d.phone.on = b.phone; else d.set[k] = b[k]; });
+      Object.keys(b).forEach(function (k) { if (k === 'theme') d.theme = b.theme; else if (k === 'mode') d.sandbox = b.mode === 'sandbox'; else if (k === 'quick') d.quick = b.quick; else if (k === 'home') d.home = b.home; else if (k === 'guided' || k === 'noticed' || k === 'lettered') d[k] = b[k]; else if (/^said_/.test(k)) d.said[k.slice(5)] = b[k]; else if (k === 'phone') d.phone.on = b.phone; else d.set[k] = b[k]; });
     },
     setup: function () {
       var s = d.set;

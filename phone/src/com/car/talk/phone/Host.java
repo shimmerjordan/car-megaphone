@@ -78,9 +78,9 @@ final class Host {
             JSONObject b0 = r.optJSONObject("body");
             final JSONObject b = b0 == null ? new JSONObject() : b0;
             if (!look(path, b)) {
-                String few = brief(path, b), more = few == null ? Log.brief(b) : " " + few;
-                Log.i("点了", path + more);
-                Log.did("手机", path + more);
+                String few = brief(path, b), more = " " + (few == null ? b : few);
+                Log.i("点了", path + (more.length() > 400 ? more.substring(0, 400) + "…" : more));
+                Log.did("手机", path + (few == null ? Log.brief(b) : " " + few));
                 if (!path.equals("me/up")) hub.acted = SystemClock.elapsedRealtime();
             }
             if (path.startsWith("car/")) {
@@ -146,6 +146,7 @@ final class Host {
                 SharedPreferences.Editor e = sp.edit();
                 for (String k : new String[]{"defer", "nr", "awake", "opened", "guided", "deck", "said_mic", "said_song"}) if (b.has(k)) e.putBoolean(k, b.optBoolean(k));
                 if (b.optBoolean("noticed")) e.putInt("noticed", AppVersion.CODE);
+                if (b.has("lettered")) e.putString("lettered", b.optString("lettered"));          // 作者的话看过哪一封
                 if (b.has("sense")) e.putInt("sense", Math.max(0, Math.min(2, b.optInt("sense"))));
                 if (b.has("mode")) e.putString("mode", "open".equals(b.optString("mode")) ? "open" : "hold");
                 /* 喊话页的大键，声音从车外还是车内出来。换了一边，开着的那边先关 */
@@ -344,7 +345,7 @@ final class Host {
                 .put("mode", sp.getString("mode", "hold")).put("to", sp.getString("to", "out")).put("opened", sp.getBoolean("opened", false)).put("always", hub.talker.always()).put("sing", hub.singer.json())
                 .put("ms", hub.singer.on() ? System.currentTimeMillis() - hub.singer.since() : hub.talker.on() || hub.talker.recording() ? System.currentTimeMillis() - hub.talker.since() : 0)
                 .put("defer", sp.getBoolean("defer", false)).put("sense", sp.getInt("sense", 1)).put("nr", sp.getBoolean("nr", true)).put("awake", sp.getBoolean("awake", true))
-                .put("noticed", sp.getInt("noticed", 0) >= AppVersion.CODE).put("guided", sp.getBoolean("guided", false)).put("deck", sp.getBoolean("deck", false)).put("wrong", onCar())
+                .put("noticed", sp.getInt("noticed", 0) >= AppVersion.CODE).put("guided", sp.getBoolean("guided", false)).put("lettered", sp.getString("lettered", "")).put("deck", sp.getBoolean("deck", false)).put("wrong", onCar())
                 .put("said", new JSONObject().put("mic", sp.getBoolean("said_mic", false)).put("song", sp.getBoolean("said_song", false)))
                 .put("shop", hub.shop.json(hub.voiceWant)).put("bg", hub.back.brief()).put("mic", hub.talker.allowed()).put("jobs", hub.files.json()).put("app", AppVersion.TEXT).put("ai", hub.mind.on()).put("morph", hub.morphJson()).put("tell", Tell.on())
                 .put("up", new JSONObject().put("phone", hub.mine.json(AppVersion.NAME)).put("car", hub.cars.json(l.version)))

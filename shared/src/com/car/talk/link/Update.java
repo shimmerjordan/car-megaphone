@@ -380,7 +380,7 @@ public final class Update {
             Matcher m = NAME.matcher(a.getJSONObject(i).optString("name"));
             if (m.matches() && (ver.length() == 0 || newer(m.group(2), ver))) ver = m.group(2);
         }
-        JSONObject o = new JSONObject().put("ver", ver).put("notes", r.optString("body").trim());
+        JSONObject o = new JSONObject().put("ver", ver).put("notes", plain(r.optString("body")));
         for (int i = 0; a != null && i < a.length(); i++) {
             JSONObject x = a.getJSONObject(i);
             Matcher m = NAME.matcher(x.optString("name")), f = FULL.matcher(x.optString("name"));
@@ -390,6 +390,10 @@ public final class Update {
             o.put(m.group(1), asset(x));
         }
         return o;
+    }
+    /** 发布页上的说明是照网页的写法写的，改回原来的字。怎么改过去的见 tools/version.sh 的 page */
+    static String plain(String body) {
+        return body.replace("\r", "").replace("\u200b", "").replace("\\~", "~").replaceAll("<(https?://[^<>\\s]+)>", "$1").replaceAll("\n{2,}", "\n").replaceAll("\n(\\d[^\n]* 的改动：\n)", "\n\n$1").trim();
     }
     /** 接口里的一个附件 → {name, size, sha, api} */
     static JSONObject asset(JSONObject x) throws JSONException {

@@ -13,7 +13,6 @@ import android.os.Process;
 import android.os.SystemClock;
 
 import com.car.talk.link.Beam;
-import com.car.talk.link.Clean;
 import com.car.talk.link.Log;
 import com.car.talk.link.Pair;
 import com.car.talk.link.Wire;
@@ -186,7 +185,7 @@ final class Sing {
         try {
             w.timeout(QUIET_MS);
             w.send(Wire.JSON, new JSONObject().put("t", "mic").put("id", m.no).put("port", port).toString());
-            Log.w(TAG, "话筒接入：" + Clean.name(m.name) + "，共 " + mics.length + " 支");
+            Log.w(TAG, "话筒接入：「" + m.name + "」，共 " + mics.length + " 支");
             Log.did("手机", "当话筒");
             TalkHost.get(app).notice("「" + m.name + "」的话筒已打开");
             while (true) {
@@ -207,7 +206,7 @@ final class Sing {
             }
         } finally {
             synchronized (this) { remove(m); }
-            Log.w(TAG, "话筒走了：" + Clean.name(m.name) + "，晚 " + m.ms + " 毫秒，丢 " + m.in.lost + " 晚 " + m.in.late + " 断 " + m.in.cuts + "，啸叫 " + m.fx.howl.count + " 次" + (m.got < 0 ? "，没走成 UDP" : ""));
+            Log.w(TAG, "话筒走了：「" + m.name + "」，晚 " + m.ms + " 毫秒，丢 " + m.in.lost + " 晚 " + m.in.late + " 断 " + m.in.cuts + "，啸叫 " + m.fx.howl.count + " 次" + (m.got < 0 ? "，没走成 UDP" : ""));
         }
     }
 

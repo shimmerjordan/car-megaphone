@@ -95,7 +95,7 @@ public final class TtsHelper {
             byte[] raw = readAll(tmp);
             Clip c = AudioDecoder.decode(ctx, "tts.wav", raw, true);
             c = new Clip(AudioDecoder.trimSilence(c.pcm, c.rate), c.rate, true);
-            Log.w(TAG, "合成 " + clean.length() + " 个字，" + c.ms() + "ms");
+            Log.w(TAG, "合成 \"" + clean + "\" " + c.ms() + "ms");
             return c;
         } finally {
             try { if (holder[0] != null) holder[0].shutdown(); } catch (Throwable ignore) { }

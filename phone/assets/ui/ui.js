@@ -865,6 +865,7 @@ var P = {
     return '<div class="gift"><img src="thanks.png"><h2>支持作者</h2><p>微信扫码，自愿打赏，不影响任何功能。</p>' + btn('thanks', '保存到相册', '', 'down') + '</div>'
       + row('交流群与提意见', '加入车友群，反馈问题或提建议', '', 'issues')
       + row('鸣野手机端 ' + esc(Q.app), '免费、开源，严禁商业盈利', '使用声明', 'notice')
+      + row('写给大家的话', '2.0 做了什么，为什么做在一个软件里', '', 'letter')
       + peopleRow(credit) + '<div class="sub"><span>参考和用到的项目</span></div>' + worksRows(credit)
       + '<div class="note">居民区、学校、医院附近和夜间请少用，行驶中请由乘客操作。</div>';
   }
@@ -919,6 +920,14 @@ function noticePage() {
     + '<div class="sub"><span>参考和用到的项目</span></div>' + worksRows(credit) + '</div><div class="foot">' + btn('close', '知道了', 'hi') + '</div>';
 }
 function noticeSeen() { api('me/set', {noticed: true}).then(pull); }
+
+/* ---- 作者写给大家的话，内容在 letter.js ---- */
+
+function letterPage() {
+  return '<div class="nt">' + letterText() + LETTER.links.map(function (x) { return credit(x[0], x[1], x[2]); }).join('')
+    + (Q.up.phone.beta ? '<p class="para">内测版。有问题请在「设置 → 上报问题」告诉作者。</p>' : '') + '</div><div class="foot">' + btn('close', '知道了', 'hi') + '</div>';
+}
+function letterSeen() { api('me/set', {lettered: LETTER.id}).then(pull); }
 
 /* ---- 第一次打开的引导，怎么翻在 guide.js ---- */
 
@@ -980,7 +989,7 @@ function upSheet() {
     return '<h1 class="ver">有新版 ' + esc(u.ver) + '</h1><p class="para">'
       + (a.length > 1 ? '手机 ' + esc(p.now) + '，车机 ' + esc(c.now) + '，一起更新。' + (carWay() === 2 ? '更新后自动重启，设置会保留。' : '车机端：' + way)
         : a[0] === 'car' ? '车机当前 ' + esc(c.now) + '。' + way : '当前 ' + esc(p.now) + '。更新后自动重启，设置和配对会保留。')
-      + '</p><div class="notes">' + esc(u.notes) + '</div>' + (full ? '<p class="para small">音色单独下载：' + voiceUrl() + '</p>' : '') + btn('upGo', '更新', full && c.like ? 'big' : 'hi big', 'down') + (full ? btn('upGo:big', '更新，车机带全部音色，' + mb(c.full), c.like ? 'hi big' : 'big', 'down') : '') + '<div class="foot">' + btn('close', '忽略') + btn('upSkip', '忽略此版本') + '</div>';
+      + '</p><div class="notes' + (u.notes.length > 300 ? ' long' : '') + '">' + esc(u.notes) + '</div>' + (full ? '<p class="para small">音色单独下载：' + voiceUrl() + '</p>' : '') + btn('upGo', '更新', full && c.like ? 'big' : 'hi big', 'down') + (full ? btn('upGo:big', '更新，车机带全部音色，' + mb(c.full), c.like ? 'hi big' : 'big', 'down') : '') + '<div class="foot">' + btn('close', '忽略') + btn('upSkip', '忽略此版本') + '</div>';
   });
   sheetAt = Date.now();
   sheetKind = 'up';
@@ -1063,7 +1072,6 @@ function quitSheet() {
  * 上报问题：选一个最像的，说两句（不说也行），点一下就连日志一起发给作者，换回一个编号。
  * 作者那边没开通时，打好包由人自己发出去
  */
-var LOGS = '日志里是车辆状态、信号和操作记录。录音、打过的字、歌名、文件名、手机名称、网络地址、位置、总里程和密钥都不放进去。';
 var WHAT = ['停不下来', '不该响的响了', '该响的没响', '车外没声音', '连不上', '装不上、更新不了', '卡住、闪退', '适配新车型', '车内没声音', '喊话断续', '双闪不循环', '别的'], bug = {what: '', text: '', reach: '', go: false};
 /** 仪表盘功能开着时多出来的几类，接在上面那些后面数 */
 var WHAT_DECK = ['座舱数据不对', '仪表、HUD 画面不对', '摄像头没画面', '车机变卡、黑屏', '投不上、自己收回', '导航、歌词不对'];
@@ -1354,7 +1362,7 @@ var Do = {
   carUse: function (id) { pullCars({op: 'use', id: id}).then(function (d) { if (d.ok) { closeSheet(); toast('车机正在重启，稍后自动连接'); } }); },
   carDrop: function (id) { if (carSheet.sure()) pullCars({op: 'drop', id: id}).then(function (d) { if (d.ok) { closeSheet(); toast('已删除'); } }); },
   carSave: function (op) { api('car/cars', {op: 'export', name: $('#carName').value}).then(function (d) { return d.ok ? api('me/cars', {op: op, text: d.text, name: d.name}) : d; }).then(function (d) { if (d.ok) { closeSheet(); if (op === 'save') toast('已存到手机的「下载」'); } }); },
-  notice: noticeSheet, guide: guideGo, guideOpen: guideOpen,
+  notice: noticeSheet, letter: letterSheet, guide: guideGo, guideOpen: guideOpen,
   fx: function (v) { api('car/fx', {mode: +v}).then(refresh); },
   way: function (v) { api('car/shout_mode', {mode: v}).then(refresh); },
   cabinTest: function () { api('car/listen', {ref: 'cabin-test'}); },
@@ -1692,8 +1700,9 @@ function paint() {
   if (!on()) jigEnd();
   if (!on() && /^(takes|hd|autoset|autopick|pick|guard|disk)$/.test(sheetKind)) closeSheet();          // 这几个离了车机就没内容
   V[tab].paint();
-  /* 先看使用声明，再是引导，最后才问更新 */
-  if (!noticeFirst(Q.noticed !== false, press || drag || EY.on || Q.always || singing() || Q.busy || S && (S.now || S.talk.on))) {
+  /* 先看使用声明，再是作者的话，再是引导，最后才问更新 */
+  var busy = press || drag || EY.on || Q.always || singing() || Q.busy || S && (S.now || S.talk.on);
+  if (!noticeFirst(Q.noticed !== false, busy) && !letterFirst(Q.lettered, busy)) {
     if (Q.guided === false && !GD.on && !guided) guideOpen(); else guideDraw();
     popUp();
   }

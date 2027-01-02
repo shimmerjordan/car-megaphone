@@ -8,7 +8,7 @@ const read = (f, r) => fs.readFileSync(path.join(r || ROOT, f), 'utf8');
 const java = {};
 fs.readdirSync(SRC).forEach(f => { java[f.replace('.java', '')] = fs.readFileSync(path.join(SRC, f), 'utf8'); });
 const carJava = f => read('src/com/car/talk/' + f + '.java', CAR), update = read('../shared/src/com/car/talk/link/Update.java');
-const ui = read('assets/ui/ui.js'), back2 = read('assets/ui/back.js'), learn = read('assets/ui/learn.js'), mind = read('assets/ui/mind.js'), jig = read('assets/ui/jig.js'), guide = read('assets/ui/guide.js'), auto = read('assets/ui/auto.js'), credit = read('assets/ui/credit.js'), song = read('assets/ui/song.js'), voice = read('assets/ui/voice.js'), guard = read('assets/ui/guard.js'), morph = read('assets/ui/morph.js'), deck = read('assets/ui/deck.js'), disk = read('assets/ui/disk.js'), every = learn + mind + auto + guide + credit + jig + song + ui + voice + guard + morph + deck + disk, mine1 = ui + deck + disk, css = read('assets/ui/ui.css'), html = read('assets/ui/index.html'), manifest = read('AndroidManifest.xml');
+const ui = read('assets/ui/ui.js'), back2 = read('assets/ui/back.js'), learn = read('assets/ui/learn.js'), mind = read('assets/ui/mind.js'), jig = read('assets/ui/jig.js'), guide = read('assets/ui/guide.js'), auto = read('assets/ui/auto.js'), credit = read('assets/ui/credit.js'), letter = read('assets/ui/letter.js'), song = read('assets/ui/song.js'), voice = read('assets/ui/voice.js'), guard = read('assets/ui/guard.js'), morph = read('assets/ui/morph.js'), deck = read('assets/ui/deck.js'), disk = read('assets/ui/disk.js'), every = learn + mind + auto + guide + credit + letter + jig + song + ui + voice + guard + morph + deck + disk, mine1 = ui + deck + disk, css = read('assets/ui/ui.css'), html = read('assets/ui/index.html'), manifest = read('AndroidManifest.xml');
 
 let bad = 0;
 function check(ok, name, detail) {
@@ -136,7 +136,7 @@ const ops = [...new Set(all(/\bop: '(\w+)'/g, deck.slice(deck.indexOf('看摄像
 check(ops.length > 4 && ops.every(x => (java.Host + java.MainActivity).includes('equals("' + x + '")') || x === 'place' && /b\.has\("at"\)/.test(java.MainActivity)), '看摄像头的每一种吩咐，原生都认得', ops.join(' '));
 
 console.log('== 页面');
-const twin = require('../../tools/dups.js')({back: back2, learn, mind, auto, guide, guard, morph, credit, jig, song, deck, disk, ui});
+const twin = require('../../tools/dups.js')({back: back2, learn, mind, auto, guide, guard, morph, credit, letter, jig, song, deck, disk, ui});
 check(!twin.length, '动作和函数没有重名，不会一个顶掉另一个', twin.join(' '));
 const Do = ui.slice(ui.indexOf('var Do = {')) + mind.slice(mind.indexOf('var MindDo = {')) + auto.slice(auto.indexOf('var AutoDo = {')) + song.slice(song.indexOf('var SongDo = {')) + voice.slice(voice.indexOf('var VoiceDo = {')) + guard.slice(guard.indexOf('var GuardDo = {')) + morph.slice(morph.indexOf('var MorphDo = {')) + deck.slice(deck.indexOf('var DeckDo = {')) + disk.slice(disk.indexOf('var DiskDo = {')), acts = all(/data-do="(\w+)[:"']/g, every).concat(all(/\bbtn\('(\w+)/g, every), all(/\b(?:seg|sw)\('(\w+)'/g, song + mine1), all(/data-hold="(\w+)/g, mine1));
 const noAct = acts.filter(a => !new RegExp("(?:^|[\\s,{])'?" + a + "'?\\s*[:,]").test(Do));
@@ -161,7 +161,7 @@ check(!gone.length, '自带的粗体字库不缺字', gone.join(''));
 console.log('== 打包');
 const cm = read('AndroidManifest.xml', CAR), ver = s => [s.match(/versionName="([^"]+)"/)[1], +s.match(/versionCode="(\d+)"/)[1]], [name, num] = ver(manifest);
 check(String(ver(cm)) === String([name, num]), '两个 App 版本号一样，一起发布', ver(cm).join(' / ') + ' 和 ' + name + ' / ' + num);
-check(new RegExp('^## ' + name.replace(/\./g, '\\.') + '\\n+- ', 'm').test(fs.readFileSync(path.join(ROOT, '../CHANGELOG.md'), 'utf8').replace(/\r/g, '')), '更新记录里写了这一版', name);
+check(new RegExp('^## ' + name.replace(/\./g, '\\.') + '\\n+[^#\\s]', 'm').test(fs.readFileSync(path.join(ROOT, '../CHANGELOG.md'), 'utf8').replace(/\r/g, '')), '更新记录里写了这一版', name);
 /* pre 号和真正发布用的代号都由 tools/version.sh 看着标签算，它自己有自检 */
 const [v1, v2, v3] = name.split('.').map(Number), code2 = v1 * 10000 + v2 * 100 + v3 * 10;
 check(/^\d+\.\d+\.\d+$/.test(name) && (num === code2 || v3 > 9), '版本号只写三个数，pre 号发布时自己加；代号照着版本号写', name + ' / ' + num + (num === code2 ? '' : '，该是 ' + code2));

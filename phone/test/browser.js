@@ -851,6 +851,25 @@ const STEPS = {
     check(await till('__phone.d.noticed&&GD.on'), '点了知道了：记下来，接着是引导');
     await tap(doing('guide:end'));
     check(await till(`sheetKind==='up'`), '最后才问更新');
+    /* 作者写给大家的话：换到 2.0 以后弹一次 */
+    const home = 'http://127.0.0.1:' + HTTP + '/' + base;
+    await go(home + '&notice=1&letter=1&guide=1&new=1', '#sheet .nt'); await sleep(800); await tap('#sheet .nt+.foot .btn');
+    check(await till(`sheetKind==='letter'&&__phone.d.noticed`) && !await js('GD.on'), '看完使用声明，接着是作者写给大家的话');
+    await sleep(300); await shot('letter');
+    check(await js(`LETTER.text.every(function(t){return document.querySelector('#sheet .lt').textContent.indexOf(t.replace(/^\\d+\\. /,''))>=0})`), '全文都在');
+    check(await js(`(function(){var b=document.querySelector('#sheet .foot .btn').getBoundingClientRect(),t=document.querySelector('#sheet .lt'),s=document.querySelector('#sheet').getBoundingClientRect();return b.bottom<=innerHeight&&b.top>innerHeight/2&&t.scrollWidth<=t.clientWidth+1&&s.top>=0})()`), '不用滑就点得到「知道了」，长网址会换行');
+    await js(`letterSheet();document.querySelector('#sheet .foot .btn').click()`); await sleep(100);
+    check(await kind() === 'letter' && !await js('__phone.d.lettered'), '刚弹出来那一下点不动');
+    await sleep(700); for (let i = 0; i < 2; i++) { await js(`document.querySelectorAll('#sheet [data-do^="web:"]')[${i}].scrollIntoView({block:'nearest'})`); await sleep(100); await js(`document.querySelectorAll('#sheet [data-do^="web:"]')[${i}].click()`); check(await js('__phone.web') === 'https://' + await js(`LETTER.links[${i}][2]`), '点网址直接打开 ' + await js('__phone.web')); }
+    await tap('#sheet .foot .btn'); check(await till(`__phone.d.lettered===LETTER.id&&GD.on`), '点了知道了：记下来，接着是引导');
+    await tap(doing('guide:end')); check(await till(`sheetKind==='up'`), '最后才问更新');
+    await go(home + '&letter=1&theme=light', '#sheet .lt'); await sleep(500); await js(`document.querySelector('#sheet .body').scrollTop=99999`); await sleep(150); await shot('letter-light');
+    await js('goBack()'); check(await till('__phone.d.lettered===LETTER.id') && await kind() === '', '按返回键关掉也算看过');
+    await js(`go('setup');Do.page('about');1`); await sleep(200); await tap(doing('letter')); check(await kind() === 'letter', '「致谢」里随时能再看');
+    /* 更新说明很长时 */
+    await go(home + '&new=1&next=2.0.0&mail=1', '#sheet .notes'); await sleep(500); await shot('up-long');
+    const r = await js(`(function(){var n=document.querySelector('.notes'),s=document.querySelector('#sheet').getBoundingClientRect(),b=document.querySelector('#sheet .body'),f=document.querySelector('#sheet .foot .btn').getBoundingClientRect();return n.scrollHeight>n.clientHeight&&n.scrollWidth<=n.clientWidth+1&&b.scrollHeight<=b.clientHeight+1&&s.top>=0&&f.bottom<=innerHeight?'':[n.scrollHeight,n.clientHeight,n.scrollWidth,n.clientWidth,b.scrollHeight,b.clientHeight,s.top,f.bottom].join(' ')})()`);
+    check(!r, '更新说明很长：只有它自己能滑，按钮一直看得到，网址不会切掉 ' + r);
     await go('http://127.0.0.1:' + HTTP + '/' + base + '&notice=1&theme=light', '#sheet .nt'); await sleep(500); await shot('notice-light');
     await js(`document.querySelector('#sheet .body').scrollTop=9999`); await sleep(100); await shot('notice-end');
     await js('goBack()'); check(await till('__phone.d.noticed') && await kind() === '', '按返回键关掉也算看过');

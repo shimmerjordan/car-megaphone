@@ -11,6 +11,7 @@
 #   tools/version.sh beta                   同上，算的是内测版
 #   tools/version.sh stamp 1.9.0.1 10901    把版本号写进手上这份源码，打包前用，不要提交
 #   tools/version.sh notes 1.9.0.1 1.9.0    这一版的说明，会显示在软件的更新弹窗里。后一个是上面的 last，没有就不写
+#   tools/version.sh page 1.9.0.1 1.9.0     同一段说明，写成发布页上看的样子
 #   tools/version.sh codes                  发布过的每一版和它的代号，一行一个
 # 要看得到全部标签和历史，浅克隆下来的不行
 set -euo pipefail
@@ -44,6 +45,24 @@ moved() { ! git diff --quiet "$1" HEAD -- "${APP[@]}"; }
 # CHANGELOG.md 里某一版那一节，不要空行
 section() { tr -d '\r' | awk -v t="## $1" '/^## / {on = $0 == t; next} on && NF'; }
 
+# pre 版写的是比上一次多了什么：这一节里新添的几条；一条没添，就用提交的标题。后面接着列出前几次的，免得隔了几版才更新的人漏看
+notes() {   # 版本 上一次
+  local base to=HEAD head='' was from new
+  base=$(cut -d. -f1-3 <<< "$1") was=("v$base" "v$base.*")
+  if beta "$1"; then base=$(target "$1") was=("beta-${1%.*}.*"); fi
+  [ -n "$(section "$base" < CHANGELOG.md)" ] || { echo "::error::CHANGELOG.md 里没写 $base" >&2; exit 1; }
+  for from in $([ -z "${2:-}" ] || git tag -l "${was[@]}" | sort -rV); do
+    new=$(git show "$to:CHANGELOG.md" | section "$base" | grep -vxFf <(git show "$from:CHANGELOG.md" | section "$base"; echo -) || true)
+    [ -n "$new" ] || new=$(git log --reverse --no-merges --format='- %s' "$from..$to" -- "${APP[@]}")
+    printf '%s%s\n' "$head" "${new:-- 小修小补}"
+    to=$from head=$(printf '\n%s 的改动：\n.' "$(show "${from#*[v-]}")"); head=${head%.}
+  done
+  printf '%s%s\n' "$head" "$(git show "$to:CHANGELOG.md" | section "$base")"
+}
+# 发布页把它当 Markdown：不成条的各隔一行，不然挤成一段；@名字 中间垫一个看不见的字，免得去打扰同名的人；~ 不当成删除线；
+# 网址圈起来，免得连着后面的汉字。软件从发布页取说明时会改回来，见 Update.plain
+page() { awk 'NR > 1 && NF && was != "" && !(/^- / && was ~ /^- /) {print ""} {was = $0; print}' | sed -E 's/@/@\xE2\x80\x8B/g; s/~/\\~/g; s#https?://[A-Za-z0-9._/%?=&+-]+#<&>#g'; }
+
 case ${1:-} in
   '')
     V=$(base)
@@ -70,19 +89,8 @@ case ${1:-} in
     sed -i -E "s/versionCode=\"[0-9]+\"/versionCode=\"$3\"/; s/versionName=\"[^\"]+\"/versionName=\"$2\"/" car/AndroidManifest.xml phone/AndroidManifest.xml
     sed -i -E "s/NAME = \"[^\"]+\";/NAME = \"$2\";/; s/CODE = [0-9]+;/CODE = $3;/" shared/src/com/car/talk/link/AppVersion.java
     ;;
-  notes)
-    # pre 版写的是比上一次多了什么：这一节里新添的几条；一条没添，就用提交的标题。后面接着列出前几次的，免得隔了几版才更新的人漏看
-    base=$(cut -d. -f1-3 <<< "$2") to=HEAD head='' was=("v$base" "v$base.*")
-    if beta "$2"; then base=$(target "$2") was=("beta-${2%.*}.*"); fi
-    [ -n "$(section "$base" < CHANGELOG.md)" ] || { echo "::error::CHANGELOG.md 里没写 $base" >&2; exit 1; }
-    for from in $([ -z "${3:-}" ] || git tag -l "${was[@]}" | sort -rV); do
-      new=$(git show "$to:CHANGELOG.md" | section "$base" | grep -vxFf <(git show "$from:CHANGELOG.md" | section "$base"; echo -) || true)
-      [ -n "$new" ] || new=$(git log --reverse --no-merges --format='- %s' "$from..$to" -- "${APP[@]}")
-      printf '%s%s\n' "$head" "${new:-- 小修小补}"
-      to=$from head=$(printf '\n%s 的改动：\n.' "$(show "${from#*[v-]}")"); head=${head%.}
-    done
-    printf '%s%s\n' "$head" "$(git show "$to:CHANGELOG.md" | section "$base")"
-    ;;
+  notes) notes "$2" "${3:-}";;
+  page) notes "$2" "${3:-}" | page;;
   codes) tags | codes;;
   show) show "$2";;
   is-beta) beta "$2";;

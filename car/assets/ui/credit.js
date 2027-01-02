@@ -9,6 +9,10 @@ var NOTICE = '此为免费分享的开源软件，严禁一切商业盈利行为
 /** 免责说明 */
 var DISCLAIM = '本软件仅供学习，自愿试用，作者不对使用产生的一切损失负责。';
 var ROAD = '开车请以原车仪表和实际路况为准。本软件显示的数据和画面可能延迟、出错、卡住，不能当作驾驶依据。';
+/* 日志里有什么、没有什么，导出和上报时都写明。README 和作者的那封信（letter.js）里也是这几样；没有的那几样由 Clean.java 去掉 */
+var LOG_HAS = '车辆状态和信号、总里程、操作记录、打过的字、歌名、文件名、手机名称、局域网地址、软件设置、设备型号和系统信息';
+var LOG_NOT = '录音、位置、通话短信、车架号、账号和密码';
+var LOGS = '日志只用来排查问题（包含' + LOG_HAS + '），不收集' + LOG_NOT + '。';
 /** 请大家帮着适配别的车型。path = 上报在哪一页，两边不一样 */
 function invite(path) { return '欢迎不同车型的车友测试，在「' + path + '」提交报告，帮助更快适配更多车型。'; }
 var AUTHOR = {name: 'shimmerjordan', web: 'github.com/shimmerjordan', repo: 'github.com/shimmerjordan/car-megaphone', mail: 'shimmerjordan@foxmail.com', community: 'https://www.axureshow.com/project/ez9Ypf0l/'};
@@ -53,10 +57,11 @@ function noticeFirst(seen, busy) {
   if (!sheetPaint && !busy) noticeSheet();
   return true;
 }
-function noticeSheet() {
-  sheet('使用声明', noticePage, 0, 'wide');
-  sheetKind = 'notice';
+function noticeSheet() { mustSee('使用声明', noticePage, 'notice', function () { noticed = true; noticeSeen(); }); }
+/** 要看过才算的弹窗。是人关掉的才算；被别的弹窗顶掉了，等那个关了再弹 */
+function mustSee(title, page, kind, seen) {
+  sheet(title, page, 0, 'wide');
+  sheetKind = kind;
   sheetAt = Date.now();
-  /* 是人关掉的才算看过；被别的弹窗顶掉了，等那个关了再弹 */
-  onClose = function () { setTimeout(function () { if (!sheetPaint) { noticed = true; noticeSeen(); } }, 0); };
+  onClose = function () { setTimeout(function () { if (!sheetPaint) seen(); }, 0); };
 }

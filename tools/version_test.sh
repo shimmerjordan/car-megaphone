@@ -30,6 +30,7 @@ check "$(v notes 1.9.0.1 1.9.0)" "$(printf -- '- 修好了锁车不响\n\n1.9.0 
 sed -i 's/^- 乙$/- 乙\n- 丙/' CHANGELOG.md; put 补一条说明
 check "$(v notes 1.9.0.1 1.9.0)" "$(printf -- '- 丙\n\n1.9.0 的改动：\n- 甲\n- 乙')" "CHANGELOG 添了新的：新的放前面"
 check "$(v show 1.9.0.1) / $(v show 1.9.0)" "1.9.0 pre1 / 1.9.0" "给人看的写法"
+check "$(v page 1.9.0.1 1.9.0)" "$(printf -- '- 丙\n\n1.9.0 的改动：\n\n- 甲\n- 乙')" "发布页上：条目挨着，不成条的各隔一行"
 git tag v1.9.0.1; echo c > shared/src/B.java; put 再改
 check "$(now)" "1.9.0.2 10902 1.9.0.1 yes" "接着上一次加"
 check "$(v notes 1.9.0.2 1.9.0.1)" "$(printf -- '- 再改\n\n1.9.0 pre1 的改动：\n- 丙\n\n1.9.0 的改动：\n- 甲\n- 乙')" "隔了几版才更新的，前几次改了什么也看得到"
@@ -50,6 +51,13 @@ v stamp 1.10.0.3 11003
 check "$(cat car/AndroidManifest.xml phone/AndroidManifest.xml shared/src/com/car/talk/link/AppVersion.java | grep -oE '1\.10\.0\.3|\b11003\b' | sort | uniq -c | xargs)" "3 1.10.0.3 3 11003" "打包前三个地方都写上"
 base 1.10.0.3; put 写错了
 case $(v; echo " 退出 $?") in *只写三个数*"退出 1") check 1 1 "源码里写了 pre 号：拦下来";; *) check 0 1 "源码里写了 pre 号：拦下来";; esac
+
+echo "== 发布页"
+base 1.10.2; printf '# 更新记录\n\n## 1.10.2\n\n【网盘/~ab12~:/https://a.example/s/0c】\n\n1. 谢谢@甲、@乙\n\n2. 看https://b.example/c/d_e。再说\n\n说完了\n\n- 一\n- 二\n' > CHANGELOG.md; put 一封信
+check "$(v notes 1.10.2)" "$(printf '【网盘/~ab12~:/https://a.example/s/0c】\n1. 谢谢@甲、@乙\n2. 看https://b.example/c/d_e。再说\n说完了\n- 一\n- 二')" "弹窗里：原样，不留空行"
+z=$(printf '\xe2\x80\x8b')
+check "$(v page 1.10.2)" "$(printf '【网盘/\\~ab12\\~:/<https://a.example/s/0c>】\n\n1. 谢谢@%s甲、@%s乙\n\n2. 看<https://b.example/c/d_e>。再说\n\n说完了\n\n- 一\n- 二' $z $z)" "发布页上：不惊动同名的人，~ 不变删除线，网址不连着汉字"
+v page 1.9.9 > /dev/null && check 0 1 "没写的那一版：发布页也拦下来" || check 1 1 "没写的那一版：发布页也拦下来"
 
 echo "== 内测版"
 beta() { v beta | cut -d= -f2 | xargs; }

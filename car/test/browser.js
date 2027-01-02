@@ -936,6 +936,25 @@ const STEPS = {
     check(await till('__mock.d.noticed&&GD.on'), '点了知道了：记下来，接着是引导');
     await tap(doing('guide:end'));
     check(await till(`sheetKind==='update'`), '最后才问更新');
+    /* 作者写给大家的话：换到 2.0 以后弹一次，新装的、更新上来的都弹 */
+    const mail = async q => { await go(base + q, '#sheet .ltr'); await sleep(300); }, tight = () => js(`(function(){var s=document.querySelector('#sheet').getBoundingClientRect(),b=document.querySelector('#sheet .body'),w=document.querySelector('.ltr .lt'),f=document.querySelector('.ltr .foot .btn').getBoundingClientRect(),i=[].slice.call(document.querySelectorAll('.ltr img'));return s.top>=0&&s.bottom<=innerHeight&&b.scrollHeight<=b.clientHeight+1&&f.bottom<=s.bottom&&w.scrollHeight>w.clientHeight&&w.scrollWidth<=w.clientWidth+1&&i.length===2&&i.every(function(x){return x.naturalWidth===222&&x.offsetWidth>=222})&&[].every.call(document.querySelectorAll('.ltr .who p'),function(e){return e.scrollWidth<=e.clientWidth+1})?'':[s.top,s.bottom,innerHeight,b.scrollHeight,b.clientHeight,f.bottom,w.scrollHeight,w.clientHeight,i.map(function(x){return x.naturalWidth+'/'+x.offsetWidth})].join(' ')})()`);
+    await go(base + '&notice=1&letter=1&guide=1&new=1', '#sheet .nt'); await sleep(800); await tap('#sheet .nt .foot .btn');
+    check(await till(`sheetKind==='letter'&&__mock.d.noticed`) && !await js('GD.on'), '看完使用声明，接着是作者写给大家的话');
+    await shot('letter');
+    check(await js(`LETTER.text.every(function(t){return document.querySelector('.ltw').textContent.indexOf(t.replace(/^\\d+\\. /,''))>=0})`) && await js(`[LOG_HAS,LOG_NOT].every(function(t){return document.querySelector('.ltw').textContent.indexOf(t)>0})`), '全文都在，写明日志里有什么、没有什么');
+    const f2 = await tight(); check(!f2, '二维码清楚，按钮不用滑就看得到，只有正文能滑 ' + f2);
+    await js(`letterSheet();document.querySelector('#sheet .ltr .foot .btn').click()`); await sleep(100);
+    check(await kind() === 'letter' && !await js('__mock.d.lettered'), '刚弹出来那一下点不动');
+    await sleep(700); await tap('#sheet .ltr .foot .btn');
+    check(await till(`__mock.d.lettered===LETTER.id&&GD.on`), '点了知道了：记下来，接着是引导');
+    await tap(doing('guide:end')); check(await till(`sheetKind==='update'`), '最后才问更新');
+    await mail('&letter=1&beta=1'); const f3 = await tight(); check(!f3 && /内测版/.test(await text('#sheet .ltr')), '内测版多一句去哪里说问题，也放得下 ' + f3); await shot('letter-beta');
+    await js('goBack()'); check(await till('__mock.d.lettered===LETTER.id') && await kind() === '', '按返回键关掉也算看过');
+    await js('refresh()'); await sleep(200); check(await kind() === '', '关掉以后不再出来');
+    await go(base + '&letter=1&moving=1', '#stage'); await sleep(500); check(await kind() === '' && !await js('__mock.d.lettered'), '开着车：先不弹');
+    await js('__mock.d.moving=false;refresh()'); check(await till(`sheetKind==='letter'`), '停下来再弹');
+    await js(`goBack();go('setup');page='about';V.setup.paint();1`); await sleep(200); await tap(doing('letter')); check(await kind() === 'letter', '「致谢」里随时能再看');
+    await mail('&letter=1&theme=light'); await js(`document.querySelector('.ltr .lt').scrollTop=99999`); await sleep(150); await shot('letter-light');
     await go(base + '&notice=1&talking=1', '#stage'); await sleep(500);
     check(await kind() === '' && !await js('__mock.d.noticed'), '正在喊话：先不弹');
     await js('__mock.d.talk.on=false;refresh()');
@@ -1793,6 +1812,15 @@ const STEPS = {
     await shot('up-gen-skip');
     await tap(doing('update'));
     check(/不再弹窗/.test(await sheet()) && await js(`!!document.querySelector('[data-do="up:go"]')`), '想更新时，设置里还能更新');
+
+    /* 2.0.0 的说明开头是作者的一封信，很长 */
+    for (const q of ['?new=1&next=2.0.0&mail=1', '?new=1&next=2.0.0&mail=1&beta=1']) {
+      await open(q);
+      const r = await js(`(function(){var n=document.querySelector('.notes'),s=document.querySelector('#sheet').getBoundingClientRect(),b=document.querySelector('#sheet .body'),f=document.querySelector('#sheet .foot .btn').getBoundingClientRect();return n.scrollHeight>n.clientHeight&&n.scrollWidth<=n.clientWidth+1&&n.clientHeight>300&&b.scrollHeight<=b.clientHeight+1&&s.top>=0&&s.bottom<=innerHeight&&f.bottom<=s.bottom?'':[n.scrollHeight,n.clientHeight,n.scrollWidth,n.clientWidth,b.scrollHeight,b.clientHeight,s.top,s.bottom,f.bottom].join(' ')})()`);
+      check(!r, '说明很长：只有它自己能滑，按钮一直看得到 ' + r);
+      await sleep(900); const h = await js(`document.querySelector('.notes').clientHeight+' '+document.querySelector('#mask').className`); check(/^3\d\d show.*long.*half/.test(h), '刷新以后不跳来跳去 ' + h);
+      await shot('up-long' + (/beta/.test(q) ? '-beta' : ''));
+    }
 
     await open('?new=1&next=1.8.0+pre1');
     check(/有新版 1\.8\.0 pre1当前 1\.8\.0。/.test(await sheet()), '版本号没变、只加了 pre 号的，写得清楚');

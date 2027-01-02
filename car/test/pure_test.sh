@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 纯计算部分的检查，几组同时跑，没过的单独再来一次，还不过才算。用法: JAVA_HOME=<jdk17> JAR=<android.jar> JSON=<android-json> test/pure_test.sh [down|download|loud|scene|signal|file|dsp|wav|cmd|link|log|runs|long|fit|said|fuse|book|ask|ai|tell|clean|voice|loop|auto|sing|deck|roar|takes|usb|morph|drive|eye|disk ...]
-# fuse 是没人来停时怎么自己停；voice 是喊话音质那一套（回声抑制、降噪、音量、二维码），用真人录音 voice8k.wav；loop 是实时喊话的闭环模拟；file 是车型配置，book 是信号记忆库，ask 是识别时问 AI，ai 是和 AI 服务说话，tell 是上报问题（都在本机开一个假的），clean 是日志交出去之前去掉个人信息，auto 是自动播放，sing 是 K 歌话筒，deck 是放歌（升降调、消人声、歌词、拼音首字母），roar 是声浪，morph 是变声（在本机开一个假的火山引擎），drive 是声浪要的车速、踏板从哪来，eye 是手机看摄像头的那条连接（两头都是真的，座舱是假的），disk 是手机让座舱办的事、存取整个车机存储里的文件
+# fuse 是没人来停时怎么自己停；voice 是喊话音质那一套（回声抑制、降噪、音量、二维码），用真人录音 voice8k.wav；loop 是实时喊话的闭环模拟；file 是车型配置，book 是信号记忆库，ask 是识别时问 AI，ai 是和 AI 服务说话，tell 是上报问题（都在本机开一个假的），clean 是日志交出去之前过的那一道，账号、密钥、位置这些要去掉，排查用的要留着，auto 是自动播放，sing 是 K 歌话筒，deck 是放歌（升降调、消人声、歌词、拼音首字母），roar 是声浪，morph 是变声（在本机开一个假的火山引擎），drive 是声浪要的车速、踏板从哪来，eye 是手机看摄像头的那条连接（两头都是真的，座舱是假的），disk 是手机让座舱办的事、存取整个车机存储里的文件
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${JAVA_HOME:?}" "${JAR:?}" "${JSON:?}"

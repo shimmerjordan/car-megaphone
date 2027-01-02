@@ -26,6 +26,7 @@ PHONE="car-megaphone-phone-$V.apk"
 OLD=''
 [ -n "$BETA" ] || [ "$(date -u +%Y%m%d)" -ge 20270112 ] || OLD=CarTalk
 N=$(bash tools/version.sh notes "$V" "${LAST:-}")
+P=$(bash tools/version.sh page "$V" "${LAST:-}")
 SHOW=$(bash tools/version.sh show "$V")
 
 FILES=("$DIR/$CAR" "$DIR/$PHONE")
@@ -54,7 +55,7 @@ git -c "http.https://cnb.cool/.extraHeader=Authorization: Basic $AUTH_B64" push 
 }
 
 # 2. 创建或更新 CNB Release，并上传全部附件（APK + 清单）
-python3 -I - "$API" "$REPO" "$T" "$BRANCH" "$V" "$BETA" "鸣野 $SHOW" "$N" "${FILES[@]}" <<'PY'
+python3 -I - "$API" "$REPO" "$T" "$BRANCH" "$V" "$BETA" "鸣野 $SHOW" "$P" "${FILES[@]}" <<'PY'
 import json, os, re, subprocess, sys, time, urllib.error, urllib.request
 
 api, repo, tag, branch, ver, beta, title, body, *files = sys.argv[1:]

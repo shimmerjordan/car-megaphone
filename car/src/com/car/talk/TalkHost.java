@@ -19,7 +19,6 @@ import com.car.talk.link.Again;
 import com.car.talk.link.AppVersion;
 import com.car.talk.link.Backdrop;
 import com.car.talk.link.CarShop;
-import com.car.talk.link.Clean;
 import com.car.talk.link.Log;
 import com.car.talk.link.Mind;
 import com.car.talk.link.Own;
@@ -644,7 +643,7 @@ public class TalkHost {
             JSONObject o = a.optJSONObject(i);
             if (name.equals(o.optString("name")) || name.equals(o.optString("id"))) ref = "say:" + o.optString("id");
         }
-        if (ref.length() == 0) { Log.w(TAG, "广播要放的" + Clean.name(name) + "不存在"); return; }
+        if (ref.length() == 0) { Log.w(TAG, "广播要放的「" + name + "」不存在"); return; }
         tap(ref);
     }
 
@@ -1413,7 +1412,7 @@ public class TalkHost {
     static java.util.Set<String> kept() {
         java.util.Set<String> keep = new java.util.HashSet<String>(CarState.kept());
         java.util.Collections.addAll(keep, "cockpit", "cockpit_read", "cockpit_read_at", "cockpit_swap", "cockpit_side", "seeded", "adopted", "vol_v2_migrated", "scene_v2", "scene_v3", "scene_v4", "scene_v5", "lock_turned", "log_heard", "log_prnd", "saw_off", "boot_seen", "low_seen",
-                "music_last", "music_lag_auto", "music_lag_phone", "music_lead_extra", "aec_delay", "factory_back", "mic_voice", "wake_ms", "wake_hiss", "wake_said", "vol_6", "vol_7", "guided", "noticed", "flow_ok", "sing_room", "rev_room", "voices_from");
+                "music_last", "music_lag_auto", "music_lag_phone", "music_lead_extra", "aec_delay", "factory_back", "mic_voice", "wake_ms", "wake_hiss", "wake_said", "vol_6", "vol_7", "guided", "noticed", "lettered", "flow_ok", "sing_room", "rev_room", "voices_from");
         java.util.Collections.addAll(keep, Cars.KEYS);
         java.util.Collections.addAll(keep, ChannelStore.KEYS);
         return keep;
@@ -1498,7 +1497,7 @@ public class TalkHost {
         String[] flags = {"autostart", "nr", "vb", "phone", "cabin_fix", "ext_play", "guided", "said_rev", "said_song"};          // said_…：换到车外前的提醒，选了不再提示
         for (String f : flags) if (b.has(f)) e.putBoolean(f, b.optBoolean(f));
         if (b.optBoolean("noticed")) e.putInt("noticed", AppVersion.CODE);          // 使用声明看过了。记的是哪一版，更新以后再看一次
-        String[] texts = {"theme", "ball_sz", "ball_tap", "ball_dbl", "ball_form", "quick"};
+        String[] texts = {"theme", "ball_sz", "ball_tap", "ball_dbl", "ball_form", "quick", "lettered"};          // lettered：作者的话看过哪一封
         for (String t : texts) if (b.has(t)) e.putString(t, b.optString(t));
         /* 首页的卡片怎么摆（home.js），空的 = 默认布局。只存不看，读的时候页面自己会核对 */
         if (b.has("home")) { if (b.optString("home").length() > 0 && b.optString("home").length() < 4000) e.putString("home", b.optString("home")); else e.remove("home"); }
@@ -1619,6 +1618,7 @@ public class TalkHost {
         o.put("quick", quick()).put("say", Voices.get(app).mark());
         o.put("home", sp.getString("home", ""));
         o.put("noticed", sp.getInt("noticed", 0) >= AppVersion.CODE).put("guided", sp.getBoolean("guided", false)).put("wrong", onPhone())
+                .put("lettered", sp.getString("lettered", "")).put("beta", AppVersion.BETA).put("moving", driving())
                 .put("said", new JSONObject().put("rev", sp.getBoolean("said_rev", false)).put("song", sp.getBoolean("said_song", false)));
         o.put("takes", Takes.get(app).size());
         o.put("bg", back.brief());

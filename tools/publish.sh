@@ -39,7 +39,8 @@ check() {   # 安装包 包名
 check "$DIR/$CAR" com.car.talk
 check "$DIR/$PHONE" com.car.talk.phone
 
-N=$(bash tools/version.sh notes "$V" "${LAST:-}")
+N=$(bash tools/version.sh notes "$V" "${LAST:-}")      # 写进清单，软件里照着显示
+P=$(bash tools/version.sh page "$V" "${LAST:-}")       # 发布页上看的
 SHOW=$(bash tools/version.sh show "$V")
 FILES=("$DIR/$CAR" "$DIR/$PHONE")
 for w in car phone; do [ -z "$OLD" ] || { cp "$DIR/car-megaphone-$w-$V.apk" "$DIR/$OLD-$w-$V.apk"; FILES+=("$DIR/$OLD-$w-$V.apk"); }; done
@@ -53,9 +54,9 @@ PY
 cat "$DIR/$J"
 if [ -z "$BETA" ]; then
   # pre 版也标成最新：软件问的就是「最新的那个发布」，标成预发布的它看不到，谁也收不到更新
-  gh release create "v$V" "${FILES[@]}" "$DIR/$J" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "鸣野 $SHOW" --notes "$N"
+  gh release create "v$V" "${FILES[@]}" "$DIR/$J" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "鸣野 $SHOW" --notes "$P"
 else
-  ON=(--repo "$GITHUB_REPOSITORY") HIDE=(--prerelease --latest=false --title "鸣野 $SHOW" --notes "$N")
+  ON=(--repo "$GITHUB_REPOSITORY") HIDE=(--prerelease --latest=false --title "鸣野 $SHOW" --notes "$P")
   if gh release view "$T" "${ON[@]}" > /dev/null 2>&1; then
     # 先放新的安装包，再换清单，最后才改说明：断在哪一步，装着内测版的看到的都是完整的一版
     gh release upload "$T" "${FILES[@]}" "${ON[@]}" --clobber

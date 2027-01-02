@@ -61,6 +61,6 @@ final class CarTrace {
         return m.find() ? m.group() : NUM.matcher(s).replaceAll("#");
     }
 
-    /** 去掉个人信息。整行都不能留的返回空 */
+    /** 去掉通话、歌曲、导航、位置、账号这些行。整行都不能留的返回空 */
     static String clean(String s) { return Clean.heard(s); }
 }

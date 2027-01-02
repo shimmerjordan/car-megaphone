@@ -63,10 +63,15 @@ for want in ('知道了', '跳过', sys.argv[1]):
   return 1
 }
 
-# 第一次打开先是使用声明，再是引导，看过以后再打开就没有了
+# 作者写给大家的话，弹窗的标题
+MAIL=$(sed -n "s/^  name: '\(.*\)',\$/\1/p" "$(dirname "$0")/../car/assets/ui/letter.js")
+mail() { local i; for i in 1 2 3 4 5; do sleep 2; ! screen | grep -qF "$MAIL" || return 0; done; return 1; }
+
+# 第一次打开先是使用声明，再是作者的话，再是引导，看过以后再打开就没有了
 guide() {   # car|phone
   local p=${PKG[$1]} i
   press '知道了' 6; say $? "$1：第一次打开有使用声明"
+  mail && press '知道了' 6; say $? "$1：接着是作者写给大家的话"
   press '跳过' 6; say $? "$1：第一次打开有使用引导"
   sleep 2; adb shell am force-stop "$p"; adb shell am start -W -n "$p/${UI[$1]}" > /dev/null
   for i in 1 2 3 4 5 6; do sleep 3; screen > "$OUT/$1.xml"; grep -q "${SEE[$1]}" "$OUT/$1.xml" && break; done
@@ -156,6 +161,7 @@ if [ -n "$LAST" ]; then
       continue
     fi
     renew "$w-new" $w "$to" "${CODE[$w]}" "${NAME[$w]}" "$(way "$from" "$to")"
+    mail; say $? "$w-new：更新上来的，也有作者写给大家的话"
     # 自己下载安装包、直接盖上去装的人也不少：声音和设置要还在
     put $w "$from"; adb shell am start -W -n "$p/${UI[$w]}" > /dev/null; sleep 6; adb shell am force-stop "$p"
     adb shell "echo keep > /data/data/$p/files/keep.txt"

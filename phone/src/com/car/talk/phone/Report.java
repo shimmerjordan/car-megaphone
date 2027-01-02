@@ -39,7 +39,7 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * 导出日志：车机给的那一包（车机端的 LogPack），加上手机自己的情况和运行记录，合成一个 zip。
- * 只在手机上做，发不发出去由用户自己点。配对钥匙不写进去；打过的字、歌名、文件名、手机名称、局域网地址、位置、总里程由 {@link Clean} 去掉。
+ * 只在手机上做，发不发出去由用户自己点。配对钥匙不写进去；通话短信、账号密码、位置坐标、车架号由 {@link Clean} 去掉。
  */
 final class Report {
     private Report() { }
@@ -58,7 +58,7 @@ final class Report {
             put(z, "手机/操作记录.txt", acts.toString("UTF-8"));
             Log.copy(log);
             put(z, "手机/运行记录.txt", log.toString("UTF-8"));
-            /* 车机端可能还是没去干净的旧版，到这里再去一遍 */
+            /* 车机端可能还是旧版，到这里再过一遍 */
             if (car != null) try (ZipInputStream in = new ZipInputStream(new FileInputStream(car))) {
                 for (ZipEntry e; (e = in.getNextEntry()) != null; ) if (e.getName().matches("(?:车机|座舱)/.*") && !e.getName().contains("..")) put(z, e.getName(), text(in));
             }
@@ -93,7 +93,7 @@ final class Report {
         s.append("设置：");
         for (String k : new String[]{"mode", "defer", "sense", "nr", "awake"}) s.append(k).append('=').append(sp.contains(k) ? sp.getAll().get(k) : "默认").append(' ');
         Finder.Car car = link.car;
-        s.append("\n车机：").append(link.on() ? "连着" : "没连着（" + link.phase + " " + link.why + "）").append("，车机端 ").append(link.version.length() == 0 ? "没见过" : AppVersion.show(link.version)).append('\n');
+        s.append("\n车机：").append(link.on() ? "连着" : "没连着（" + link.phase + " " + link.why + "）").append(car == null ? "" : " " + car.host).append("，车机端 ").append(link.version.length() == 0 ? "没见过" : AppVersion.show(link.version)).append('\n');
         s.append("AI 助手：").append(Hub.get(c).mind.about()).append('\n');
         s.append("车机的记录：").append(why.length() == 0 ? "在「车机」文件夹里" : "没有，" + why).append('\n');
 
@@ -102,7 +102,7 @@ final class Report {
             for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!n.isUp() || n.isLoopback()) continue;
                 s.append(n.getName());
-                for (InterfaceAddress a : n.getInterfaceAddresses()) if (a.getAddress().isSiteLocalAddress()) s.append(" /").append(a.getNetworkPrefixLength()).append(car == null ? "" : near(a, car.host) ? "，和车机同一个网段" : "，和车机不在一个网段");
+                for (InterfaceAddress a : n.getInterfaceAddresses()) if (a.getAddress().isSiteLocalAddress()) s.append(' ').append(a.getAddress().getHostAddress()).append('/').append(a.getNetworkPrefixLength()).append(car == null ? "" : near(a, car.host) ? "（和车机同一个网段）" : "（和车机不在一个网段）");
                 s.append('\n');
             }
         } catch (Exception e) { s.append("读不到：").append(e).append('\n'); }
@@ -120,7 +120,7 @@ final class Report {
         return Mind.noId(s.toString());
     }
 
-    /** 连不上车机，多半是两边不在一个网里。地址不写进日志，只说是不是一个网段 */
+    /** 连不上车机，多半是两边不在一个网里 */
     private static boolean near(InterfaceAddress a, String host) {
         if (!host.matches("\\d+(?:\\.\\d+){3}")) return false;
         try {

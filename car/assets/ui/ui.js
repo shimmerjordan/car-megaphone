@@ -135,7 +135,7 @@ function sheet(title, paint, every, cls) {
   $('#sheet').innerHTML = '<header><h2>' + esc(title) + '</h2><button class="x" data-do="close">' + svg('x') + '</button></header><div class="body"></div>';
   $('#mask').className = 'show ' + (cls || '');
   $('#mask').style.left = $('#mask').style.right = '';
-  sheetPaint = function () { put($('#sheet .body'), paint()); $('#mask').classList.toggle('type', !!$('#sheet input')); };      // 要打字的靠上放，按钮不会被键盘挡住
+  sheetPaint = function () { put($('#sheet .body'), paint()); $('#mask').classList.toggle('type', !!$('#sheet input')); $('#mask').classList.toggle('long', !!$('#sheet .notes.long')); };      // 要打字的靠上放，按钮不会被键盘挡住
   sheetPaint();
   if (every) sheetTimer = setInterval(function () { sheetTick(); }, every);
 }
@@ -880,6 +880,7 @@ var P = {
     return '<div class="gifts"><div><img src="thanks.png"><div><h2>支持作者</h2><p>微信扫码，自愿打赏，不影响任何功能。</p></div></div>'
       + '<div><img class="px" src="community.png"><div><h2>交流群与提意见</h2><p>手机扫码进车友群、提意见或反馈问题。</p></div></div></div>'
       + line('鸣野 ' + esc(U.version), '免费、开源，严禁商业盈利', btn('notice', '使用声明'))
+      + line('写给大家的话', '2.0 做了什么，为什么做在一个软件里', btn('letter', '查看'))
       + peopleRow(credit) + '<div class="sub" style="margin-top:.3rem">参考和用到的项目</div>' + worksRows(credit)
       + line('使用提醒', '居民区、学校、医院附近和夜间请少用，行驶中请由乘客操作');
   }
@@ -937,6 +938,14 @@ function noticePage() {
     + '<div class="foot">' + btn('close', '知道了', 'hi') + '</div></div><div class="works"><p class="para told">' + invite('设置 → 上报问题') + '</p>' + peopleRow(small) + '<div class="sub">参考和用到的项目</div>' + worksRows(small) + '</div></div>';
 }
 function noticeSeen() { api('settings', {noticed: true}).then(refresh); }
+
+/* ---- 作者写给大家的话，内容在 letter.js ---- */
+
+function letterPage() {
+  return '<div class="nt ltr"><div>' + LETTER.links.map(function (x) { return '<div class="who"><img src="' + x[3] + '"><div><div class="b">' + x[0] + '</div><p>' + x[1] + '<br>' + x[2].replace(/\/(?=[^/]*$)/, '/<wbr>') + '</p></div></div>'; }).join('')
+    + (S.beta ? '<p class="para">内测版。有问题请在「设置 → 上报问题」告诉作者</p>' : '') + '<div class="foot">' + btn('close', '知道了', 'hi') + '</div></div><div class="ltw">' + letterText() + '</div></div>';
+}
+function letterSeen() { api('settings', {lettered: LETTER.id}).then(refresh); }
 
 /* ---- 第一次打开的引导，怎么翻在 guide.js ---- */
 
@@ -1092,8 +1101,6 @@ function diagSheet() {
   api('diag').then(function (r) { d = r; if (sheetPaint) sheetPaint(); });
 }
 
-/** 日志里有什么、没有什么，导出和上报时都写明 */
-var LOGS = '日志里是车辆状态、信号和操作记录。录音、打过的字、歌名、文件名、手机名称、网络地址、位置、总里程和密钥都不放进去。';
 /** 上报的是哪种问题，和手机端一样。bug 是这一次的：i 选的哪种，no 编号，bad 没发出去的原因 */
 var WHAT = ['停不下来', '不该响的响了', '该响的没响', '车外没声音', '连不上', '装不上、更新不了', '卡住、闪退', '适配新车型', '车内没声音', '喊话断续', '双闪不循环', '别的'], bug = null;
 /** 仪表盘功能开着时多出来的几类，接在上面那些后面数 */
@@ -1138,7 +1145,7 @@ function bugSheet(i) {
 function updateSheet(ask) {
   function got(d) { UP = d.up; if (sheetPaint) sheetPaint(); if (tab === 'setup') V.setup.paint(); }
   sheet('软件更新', function () {
-    var u = UP, st = u.state, name = '<h1 class="ver">', end = '</h1>', notes = u.notes ? '<div class="notes">' + esc(u.notes) + '</div>' : '';
+    var u = UP, st = u.state, name = '<h1 class="ver">', end = '</h1>', notes = u.notes ? '<div class="notes' + (u.full ? ' few' : u.notes.length > 300 ? ' long' : '') + '">' + esc(u.notes) + '</div>' : '';
     function foot(h) { return '<div class="foot">' + h + '</div>'; }
     var test = u.beta ? '你装的是内测版，正式版发布后会自动换过去。' : '';
     if (st === 'check') return '<p class="para">正在检查</p>';
@@ -1151,7 +1158,7 @@ function updateSheet(ask) {
     if (st === 'ready' && u.sys) return name + esc(u.ver) + ' 已下载' + end + notes + '<p class="para">这一版要手动安装，设置和声音会保留。车机禁止安装时，存到 Download 后用沙发管家安装。</p>'
       + foot(btn('up:install', '安装', 'hi') + btn('up:keep', '存到 Download'));
     if (u.fell) return name + esc(u.ver) + ' 更新失败' + end + '<p class="para">已退回 ' + esc(u.now) + '，声音和设置都在。</p>' + foot(btn('up:go', '重试'));
-    if (u.ver) return name + '有新版 ' + esc(u.ver) + end + '<p class="para">当前 ' + esc(u.now) + '。更新后自动重启，设置和声音会保留。' + test + (u.skip ? '已忽略此版本，不再弹窗。' : '') + '</p>' + (u.full ? notes.replace('"notes"', '"notes few"') : notes)
+    if (u.ver) return name + '有新版 ' + esc(u.ver) + end + '<p class="para">当前 ' + esc(u.now) + '。更新后自动重启，设置和声音会保留。' + test + (u.skip ? '已忽略此版本，不再弹窗。' : '') + '</p>' + notes
       + (u.full ? '<p class="para">音色单独下载：' + voiceUrl() + '</p>' + foot(btn('up:small', '更新，' + mb(u.size), u.like ? '' : 'hi', 'down') + btn('up:big', '更新并带全部音色，' + mb(u.full), u.like ? 'hi' : '', 'down')) : '')
       + foot((u.full ? '' : btn('up:go', '更新', 'hi', 'down')) + (ask ? btn('close', '忽略') : '') + (u.skip ? '' : btn('up:skip', '忽略此版本')));
     return name + esc(u.now) + ' 已是最新' + end + '<p class="para">' + (u.at ? ago(u.at) + '检查。' : '') + '每次打开软件自动检查。' + test + '</p>' + foot(btn('up:check', '重新检查'));
@@ -1166,7 +1173,7 @@ function updateSheet(ask) {
 /** 自己弹出来的只占一边，另一边的喊话键照样能按 */
 function beside() {
   var m = homeBeside(13.8);
-  if (m) { $('#mask').className = 'show half'; $('#mask').style.left = m.left + 'px'; $('#mask').style.right = m.right + 'px'; }
+  if (m) { $('#mask').classList.add('half'); $('#mask').style.left = m.left + 'px'; $('#mask').style.right = m.right + 'px'; }
   sheetAt = Date.now();
 }
 /* 关掉后在「设置 → 通用」里仍可手动换包。 */
@@ -1418,7 +1425,7 @@ var Do = {
   carUse: function (id) { pullCars({op: 'use', id: id}).then(function (d) { if (d.ok) carWait(); }); },
   carDrop: carDropSheet, carDropGo: function (id) { pullCars({op: 'drop', id: id}).then(function (d) { if (d.ok) { closeSheet(); toast('已删除'); } }); },
   carSave: function () { api('cars', {op: 'export', name: $('#carName').value, save: true}).then(function (d) { if (d.ok) { closeSheet(); toast('已存到 ' + d.file); } }); },
-  move: function () { moveSheet(); }, notice: noticeSheet, guide: guideGo, guideOpen: function () { closeSheet(); guideOpen(); }, guideCar: function (id) { guideCar = id; guideDraw(); }, guideGet: function () { api('guide'); },
+  move: function () { moveSheet(); }, notice: noticeSheet, letter: letterSheet, guide: guideGo, guideOpen: function () { closeSheet(); guideOpen(); }, guideCar: function (id) { guideCar = id; guideDraw(); }, guideGet: function () { api('guide'); },
   homeEdit: function () { go('talk'); jigBegin('home'); }, homeBack: function () { homeSave(homeRead('')); },
   jigSwap: jigSwap, jigDrop: jigDrop, jigTake: jigTake, jigBack: jigBack, jigEnd: jigEnd,
   trial: function (v) { api('scene/trial', {on: v === '1'}).then(gotScene); },
@@ -1691,8 +1698,9 @@ function refresh() {
     var a = s.phone.ask;
     if (a && a.id !== asked) { asked = a.id; askSheet(); }
     if (!a && sheetKind === 'ask') closeSheet();
-    /* 先看使用声明，再是引导，最后才问更新 */
-    if (noticeFirst(s.noticed, press || drag || s.talk.on || s.now || s.rec.state === 'rec')) return;
+    /* 先看使用声明，再是作者的话，再是引导，最后才问更新。那段话长，开着车先不弹 */
+    var busy = press || drag || s.talk.on || s.now || s.rec.state === 'rec';
+    if (noticeFirst(s.noticed, busy) || !s.moving && letterFirst(s.lettered, busy)) return;
     if (!s.guided && !GD.on && !guided) guideOpen(); else guideDraw();
     if (deckFirst() || permFirst()) return;
     popUp();

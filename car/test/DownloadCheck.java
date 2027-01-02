@@ -179,6 +179,10 @@ public final class DownloadCheck {
             shelf("releases/download/" + TEST + "/beta.json", json("1.99.3"));
             check(Update.find(new Down(), "car", "1.99.3").getString("ver").equals("1.99.3"), "内测版重新下载自己：也在那一个发布里找");
             check(Update.page("phone", "1.99.3").endsWith("/releases/download/beta-latest/car-megaphone-phone-1.99.3.apk") && Update.page("phone", "1.10.10").endsWith("/releases/download/v1.10.10/car-megaphone-phone-1.10.10.apk"), "扫码下载手机端的地址，两种版本各在各的地方");
+            /* 左边就是 tools/version_test.sh 里发布页上的样子 */
+            check(Update.plain("【网盘/\\~ab12\\~:/<https://a.example/s/0c>】\r\n\r\n1. 谢谢@\u200b甲、@\u200b乙\n\n2. 看<https://b.example/c/d_e>。再说\n\n说完了\n\n- 一\n- 二\n\n2.0.0 内测 1 的改动：\n\n- 三\n")
+                    .equals("【网盘/~ab12~:/https://a.example/s/0c】\n1. 谢谢@甲、@乙\n2. 看https://b.example/c/d_e。再说\n说完了\n- 一\n- 二\n\n2.0.0 内测 1 的改动：\n- 三")
+                    && Update.plain("- 甲 < 乙\n- 丙").equals("- 甲 < 乙\n- 丙"), "从发布页取来的说明，弹窗里显示原来的字");
             check(AppVersion.show("1.99.3").equals("2.0.0 内测 3") && AppVersion.show("1.99.12").equals("2.0.0 内测 12") && AppVersion.beta("1.99.3") && !AppVersion.beta("1.10.99") && !AppVersion.beta("2.0.0") && !AppVersion.beta("1.99.3.1"), "内测版给人看的写法");
 
             setup("slow");

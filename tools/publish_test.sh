@@ -108,12 +108,27 @@ run() {
   GITHUB_REF=refs/heads/${FROM:-$from} NAME=$2 CODE=$3 LAST=$4 bash "tools/$1" "$W/dist" > "$T/out" 2>&1
 }
 V=$(bash tools/version.sh | sed -n 's/^name=//p'); M=$((${V%%.*} - 1)).99
+# 版本 清单：两处的说明对不对。发布页那一份怎么写，由 version_test.sh 查
+told() {
+  "$T/bin/python3" -I - "$W/said" "$W/dist/$2" "$(bash tools/version.sh notes "$1" '')" "$(bash tools/version.sh page "$1" '')" <<'PY'
+import json, sys
+said, listed, notes, page = sys.argv[1:]
+said = open(said, encoding='utf-8').read().split('\n')
+gh = [x for x in said if x.startswith('gh release create')]
+cnb = [json.loads(x[x.index('{'):])['body'] for x in said if x.startswith('cnb P') and '/-/releases' in x and '"body"' in x]
+assert gh or cnb
+assert all('--notes ' + page.replace('\n', ' ') in x for x in gh) and all(x == page for x in cnb)
+assert json.load(open(listed, encoding='utf-8'))['notes'] == notes
+PY
+}
 
 echo "== 发布：正式版"
 run publish.sh "$V" 20000 ''; ok "[ $? = 0 ]" "跑得完"
 ok 'has "gh release create v$V " && has " --latest --title 鸣野"' "标成最新的"
 ok '! grep -qE "prerelease|beta-" "$T/said"' "不碰内测的"
+ok 'told "$V" update.json' "清单里是弹窗要显示的原话，发布页上是给发布页写的那一份"
 run sync-cnb.sh "$V" 20000 ''; ok "[ $? = 0 ]" "国内镜像跑得完"
+ok 'told "$V" update.json' "国内镜像：也是这样"
 ok 'has "HEAD:refs/heads/main refs/tags/v$V:refs/tags/v$V" && has "\"make_latest\": \"true\"" && has "\"prerelease\": false"' "国内镜像：推主干，标成最新的"
 
 echo "== 发布：内测版"
@@ -122,6 +137,7 @@ ok 'has "gh release create beta-latest " && has "--prerelease --latest=false"' "
 ok 'has "refs/tags/beta-$M.1"' "留一个标签，下次好接着数"
 ok '! grep -qE -- "--latest( |$)|CarTalk-| v$M" "$T/said"' "没有一句说它是最新的，也不带旧名字"
 ok 'has "/beta.json" && ! has update.json' "清单叫 beta.json"
+ok 'told "$M.1" beta.json' "清单和发布页上的说明各用各的"
 STATE=old run publish.sh "$M.5" 19905 ''; ok "[ $? = 0 ]" "以后几次跑得完"
 ok '[ "$(grep -nE "release (upload|edit)" "$T/said" | sed -E "s/.*release (upload|edit).*(apk|json|notes).*/\1/" | xargs)" = "upload upload edit" ] && ! has "release create"' "换掉原来那一个里的文件，说明最后改"
 ok 'has "DELETE repos/me/it/releases/assets/11" && ! has "assets/12 "' "只留最近三次的"

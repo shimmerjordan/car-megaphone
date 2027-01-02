@@ -685,6 +685,24 @@ body.show{background:none}
 .nt .told{margin-bottom:.12rem;font-size:.35rem;line-height:1.42}
 .nt .works{overflow-y:auto;padding-right:.2rem}
 #sheet .nt .foot{margin-top:.15rem}
+/* 作者写给大家的话：左边是两个二维码和按钮，右边是正文，长了自己翻 */
+.ltr{grid-template-columns:9rem minmax(0,1fr)}
+.ltr>div:first-child{display:flex;flex-direction:column}
+.ltr .who{padding:.1rem .24rem .1rem .1rem}
+.ltr .who+.who{margin-top:.16rem}
+.ltr .who img{width:2.22rem;height:2.22rem}
+.ltr .who>div{min-width:0}
+.ltr .who p{font-size:.29rem}
+.ltr .para{margin:.16rem 0 0;white-space:nowrap}
+#sheet .ltr .foot{margin-top:auto}
+.ltw{position:relative;min-height:0}
+/* 底边淡出：下面还有字 */
+.ltw::after{content:"";position:absolute;left:0;right:.3rem;bottom:0;height:.7rem;background:linear-gradient(transparent,var(--s1));pointer-events:none}
+.lt{height:100%;overflow-y:auto;padding:0 .3rem .5rem 0;font-size:.38rem;line-height:1.66}
+.lt>*{margin-bottom:.16rem}
+.lt p{min-width:0;overflow-wrap:break-word}
+.lt .no{display:flex}
+.lt .no i{flex:none;width:.5rem;font-style:normal;color:var(--t2)}
 .who{display:flex;align-items:center;padding:.16rem .24rem;border-radius:.2rem;background:var(--s2)}
 .who img{flex:none;width:2.1rem;height:2.1rem;margin-right:.36rem;border-radius:.12rem;background:#FFF;image-rendering:pixelated}
 .who .b{font-size:.46rem}
@@ -888,15 +906,20 @@ body.show{background:none}
 .line+.para{margin-top:.24rem}
 
 .ver{font-size:.64rem;line-height:1.3;margin-bottom:.16rem}
-.notes{font-size:.36rem;line-height:1.7;white-space:pre-line;max-height:2.9rem;overflow-y:auto}
+.notes{font-size:.36rem;line-height:1.7;white-space:pre-line;word-wrap:break-word;max-height:2.9rem;overflow-y:auto}
+/* 更新内容很长（2.0.0 开头是作者的一封信）：别的都放下以后，剩下的高度全给它，只有它自己能滑 */
+#mask.long #sheet{max-height:9.4rem}
+#mask.long .body{display:flex;flex-direction:column;overflow:hidden}
+#mask.long .body>*{flex:none}
+#mask.long .notes{flex:0 1 auto;max-height:none;padding-right:.2rem;font-size:.34rem;line-height:1.6}
 .notes+.para{margin-top:.2rem}
 /* 更新有两个可挑时多一行按钮，更新内容留矮一点，不用滚就看得到按钮 */
 .notes.few{max-height:2.1rem}
 .notes.few+.para{margin-top:.12rem;font-size:.29rem}
 #sheet .foot+.foot{margin-top:.16rem}
 #sheet .foot+.foot .btn{height:1rem}
-.notes::-webkit-scrollbar,.works::-webkit-scrollbar{width:.08rem}
-.notes::-webkit-scrollbar-thumb,.works::-webkit-scrollbar-thumb{background:var(--s3)}
+.notes::-webkit-scrollbar,.works::-webkit-scrollbar,.lt::-webkit-scrollbar{width:.08rem}
+.notes::-webkit-scrollbar-thumb,.works::-webkit-scrollbar-thumb,.lt::-webkit-scrollbar-thumb{background:var(--s3)}
 .prog{height:.3rem;border-radius:.06rem;background:var(--s3);overflow:hidden;margin:.1rem 0 .2rem}
 .prog i{display:block;height:100%;background:var(--on)}
 

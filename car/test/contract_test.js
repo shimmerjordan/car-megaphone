@@ -11,7 +11,7 @@ const LINK = path.join(ROOT, '../shared/src/com/car/talk/link'), link = {};
 fs.readdirSync(LINK).forEach(f => { link[f.replace('.java', '')] = fs.readFileSync(path.join(LINK, f), 'utf8'); });
 java.Update = link.Update;
 java.Backdrop = link.Backdrop;
-const ui = read('assets/ui/ui.js'), back = read('assets/ui/back.js'), learn = read('assets/ui/learn.js'), mind = read('assets/ui/mind.js'), jig = read('assets/ui/jig.js'), home = read('assets/ui/home.js'), guide = read('assets/ui/guide.js'), auto = read('assets/ui/auto.js'), credit = read('assets/ui/credit.js'), song = read('assets/ui/song.js'), rev = read('assets/ui/rev.js'), dash = read('assets/ui/dash.js'), voice = read('assets/ui/voice.js'), guard = read('assets/ui/guard.js'), morph = read('assets/ui/morph.js'), perm = read('assets/ui/perm.js'), cockpit = read('assets/ui/cockpit.js'), every = learn + mind + auto + home + guide + credit + jig + song + dash + rev + ui + voice + guard + morph + perm + cockpit, css = read('assets/ui/ui.css') + read('assets/ui/dash.css'), phone = read('assets/ui/upload.html'), manifest = read('AndroidManifest.xml');
+const ui = read('assets/ui/ui.js'), back = read('assets/ui/back.js'), learn = read('assets/ui/learn.js'), mind = read('assets/ui/mind.js'), jig = read('assets/ui/jig.js'), home = read('assets/ui/home.js'), guide = read('assets/ui/guide.js'), auto = read('assets/ui/auto.js'), credit = read('assets/ui/credit.js'), letter = read('assets/ui/letter.js'), song = read('assets/ui/song.js'), rev = read('assets/ui/rev.js'), dash = read('assets/ui/dash.js'), voice = read('assets/ui/voice.js'), guard = read('assets/ui/guard.js'), morph = read('assets/ui/morph.js'), perm = read('assets/ui/perm.js'), cockpit = read('assets/ui/cockpit.js'), every = learn + mind + auto + home + guide + credit + letter + jig + song + dash + rev + ui + voice + guard + morph + perm + cockpit, css = read('assets/ui/ui.css') + read('assets/ui/dash.css'), phone = read('assets/ui/upload.html'), manifest = read('AndroidManifest.xml');
 
 let bad = 0;
 function check(ok, name, detail) {
@@ -79,7 +79,7 @@ const keys = all(/\b(?:seg|sw)\('set\.(\w+)'/g, ui);
 check(keys.length > 5 && keys.every(k => setBody.includes('"' + k + '"')), '每个设置项原生都会存', keys.join(' '));
 
 console.log('== 识别信号、记忆库、AI 助手');
-check(['learn.js', 'mind.js', 'auto.js', 'jig.js', 'guide.js', 'guard.js', 'morph.js', 'credit.js', 'song.js'].every(f => read('assets/ui/' + f) === fs.readFileSync(path.join(ROOT, '../phone/assets/ui', f), 'utf8')), '车机端和手机端用的是同一份');
+check(['learn.js', 'mind.js', 'auto.js', 'jig.js', 'guide.js', 'guard.js', 'morph.js', 'credit.js', 'letter.js', 'song.js'].every(f => read('assets/ui/' + f) === fs.readFileSync(path.join(ROOT, '../phone/assets/ui', f), 'utf8')), '车机端和手机端用的是同一份');
 const own = vm.runInNewContext('var MD=null,document={addEventListener(){}};function setInterval(){}' + every.slice(0, (learn + mind).length) + ';({SCENE,MARKS,LEARN,ACTS,SITES,QUICK,FROM,mindSite,mindOf})', {}), S2 = java.Scenes, list = n => (S2.match(new RegExp('String\\[\\] ' + n + ' = \\{([^}]*)\\}')) || [])[1].match(/"[^"]+"/g).map(s => s.slice(1, -1));
 check(String(Object.keys(own.SCENE)) === String(list('KEYS')) && String(Object.values(own.SCENE)) === String(list('NAMES')), '十六个场景的名字和原生一样');
 check(topics.length === 23 && String(Object.keys(own.LEARN).sort()) === String(topics.slice().sort()), '每种信号都写了怎么识别', topics.join(' '));
@@ -104,7 +104,7 @@ check(hc.length > 10 && hp.length > 10 && !lack(hc.concat(hp), Object.keys(own.A
 check(own.SITES.every((s, i) => s.name && (i === own.SITES.length - 1 ? !s.url : /^https:/.test(s.url) && /^https:/.test(s.key) && s.model && own.mindSite(s.url) === i)), '每一家的地址都认得回来', own.SITES.map(s => s.name).join(' '));
 /* 写给 AI 的说明书里提到的页面、按钮，界面上得真有，不然它会指一条走不通的路 */
 const top = path.join(ROOT, '..'), web = path.join(top, 'cockpit/web/js'), deckWeb = [web, web + '/panel'].map(d => fs.readdirSync(d).filter(f => /\.js$/.test(f)).map(f => fs.readFileSync(path.join(d, f), 'utf8')).join('\n')).join('\n'), deckPh = ['deck', 'disk'].map(f => fs.readFileSync(path.join(top, 'phone/assets/ui', f + '.js'), 'utf8')).join('\n');
-const where = {车机: every + deckWeb, 手机: ph + deckPh + learn + mind + auto + guide + guard + morph + credit + song}, isPage = (who, x) => ["'", '>'].some(q => where[who].includes(q + x));
+const where = {车机: every + deckWeb, 手机: ph + deckPh + learn + mind + auto + guide + guard + morph + credit + letter + song}, isPage = (who, x) => ["'", '>'].some(q => where[who].includes(q + x));
 /** 一段文字里提到的页面，哪些是没有的。每一处都写成 车机「设置 → 手机」 这样；没写哪一端的按 own 算，own 是空的就两端都算 */
 const lostIn = (s, own, all) => {
   const lost = [];
@@ -119,11 +119,11 @@ const pj0 = path.join(ROOT, '../phone/src/com/car/talk/phone'), pjava = {};
 fs.readdirSync(pj0).forEach(f => { pjava[f.replace('.java', '')] = fs.readFileSync(path.join(pj0, f), 'utf8'); });
 const deckJava = {};
 (function walk(d) { fs.readdirSync(d, {withFileTypes: true}).forEach(f => { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (/\.java$/.test(p)) deckJava[p] = fs.readFileSync(p, 'utf8'); }); })(path.join(top, 'cockpit/core/src'));
-const lost2 = lostIn(every + deckWeb + bareJava(java) + bareJava(deckJava), '车机').concat(lostIn(ph + deckPh + bareJava(pjava), '手机'), lostIn(learn + mind + auto + guide + guard + morph + credit + song + bareJava(link), ''), ...md.map(f => lostIn(fs.readFileSync(path.join(top, f), 'utf8'), '').map(x => f + ' ' + x)));
+const lost2 = lostIn(every + deckWeb + bareJava(java) + bareJava(deckJava), '车机').concat(lostIn(ph + deckPh + bareJava(pjava), '手机'), lostIn(learn + mind + auto + guide + guard + morph + credit + letter + song + bareJava(link), ''), ...md.map(f => lostIn(fs.readFileSync(path.join(top, f), 'utf8'), '').map(x => f + ' ' + x)));
 check(!lost2.length, '界面、提示、文档里提到的页面都真的有', [...new Set(lost2)].join('，'));
 
 console.log('== 使用声明');
-const about = vm.runInNewContext(credit + ';({NOTICE,DISCLAIM,ROAD,AUTHOR,WORKS,PEOPLE,FRIENDS})', {}), log = require('child_process').spawnSync('git', ['-C', top, 'log', '--format=%aN'], {encoding: 'utf8'});
+const about = vm.runInNewContext(credit + ';({NOTICE,DISCLAIM,ROAD,LOG_HAS,LOG_NOT,LOGS,AUTHOR,WORKS,PEOPLE,FRIENDS})', {}), log = require('child_process').spawnSync('git', ['-C', top, 'log', '--format=%aN'], {encoding: 'utf8'});
 const people = log.status === 0 ? [...new Set(log.stdout.split('\n').filter(x => x && !/\[bot\]$/.test(x)))] : [];
 check(!lack(people, about.PEOPLE).length, '提交过代码的人都在贡献者里，少了就加进 credit.js（两端各一份）', lack(people, about.PEOPLE).join(' ') || about.PEOPLE.join(' '));
 check(/仅供学习/.test(about.DISCLAIM) && /自愿试用/.test(about.DISCLAIM) && /不对使用产生的一切损失负责/.test(about.DISCLAIM) && every.includes("'</p><p class=\"para told\">' + DISCLAIM") && ph.includes("'</p><p class=\"para told\">' + DISCLAIM"), '免责说明：学习用、自愿试用、不对损失负责，两端都显示');
@@ -131,6 +131,11 @@ check(/以原车仪表/.test(about.ROAD) && /不能当作驾驶依据/.test(abou
 check(['xuxingyang', '小伟汽车电瓶电器空调', '阿良', 'zhangyunhao'].every(x => about.FRIENDS.includes('@' + x)) && /teenlin3，CC BY 4\.0/.test(JSON.stringify(about.WORKS)), '感谢了帮忙的车友；车模写明作者和许可');
 check(/^此为免费分享的开源软件，严禁一切商业盈利行为。/.test(about.NOTICE) && /^github\.com\/[\w-]+$/.test(about.AUTHOR.web) && about.AUTHOR.repo.startsWith(about.AUTHOR.web + '/') && /^[\w.-]+@[\w.-]+$/.test(about.AUTHOR.mail) && link.Down.includes('"' + about.AUTHOR.repo.slice(11) + '"'), '作者的主页、项目、邮箱都写了');
 check(/putInt\("noticed", AppVersion\.CODE\)/.test(java.TalkHost) && /getInt\("noticed", 0\) >= AppVersion\.CODE/.test(java.TalkHost) && /putInt\("noticed", AppVersion\.CODE\)/.test(pjava.Host) && /getInt\("noticed", 0\) >= AppVersion\.CODE/.test(pjava.Host) && /"guided", "noticed"[,)]/.test(java.TalkHost), '两端都记着看过的是哪一版，更新以后再弹一次；恢复默认设置不会再弹');
+/* 作者写给大家的话：换到 2.0 以后弹一次，更新弹窗里照 CHANGELOG.md 显示，两处得是同一封 */
+const mail = vm.runInNewContext(credit + letter + ';LETTER', {}), log2 = fs.readFileSync(path.join(top, 'CHANGELOG.md'), 'utf8').replace(/\r/g, ''), part2 = log2.slice(log2.indexOf('\n## 2.0.0\n') + 10).split('\n## ')[0].split('\n').filter(x => x.trim());
+check(mail.text.length > 9 && mail.text.every((x, i) => x === part2[i]), '作者写给大家的话，弹窗和更新说明里一字不差', mail.text.filter((x, i) => x !== part2[i]).map(x => x.slice(0, 20)).join('，') || mail.text.length + ' 段');
+check(mail.links.every(x => mail.text.some(t => t.includes('https://' + x[2])) && fs.existsSync(path.join(ROOT, 'assets/ui', x[3]))) && mail.text.some(t => t.includes(about.LOG_HAS) && t.includes(about.LOG_NOT)) && about.FRIENDS.every(x => mail.text.some(t => t.includes(x))), '信里的网址有码可以扫，日志里有什么、感谢谁，和别处写的一样');
+check([java.TalkHost, pjava.Host].every(s => /put\("lettered", sp\.getString\("lettered", ""\)\)/.test(s)) && /String\[\] texts = \{[^}]*"lettered"/.test(java.TalkHost) && /putString\("lettered", /.test(pjava.Host) && /"noticed", "lettered"[,)]/.test(java.TalkHost), '两端都记着看过的是哪一封；恢复默认设置不会再弹');
 
 console.log('== 自动播放');
 mock.auto({op: 'save', item: {when: 'place', lat: 1, lng: 2, src: 'id:zgzs', name: 'x', place: 'y', r: 300, days: 127, from: 0, to: 0, what: 'radio', min: 30, out: false, on: true}});
@@ -204,13 +209,13 @@ check(/playOnDevice\([\s\S]*seq != cabinSeq \|\| SAND\.equals\(mode\)/.test(usbT
   /for \(int off[^}]*cancel\.isCancelled\(\)[^}]*s\.write\(part\)/.test(java.UsbSpeaker), 'USB 测试音播放中能随时停止，进入演练模式也停止');
 
 console.log('== 页面');
-const twin = require('../../tools/dups.js')({back, learn, mind, auto, home, guide, guard, morph, credit, jig, song, dash, rev, perm, cockpit, ui});
+const twin = require('../../tools/dups.js')({back, learn, mind, auto, home, guide, guard, morph, credit, letter, jig, song, dash, rev, perm, cockpit, ui});
 check(!twin.length, '动作和函数没有重名，不会一个顶掉另一个', twin.join(' '));
 const what = s => [/var WHAT = (\[[^\]]+\])/, /var WHAT_DECK = (\[[^\]]+\])/].map(r => (s.match(r) || [])[1]).filter((x, i, l) => l.length === 2 && x).join(' ');
 check(what(ui) && what(ui) === what(ph), '上报问题，两边列的是同样几种', what(ui));
 check(/Mind\.noId\(s\.toString\(\)\)/.test(java.Diag) && java.Diag.includes('!Mind.whose(n, v)') && /private void put\(String s\) \{[^}]*Mind\.noId\(s\)/.test(java.BlackBox) && /Mind\.noId\(s\.toString\(\)\)/.test(fs.readFileSync(path.join(ROOT, '../phone/src/com/car/talk/phone/Report.java'), 'utf8')), '进日志包的检查结果、黑匣子，都先抹掉蓝牙地址和车架号，账号和车牌不收');
-check([java.LogPack, fs.readFileSync(path.join(ROOT, '../phone/src/com/car/talk/phone/Report.java'), 'utf8')].every(s => all(/\bz\.write\(([^;]+)\);/g, s).join() === 'Clean.file(name, text).getBytes("UTF-8")' && !/Log\.copy\w*\(z\)|copyFlow\(z\)/.test(s)) && /return Clean\.log\(s\.toString\(\)\)/.test(java.Diag), '日志包里的每个文件都先从 Clean 过，没有绕开的');
-check(!/Log\.\w+\([^;]*"合成 \\"/.test(java.TtsHelper) && !/Log\.i\("点了", [^;]*\bb\)/.test(fs.readFileSync(path.join(ROOT, '../phone/src/com/car/talk/phone/Host.java'), 'utf8')), '打过的字不写进日志');
+check([java.LogPack, fs.readFileSync(path.join(ROOT, '../phone/src/com/car/talk/phone/Report.java'), 'utf8')].every(s => all(/\bz\.write\(([^;]+)\);/g, s).join() === 'Clean.file(name, text).getBytes("UTF-8")' && !/Log\.copy\w*\(z\)|copyFlow\(z\)/.test(s)), '日志包里的每个文件都先从 Clean 过，没有绕开的');
+check(about.LOGS.includes(about.LOG_HAS) && about.LOGS.includes(about.LOG_NOT) && all(/\b(LOGS)\b/g, ui).length && all(/\b(LOGS)\b/g, ph).length && [about.LOG_HAS, about.LOG_NOT].every(x => fs.readFileSync(path.join(top, 'README.md'), 'utf8').includes(x)), '日志里有什么、没有什么，两端上报的地方和 README 写的一样');
 check(jig.includes("'scene/set', {deck: d}") && java.Scenes.includes('optJSONObject("deck")') && !java.TalkHost.slice(java.TalkHost.indexOf('Set<String> kept()')).slice(0, 900).includes('scene_deck'), '场景里的声音怎么排，车机会存；恢复默认设置时还原');
 const DoBody = ui.slice(ui.indexOf('var Do = {')) + mind.slice(mind.indexOf('var MindDo = {')) + auto.slice(auto.indexOf('var AutoDo = {')) + song.slice(song.indexOf('var SongDo = {')) + rev.slice(rev.indexOf('var RevDo = {')) + voice.slice(voice.indexOf('var VoiceDo = {')) + guard.slice(guard.indexOf('var GuardDo = {')) + morph.slice(morph.indexOf('var MorphDo = {')) + perm.slice(perm.indexOf('var PermDo = {')) + cockpit.slice(cockpit.indexOf('var DeckDo = {')), acts = all(/data-do="(\w+)/g, every).concat(all(/\bbtn\('(\w+)/g, every), all(/\b(?:seg|sw)\('(\w+)[':]/g, every));
 const noAct = acts.filter(a => !new RegExp("(?:^|[\\s,{])'?" + a + "'?\\s*:").test(DoBody));

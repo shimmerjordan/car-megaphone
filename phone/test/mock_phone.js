@@ -6,7 +6,7 @@
   var car = window.__mock, now = Date.now, q = new URLSearchParams(location.search), t0 = 0;
   var d = {phase: q.get('phase') || 'on', why: q.get('why') || '', code: '4821', car: '坦克 400', host: '192.168.43.1', version: q.get('oldcar') || '1.8.0',
     found: [], cars: q.get('first') ? [] : [{id: 'c1', name: '坦克 400', host: '192.168.43.1'}], lan: q.get('lan') !== '0',
-    busy: false, own: false, air: false, song: false, mode: 'hold', opened: false, always: false, defer: false, to: q.get('to') || 'out', sense: 1, nr: true, awake: true, mic: q.get('mic') !== '0', jobs: [], app: '1.8.0', tell: q.get('tell') === '1', noticed: !q.get('notice'), guided: !q.get('guide'), deck: q.get('deck') === '1', said: {mic: false, song: false}, wrong: q.get('wrong') === '1', dark: q.get('theme') !== 'light'};
+    busy: false, own: false, air: false, song: false, mode: 'hold', opened: false, always: false, defer: false, to: q.get('to') || 'out', sense: 1, nr: true, awake: true, mic: q.get('mic') !== '0', jobs: [], app: '1.8.0', tell: q.get('tell') === '1', noticed: !q.get('notice'), guided: !q.get('guide'), lettered: q.get('letter') ? '' : '2.0', deck: q.get('deck') === '1', said: {mic: false, song: false}, wrong: q.get('wrong') === '1', dark: q.get('theme') !== 'light'};
   /** 地址里写了 ?oldcar=，而且比 1.n 还早。没写的，不管版本号写着几，功能都是全的 */
   function old(n) { return !!q.get('oldcar') && +d.version.split('.')[1] < n; }
   /** 1.10.2 以前：车外放歌是车里车外一起响，不能点歌、去原唱 */
@@ -16,7 +16,7 @@
   if (d.phase === 'pick') d.found = [{name: '坦克 400', host: '192.168.43.1', port: 18288, known: false}];
   /*
    * 软件更新，规矩和 Update.java 一样：查一次就发现新版，两秒下完，闲下来就换上。
-   * 地址里 ?new=1 一打开就有新版要问，?new=car 只有车机旧，?next=1.8.0+pre1 新版是哪一版；?new=fell 换过、没起来；?sys=1 得走系统安装器；?oldcar=1.4.0 车机是哪一版；?net=0 上不了网
+   * 地址里 ?new=1 一打开就有新版要问，?new=car 只有车机旧，?next=1.8.0+pre1 新版是哪一版，?mail=1 更新内容很长；?new=fell 换过、没起来；?sys=1 得走系统安装器；?oldcar=1.4.0 车机是哪一版；?net=0 上不了网
    */
   var NEXT = q.get('next') || '1.9.0', ask = q.get('new');
   function app(now) { return {now: now, beta: false, ver: '', notes: '', at: now ? Date.now() - 5 * 3600000 : 0, state: '', why: '', size: 0, done: 0, ask: false, skip: false, fell: false, sys: false, old: false, full: 0, big: false, like: false}; }
@@ -25,7 +25,7 @@
   d.up.phone.old = q.get('icon') === 'old';
   d.up.phone.move = d.up.phone.cartalk = q.has('legacy');
   function found() {
-    [['phone', 1187654], ['car', 7987654]].forEach(function (x) { var u = d.up[x[0]]; u.at = now(); if (!u.now || u.now === NEXT) return; u.ver = NEXT; u.notes = '- 发现新版时提示，一键更新\n- 更新不用手动安装\n- 更新失败自动退回\n- 可以忽略某个版本'; u.size = x[1]; });
+    [['phone', 1187654], ['car', 7987654]].forEach(function (x) { var u = d.up[x[0]]; u.at = now(); if (!u.now || u.now === NEXT) return; u.ver = NEXT; u.notes = (q.get('mail') ? LETTER.text.join('\n') + '\n' : '') + '- 发现新版时提示，一键更新\n- 更新不用手动安装\n- 更新失败自动退回\n- 可以忽略某个版本'; u.size = x[1]; });
   }
   if (q.get('news')) found();
   if (ask) setTimeout(function () { found(); ['phone', 'car'].forEach(function (w) { var u = d.up[w]; if (u.ver) u[ask === 'fell' ? 'fell' : 'ask'] = true; }); me(); }, 400);
