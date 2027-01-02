@@ -274,6 +274,11 @@ h1,h2,.b{font-family:H,sans-serif;font-weight:700}
 #sheet .notes{max-height:2.2rem;overflow-y:auto;margin-bottom:.14rem}
 #sheet .notes.long{max-height:42vh}
 #sheet .big+.foot{margin-top:0}
+/* 屏幕矮、按钮又多的时候，说明自己收短，底下的按钮不用滑就看得到 */
+#mask.long .body{display:flex;flex-direction:column}
+#mask.long .body>*{flex:none}
+#mask.long .body>.notes{flex:0 1 auto;min-height:1rem}
+#mask.long .body>.big{margin-top:0}
 
 /* 最近说过的 10 句 */
 .ten{max-height:48vh;overflow-y:auto}

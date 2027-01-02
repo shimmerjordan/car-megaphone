@@ -993,6 +993,7 @@ function upSheet() {
         : a[0] === 'car' ? '车机当前 ' + esc(c.now) + '。' + way : '当前 ' + esc(p.now) + '。更新后自动重启，设置和配对会保留。')
       + '</p><div class="notes' + (u.notes.length > 300 ? ' long' : '') + '">' + notesText(u.notes) + '</div>' + (full ? '<p class="para small">音色单独下载：' + voiceUrl() + '</p>' : '') + btn('upGo', '更新', full && c.like ? 'big' : 'hi big', 'down') + (full ? btn('upGo:big', '更新，车机带全部音色，' + mb(c.full), c.like ? 'hi big' : 'big', 'down') : '') + '<div class="foot">' + btn('close', '忽略') + btn('upSkip', '忽略此版本') + '</div>';
   });
+  $('#mask').className = 'show long';
   sheetAt = Date.now();
   sheetKind = 'up';
   onClose = function () { if (!upping) tellBoth('later'); upping = null; };

@@ -881,8 +881,14 @@ const STEPS = {
     await js(`go('setup');Do.page('about');1`); await sleep(200); await tap(doing('letter')); check(await kind() === 'letter', '「致谢」里随时能再看');
     /* 更新说明很长时 */
     await go(home + '&new=1&next=2.0.0&mail=1', '#sheet .notes'); await sleep(500); await shot('up-long');
-    const r = await js(`(function(){var n=document.querySelector('.notes'),s=document.querySelector('#sheet').getBoundingClientRect(),b=document.querySelector('#sheet .body'),f=document.querySelector('#sheet .foot .btn').getBoundingClientRect();return n.scrollHeight>n.clientHeight&&n.scrollWidth<=n.clientWidth+1&&b.scrollHeight<=b.clientHeight+1&&s.top>=0&&f.bottom<=innerHeight?'':[n.scrollHeight,n.clientHeight,n.scrollWidth,n.clientWidth,b.scrollHeight,b.clientHeight,s.top,f.bottom].join(' ')})()`);
-    check(!r, '更新说明很长：只有它自己能滑，按钮一直看得到，网址不会切掉 ' + r);
+    const fits = () => js(`(function(){var n=document.querySelector('.notes'),s=document.querySelector('#sheet').getBoundingClientRect(),b=document.querySelector('#sheet .body'),f=document.querySelector('#sheet .foot .btn').getBoundingClientRect();return n.scrollHeight>n.clientHeight&&n.scrollWidth<=n.clientWidth+1&&b.scrollHeight<=b.clientHeight+1&&s.top>=0&&f.bottom<=innerHeight?'':[n.scrollHeight,n.clientHeight,n.scrollWidth,n.clientWidth,b.scrollHeight,b.clientHeight,s.top,f.bottom].join(' ')})()`);
+    let r = await fits(); check(!r, '更新说明很长：只有它自己能滑，按钮一直看得到，网址不会切掉 ' + r);
+    /* 矮的手机，还有多出“带全部音色”那一行和按钮的时候 */
+    for (const [w, h, full] of [[411, 598, 0], [360, 568, 0], [390, 780, 1], [360, 568, 1]]) {
+      await turn(w, h); await js(`__phone.d.up.car.full=${full ? 52e6 : 0};__me()`); const keys = await till(`document.querySelectorAll('#sheet [data-do^=upGo]').length===${1 + full}`); await sleep(200); r = await fits();
+      check(keys && !r, w + '×' + h + (full ? '，能带全部音色' : '') + '：按钮也一直看得到 ' + r); await shot('up-long-' + w + 'x' + h + (full ? '-full' : ''));
+    }
+    await turn(W, HH);
     await go(home + '&new=1&next=2.0.0&mail=1&beta=1', '#sheet .notes'); await sleep(500); check(await js(`document.querySelector('.notes .b').textContent===LETTER.beta`), '要更新到内测版的，说明第一句写明'); await shot('up-beta');
     await go('http://127.0.0.1:' + HTTP + '/' + base + '&notice=1&theme=light', '#sheet .nt'); await sleep(500); await shot('notice-light');
     await js(`document.querySelector('#sheet .body').scrollTop=9999`); await sleep(100); await shot('notice-end');
