@@ -119,7 +119,8 @@ public final class Guard {
                             + (rebooted ? "车机就重启了。自己熄火的话，可以直接解除。" : "应用就退出了。"));
                     findings.add(label(o.name) + "：" + lock);
                     prefs.set("mark." + o.name, null, "lock." + o.name, lock, "trust." + o.name, null, "good." + o.name, null, "bad." + o.name, null);
-                    if (!link) prefs.set("auto", Boolean.FALSE);
+                    // 先不自己投。原来开着的记一笔，等车主再确认一次画面正常就开回来，不然没人知道它被关了
+                    if (!link && prefs.bool("auto", true)) prefs.set("auto", Boolean.FALSE, "autoBack", Boolean.TRUE);
                 }
             }
             if (!lock.isEmpty()) {
@@ -252,7 +253,8 @@ public final class Guard {
         Out o = outs.get(name);
         if (o == null || !o.state.equals(TRIAL)) throw new Refused("state", "现在没有在试投");
         o.state = ON;
-        prefs.set("trust." + name, o.sign, "good." + name, null, "bad." + name, null);
+        boolean back = prefs.bool("autoBack", false);
+        prefs.set("trust." + name, o.sign, "good." + name, null, "bad." + name, null, "autoBack", null, "auto", back ? Boolean.TRUE : prefs.raw("auto"));
     }
 
     /** 窗口已正常关闭 */

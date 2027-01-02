@@ -10,11 +10,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 画面流不流畅、处理器忙不忙。画面出来半分钟记一行，以后每五分钟一行，最近一小时的进报告。
- * 处理器只看得到自己的几个进程；画网页的那个归系统管，看不到，它忙不忙看“每帧几毫秒”。
+ * 画面流不流畅、处理器忙不忙、内存有没有一直涨。画面出来半分钟记一行，以后每五分钟一行，最近一小时的进报告。
+ * 处理器和内存只看得到自己的几个进程；画网页的那个归系统管，看不到，它忙不忙看“每帧几毫秒”，占多少看“车机还剩”。
  */
 public final class Smooth {
     /** 刚出来的十秒不算，那是在装页面 */
@@ -22,6 +23,8 @@ public final class Smooth {
     private static final int KEEP = 13;
     /** 处理器时间一格十毫秒，安卓上都是这样 */
     private static final int TICK = 10;
+    /** 一页内存几 KB */
+    private static final int PAGE = 4;
     private static final String GPU = "sys/class/kgsl/kgsl-3d0/";
 
     /** 一块屏这一段里报上来的，每两秒一次 */
@@ -54,25 +57,31 @@ public final class Smooth {
         /** 进程号 → 用掉多少格 */
         final Map<String, Long> cpu = new LinkedHashMap<String, Long>();
         final Map<String, String> names = new LinkedHashMap<String, String>();
+        /** 进程号 → 自己占着多少 KB。和别的应用共用的那些不算 */
+        final Map<String, Long> mem = new LinkedHashMap<String, Long>();
 
         Mark(File root, long up, long lines, long frames) {
             this.up = up;
             this.lines = lines;
             this.frames = frames;
+            String own = word(text(new File(root, "proc/self/cmdline")));
+            if (own.indexOf(':') > 0) own = own.substring(0, own.indexOf(':'));
             String[] l = new File(root, "proc").list();
             // 安卓只让应用看到自己的进程
             if (l != null) for (String p : l) {
                 if (!NUMBER.matcher(p).matches()) continue;
-                String who = name(text(new File(root, "proc/" + p + "/cmdline"))), s = text(new File(root, "proc/" + p + "/stat"));
+                String who = name(word(text(new File(root, "proc/" + p + "/cmdline"))), own), s = text(new File(root, "proc/" + p + "/stat"));
                 String[] f = s.substring(s.lastIndexOf(')') + 1).trim().split(" ");
                 if (who == null || f.length < 13) continue;
                 try { cpu.put(p, Long.parseLong(f[11]) + Long.parseLong(f[12])); } catch (NumberFormatException e) { continue; }
                 names.put(p, who);
+                String[] m = text(new File(root, "proc/" + p + "/statm")).trim().split(" ");
+                try { if (m.length > 2) mem.put(p, (Long.parseLong(m[1]) - Long.parseLong(m[2])) * PAGE); } catch (NumberFormatException ignored) { }
             }
         }
     }
 
-    private static final Pattern NUMBER = Pattern.compile("\\d+");
+    private static final Pattern NUMBER = Pattern.compile("\\d+"), FREE = Pattern.compile("MemAvailable: +(\\d{1,12}) kB");
 
     private final File root;
     private Map<String, Page> pages = new LinkedHashMap<String, Page>();
@@ -117,7 +126,7 @@ public final class Smooth {
         due = up + EVERY;
         Mark now = new Mark(root, up, lines, frames);
         Map<String, Page> p = take();
-        String s = say(p, base, now, gpu());
+        String s = say(p, base, now, gpu(), free());
         base = now;
         Map<String, Object> m = Json.map("at", LastRun.time(wall), "say", s);
         for (Map.Entry<String, Page> e : p.entrySet()) m.put(e.getKey(), e.getValue().map());
@@ -131,7 +140,7 @@ public final class Smooth {
     /** 最近一小时的，给报告 */
     public synchronized List<Object> facts() { return new ArrayList<Object>(hour); }
 
-    private static String say(Map<String, Page> pages, Mark a, Mark b, int gpu) {
+    private static String say(Map<String, Page> pages, Mark a, Mark b, int gpu, long free) {
         List<String> all = new ArrayList<String>(), one = new ArrayList<String>();
         for (Map.Entry<String, Page> e : pages.entrySet()) {
             Page p = e.getValue();
@@ -141,7 +150,7 @@ public final class Smooth {
         one.clear();
         double ms = b.up - a.up;
         Map<String, Long> by = new LinkedHashMap<String, Long>();
-        for (String who : new String[]{"主", "仪表", "HUD"}) if (b.names.containsValue(who)) by.put(who, 0L);
+        for (String who : ORDER) if (b.names.containsValue(who)) by.put(who, 0L);
         for (Map.Entry<String, Long> e : b.cpu.entrySet()) {
             String who = b.names.get(e.getKey());
             Long was = a.cpu.get(e.getKey()), sum = by.get(who);
@@ -150,6 +159,14 @@ public final class Smooth {
         for (Map.Entry<String, Long> e : by.entrySet()) one.add(e.getKey() + " " + Math.round(e.getValue() * TICK * 100 / ms) + "%");
         if (!one.isEmpty()) all.add("处理器：" + join(one, "，"));
         if (gpu >= 0) all.add("显卡 " + gpu + "%");
+        one.clear();
+        for (String who : by.keySet()) {
+            long kb = 0;
+            for (Map.Entry<String, Long> e : b.mem.entrySet()) if (who.equals(b.names.get(e.getKey()))) kb += e.getValue();
+            if (kb > 0) one.add(who + " " + Math.round(kb / 1024.0) + " MB");
+        }
+        if (free >= 0) one.add("车机还剩 " + Math.round(free / 1024.0) + " MB");
+        if (!one.isEmpty()) all.add("内存：" + join(one, "，"));
         all.add("日志每秒 " + Math.round((b.lines - a.lines) * 1000 / ms) + " 行" + (b.frames > a.frames ? "，总线每秒 " + Math.round((b.frames - a.frames) * 1000 / ms) + " 条" : ""));
         return join(all, "；");
     }
@@ -160,14 +177,25 @@ public final class Smooth {
         return b.toString();
     }
 
-    /** 进程名里冒号后面是哪一个，没有冒号的是主进程。不是本应用的是 null */
-    private static String name(String cmd) {
-        int z = cmd.indexOf('\0');
-        if (z >= 0) cmd = cmd.substring(0, z);
-        if (!cmd.startsWith("com.cockpitlab.")) return null;
-        int k = cmd.indexOf(':');
-        String n = k < 0 ? "主" : cmd.substring(k + 1);
-        return n.equals("cluster") ? "仪表" : n.equals("hud") ? "HUD" : n;
+    private static final String[] ORDER = {"鸣野", "座舱", "仪表", "HUD"};
+
+    /** 进程名里冒号后面是哪一个，没有冒号的是主进程。own 是本应用的包名，不是本应用的是 null */
+    private static String name(String cmd, String own) {
+        if (own.isEmpty() || !cmd.equals(own) && !cmd.startsWith(own + ":")) return null;
+        String n = cmd.substring(own.length());
+        return n.isEmpty() ? "鸣野" : n.equals(":cockpit") ? "座舱" : n.equals(":cluster") ? "仪表" : n.equals(":hud") ? "HUD" : n.substring(1);
+    }
+
+    /** 系统写的进程名，后面垫着零 */
+    private static String word(String s) {
+        int z = s.indexOf('\0');
+        return (z < 0 ? s : s.substring(0, z)).trim();
+    }
+
+    /** 整台车机还剩多少内存，KB；看不到是 -1 */
+    private long free() {
+        Matcher m = FREE.matcher(text(new File(root, "proc/meminfo")));
+        return m.find() ? Long.parseLong(m.group(1)) : -1;
     }
 
     /** 高通显卡忙了百分之几，车机不让看就是 -1 */

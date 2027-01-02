@@ -437,6 +437,27 @@ final class CoreTests {
                 v.unlock("cluster");
                 eq(Guard.TRIAL, v.begin("cluster", 2, S2, true, false));
             });
+            g.test("锁住时停掉的开机自动投，再确认一次画面正常就开回来；本来就关着的不动", () -> {
+                for (boolean on : new boolean[]{true, false}) {
+                    File d = tmp();
+                    Clk c = new Clk();
+                    if (!on) new Prefs(new File(d, "s.json")).set("auto", false);
+                    Guard u = guard(d, c);
+                    u.begin("cluster", 2, S2, true, false);
+                    u.begin("hud", 3, "3|H|480x240", true, false);
+                    run(u, c, 3);
+                    c.reboot();
+                    Guard v = guard(d, c);
+                    eq(Guard.LOCKED, v.out("cluster").state);
+                    eq(Guard.LOCKED, v.out("hud").state);
+                    yes(!new Prefs(new File(d, "s.json")).bool("auto", true), "出过事还自动投");
+                    v.unlock("cluster");
+                    v.begin("cluster", 2, S2, true, false);
+                    yes(!new Prefs(new File(d, "s.json")).bool("auto", true), "还没确认就开回来了");
+                    v.confirm("cluster");
+                    eq(on, new Prefs(new File(d, "s.json")).bool("auto", true));
+                }
+            });
             g.test("刚开窗就重启也认得出", () -> {
                 File d = tmp();
                 Clk c = new Clk();

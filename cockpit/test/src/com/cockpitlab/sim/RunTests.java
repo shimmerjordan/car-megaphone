@@ -56,9 +56,10 @@ final class RunTests {
         Files.writeString(f.toPath(), s);
     }
 
-    /** 一个进程到现在用了多少格处理器时间 */
+    /** 一个进程到现在用了多少格处理器时间。自己占多少 MB 照进程号编：100 号是 10 MB */
     private static void proc(File root, int pid, String name, long user, long sys) throws Exception {
-        put(root, "proc/" + pid + "/cmdline", name + "\0");
+        put(root, "proc/" + pid + "/cmdline", name + "\0\0\0");
+        put(root, "proc/" + pid + "/statm", "450000 " + (20000 + pid * 256 / 10) + " 20000 5 0 39000 0\n");
         put(root, "proc/" + pid + "/stat", pid + " (a b) c) S 1 2 3 4 5 6 7 8 9 10 " + user + " " + sys + " 0 0 20 0 50 0 12345 99 88");
     }
 
@@ -237,30 +238,42 @@ final class RunTests {
         });
 
         SUITES.put("流畅度", g -> {
-            g.test("半分钟一行，以后五分钟一行：帧数、处理器、日志、总线、显卡；睡过一觉重新算", () -> {
+            g.test("半分钟一行，以后五分钟一行：帧数、处理器、内存、日志、总线、显卡；睡过一觉重新算", () -> {
                 File root = tmp();
                 Smooth m = new Smooth(root);
-                proc(root, 100, "com.cockpitlab.car", 1000, 500);
-                proc(root, 200, "com.cockpitlab.car:cluster", 100, 100);
-                proc(root, 300, "com.cockpitlab.car:hud", 100, 100);
+                // 自己是 :cockpit，别的几个照它的包名认；名字只是开头一样的不算
+                put(root, "proc/self/cmdline", "com.car.talk:cockpit\0\0");
+                put(root, "proc/meminfo", "MemTotal:        7800000 kB\nMemFree:          555924 kB\nMemAvailable:    2662400 kB\n");
+                proc(root, 100, "com.car.talk", 1000, 500);
+                proc(root, 150, "com.car.talk:cockpit", 40, 20);
+                proc(root, 200, "com.car.talk:cluster", 100, 100);
+                proc(root, 300, "com.car.talk:hud", 100, 100);
                 proc(root, 400, "com.android.systemui", 100, 100);
+                proc(root, 500, "com.car.talk.phone", 100, 100);
                 List<String> said = new ArrayList<>();
                 long up = 50000, lines = 0;
                 for (int i = 0; i <= 30; i++, up += 1000, lines += 90) {
-                    // 第 10 秒开始算，到第 30 秒：主 200 格 2 秒，是 10%
-                    if (i == 30) { proc(root, 100, "com.cockpitlab.car", 1150, 550); proc(root, 200, "com.cockpitlab.car:cluster", 300, 120); proc(root, 300, "com.cockpitlab.car:hud", 130, 130); proc(root, 400, "com.android.systemui", 9999, 9999); }
+                    // 第 10 秒开始算，到第 30 秒：鸣野 200 格 2 秒，是 10%
+                    if (i == 30) {
+                        proc(root, 100, "com.car.talk", 1150, 550);
+                        proc(root, 150, "com.car.talk:cockpit", 120, 40);
+                        proc(root, 200, "com.car.talk:cluster", 300, 120);
+                        proc(root, 300, "com.car.talk:hud", 130, 130);
+                        proc(root, 400, "com.android.systemui", 9999, 9999);
+                        proc(root, 500, "com.car.talk.phone", 9999, 9999);
+                    }
                     if (i % 2 == 0) { m.stat("cluster", Json.map("fps", i < 10 ? 5 : 60, "low", i == 20 ? 48 : 58, "ms", .8, "draws", 60, "gl", 30, "paint", 4, "need", "tilt")); m.stat("hud", Json.map("fps", 30, "low", 29, "ms", .25)); }
                     String s = m.step(up, 1800000000000L, true, lines, i * 12L);
                     if (s != null) said.add(i + " " + s);
                 }
-                eq(List.of("30 画面：仪表 60 帧（最低 48），每帧 0.8 毫秒，HUD 30 帧（最低 29），每帧 0.3 毫秒；处理器：主 10%，仪表 11%，HUD 3%；日志每秒 90 行，总线每秒 12 条"), said);
+                eq(List.of("30 画面：仪表 60 帧（最低 48），每帧 0.8 毫秒，HUD 30 帧（最低 29），每帧 0.3 毫秒；处理器：鸣野 10%，座舱 5%，仪表 11%，HUD 3%；内存：鸣野 10 MB，座舱 15 MB，仪表 20 MB，HUD 30 MB，车机还剩 2600 MB；日志每秒 90 行，总线每秒 12 条"), said);
                 put(root, "sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", "41 %\n");
                 int n = 0;
                 for (int i = 0; i < 3900; i++, up += 1000) if (m.step(up, 0, true, lines, 0) != null) n++;
                 eq(13, n);
                 List<Object> h = m.facts();
                 eq(13, h.size());
-                eq("处理器：主 0%，仪表 0%，HUD 0%；显卡 41%；日志每秒 0 行", Json.obj(h.get(12)).get("say"));
+                eq("处理器：鸣野 0%，座舱 0%，仪表 0%，HUD 0%；显卡 41%；内存：鸣野 10 MB，座舱 15 MB，仪表 20 MB，HUD 30 MB，车机还剩 2600 MB；日志每秒 0 行", Json.obj(h.get(12)).get("say"));
                 // 睡了一夜：不能拿一整夜去平均
                 up += 30000000;
                 eq(null, m.step(up, 0, true, lines, 0));

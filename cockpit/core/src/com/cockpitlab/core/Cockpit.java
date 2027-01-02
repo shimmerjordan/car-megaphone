@@ -734,7 +734,7 @@ public final class Cockpit {
     private final java.util.Set<String> left = new java.util.LinkedHashSet<String>();
 
     /** 离开应用时收不收回画面。没设过就跟着开机自动投：开机就投的话，画面本来就不靠应用开着 */
-    public boolean foregroundOnly() { return prefs.bool("fgOnly", !autoEnabled()); }
+    public boolean foregroundOnly() { return prefs.bool("fgOnly", !autoEnabled() && !prefs.bool("autoBack", false)); }
 
     public void foregroundOnly(boolean on) {
         prefs.set("fgOnly", on);
@@ -904,8 +904,9 @@ public final class Cockpit {
     }
 
     public void confirm(String out) throws Guard.Refused {
+        boolean was = autoEnabled();
         guard.confirm(out);
-        box.step("投屏", Theme.screenName(out) + "：已确认画面正常，保留");
+        box.step("投屏", Theme.screenName(out) + "：已确认画面正常，保留" + (was || !autoEnabled() ? "" : "。上次出事时停掉的开机自动投也开回来了"));
     }
 
     public void stopOut(String out, String why) {
@@ -1181,7 +1182,7 @@ public final class Cockpit {
     public void auto(boolean on) {
         // 两个开关各管各的：没设过的那个先按现在的样子记下
         if (prefs.raw("fgOnly") == null) prefs.set("fgOnly", foregroundOnly());
-        prefs.set("auto", on);
+        prefs.set("auto", on, "autoBack", null);
         box.step("投屏", on ? "开机后自动投屏" : "开机后不自动投屏");
         if (on && foregroundOnly()) foregroundOnly(false);
     }
