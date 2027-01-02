@@ -171,7 +171,7 @@
 - **第一次投屏**：停好车、挂 P 挡，投上去以后 15 秒内点「正常，保留」，不点就自动收回。以后可以开机自动投
 - **数据**：车速、转速、油门、水温、胎压、电量、功率、挡位、小电瓶电压等，都是从车机里读的，只读。没有数据就显示 `--`，不估算。点开「车上读到的数据」，能看到每一项从哪里来
 - **摄像头**：原车要用的时候让原车先用，它用完以后自己回来
-- **导航和歌词**：导航要用高德地图车机版 9.5（公版）。装了它，没在导航时面板的导航卡片上有「回家」「去公司」，实车没试。播放器不给歌词的，可以打开「联网找歌词」
+- **导航和歌词**：导航要用高德地图车机版 9.5（公版）。装了它，没在导航时面板的导航卡片上有「回家」「去公司」，实车没试。播放器不给歌词的，可以打开「联网找歌词」。没允许“读取通知”时，只有自带的播放器放歌时有歌名和进度，实车没试
 - **从旧版更新上来的**，要在这一页点「重新安装」覆盖安装一次，设置和声音都保留。装过旧的「座舱工坊」，要先卸载它
 
 怎么用、出了问题怎么办，软件里的「常见问题」有一组专门写它。怎么做的见[座舱说明](docs/cockpit.md)。
@@ -381,7 +381,7 @@
 - 检查和下载更新、下载在线配置、更新电台地址：连接 GitHub
 - 自动播放：添加后才会用，连接电台和播客的网站。搜索时连接 [Radio Browser](https://www.radio-browser.info) 或苹果播客。位置只在车机里比对，不上传
 - 上报问题：点了才发送，日志只发给作者，用来排查问题。里面有什么，见[上报问题](#上报问题)
-- 仪表盘的歌词：打开「联网找歌词」后才会用，按歌名和歌手到 [LRCLIB](https://lrclib.net) 找
+- 仪表盘的歌词：打开「联网找歌词」后才会用。播放器不给歌词时，把正在放的这首的歌名和歌手依次发给 QQ 音乐、[LRCLIB](https://lrclib.net)（还有时长）、网易云音乐，找到就停。不用登录，不发别的
 - 变声：填写账号、选好音色后才会用。松手播出的话发给火山引擎转成文字，再取回合成的声音。账号只保存在你的手机和车机里
 - AI 助手：填写后才会用，提问时把问题、软件设置、最近的记录和车机型号发给你选的服务，不含录音、位置和文件名。密钥只保存在你的手机和车机里
 
@@ -420,7 +420,7 @@
 - 车外喊话 Pro 2.30.7：参考了它的功能，代码和素材都没有使用
 - 搜索电台使用 [Radio Browser](https://www.radio-browser.info)，搜索播客使用苹果播客的公开目录
 - 声浪：参考了 [engine-sim](https://github.com/ange-yaghi/engine-sim)（MIT）模拟发动机声音的方法，和 [brul.app](https://brul.app) 的玩法。代码、声音、图片都是另做的，和各汽车品牌无关
-- 仪表盘：车模是 [teenlin3 的 Tank 400](https://sketchfab.com/3d-models/5029bd364aa9408aace2e4254fb93e95)（CC BY 4.0），改了比例，切开了车门和车轮。几套仪表的背景用 [Animagine XL 4.0](https://huggingface.co/cagliostrolab/animagine-xl-4.0) 画。看环视画面的办法参考了 [tank400-surround-dashcam](https://github.com/yonah0704/tank400-surround-dashcam)，连接车机内部参考了 [H9-cluster](https://github.com/Arkasha18/H9-cluster)、[haval-app-tool-multimidia](https://github.com/bobaoapae/haval-app-tool-multimidia) 和 [fdbus](https://github.com/jeremyczhen/fdbus)，转速和油门在哪条消息里参考了 [zhpilot](https://github.com/proyy/zhpilot)，高德转向信息的格式参考了 [amap-dim-bridge](https://github.com/monkey-wenjun/amap-dim-bridge)。歌词来自 [LRCLIB](https://lrclib.net)。中控面板怎么操作、让高德导航回家参考了 [youth-ui](https://github.com/YouTH996/youth-ui)，用小图来挑布局参考了氢桌面（qing.mvvs.cn）。都只参考做法，没有用它们的代码
+- 仪表盘：车模是 [teenlin3 的 Tank 400](https://sketchfab.com/3d-models/5029bd364aa9408aace2e4254fb93e95)（CC BY 4.0），改了比例，切开了车门和车轮。几套仪表的背景用 [Animagine XL 4.0](https://huggingface.co/cagliostrolab/animagine-xl-4.0) 画。看环视画面的办法参考了 [tank400-surround-dashcam](https://github.com/yonah0704/tank400-surround-dashcam)，连接车机内部参考了 [H9-cluster](https://github.com/Arkasha18/H9-cluster)、[haval-app-tool-multimidia](https://github.com/bobaoapae/haval-app-tool-multimidia) 和 [fdbus](https://github.com/jeremyczhen/fdbus)，转速和油门在哪条消息里参考了 [zhpilot](https://github.com/proyy/zhpilot)，高德转向信息的格式参考了 [amap-dim-bridge](https://github.com/monkey-wenjun/amap-dim-bridge)。歌词来自 QQ 音乐、[LRCLIB](https://lrclib.net) 和网易云音乐，到哪几处找、怎么比对参考了[歌词伴侣](https://github.com/zuo-qirun/Lyrics-Companion)。中控面板怎么操作、让高德导航回家参考了 [youth-ui](https://github.com/YouTH996/youth-ui)，用小图来挑布局参考了氢桌面（qing.mvvs.cn）。都只参考做法，没有用它们的代码
 - 感谢 xuxingyang、小伟汽车电瓶电器空调、生物狗阿良的越野路、zhangyunhao 等车友的专业知识指导和上车测试
 - 字体：[思源黑体](https://github.com/notofonts/noto-cjk)、[Barlow Condensed](https://github.com/google/fonts)，声浪的仪表另用了 8 种，见 [OFL.txt](car/assets/ui/dash/OFL.txt)（都是 SIL OFL 1.1）
 - 行车语的普通话由 [Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh)（Apache 2.0）合成。1.10.5 起的各地方言和特色音色，由这些开源模型合成：各地口音和换音色用 [CosyVoice](https://github.com/FunAudioLLM/CosyVoice)（Apache 2.0），吴语另用 [WenetSpeech-Wu](https://huggingface.co/datasets/ASLP-lab/WenetSpeech-Wu-Bench) 微调，南京话用 [DiaMoE-TTS](https://huggingface.co/RICHARD12369/DiaMoE_TTS)，台湾腔和御姐音用 [VoxCPM](https://github.com/OpenBMB/VoxCPM)。声音是本项目另行合成的，与各模型作者无关

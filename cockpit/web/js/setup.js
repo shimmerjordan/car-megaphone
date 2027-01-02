@@ -37,7 +37,7 @@ const PAGES = {
   nav: ['way', '导航和音乐', () => { const q = source('高德'); return q ? q.state : '没有在导航'; }, () => '路口、红绿灯、歌名和歌词', () => {
     const am = source('高德'), mu = source('音乐'), g = S.song || {};
     return row('高德地图', am ? am.state : '等高德地图车机版开始导航', btn('说明', 'navInfo')) + row('歌名和歌词', mu ? mu.state : '还没有播放', mu && mu.action ? btn(esc(mu.action), 'mend', '音乐', 'hi') : '')
-      + row('联网找歌词', '播放器不给歌词时，按歌名到 lrclib.net 找', sw('lrc', g.online, 'flip'));
+      + row('联网找歌词', g.online && g.last || lyricNote(), sw('lrc', g.online, 'flip'));
   }],
   car: ['car', '我的车', () => carName(S.set.car), () => '仪表、HUD 和面板上的三维车', carPage],
   heat: ['wheel', '方向盘加热', () => heat().service ? heatText(heat()) : '要先打开', () => '替你点一下空调画面里的按钮', () => {

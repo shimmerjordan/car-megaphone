@@ -2,6 +2,7 @@ package com.cockpitlab.core.sig;
 
 import com.cockpitlab.core.car.Line;
 import com.cockpitlab.core.car.Rule;
+import com.cockpitlab.core.car.SongLine;
 import com.cockpitlab.core.car.What;
 import com.cockpitlab.core.json.Json;
 
@@ -17,6 +18,8 @@ import java.util.Set;
 /**
  * 一行车外日志里有没有要的数。哪个程序的哪一行是什么，全写在车型配置里，这里只管照着找，找到的交给 {@link Hub}。
  *
+ * 说正在放哪首歌的那一行交给 {@link Song}。
+ *
  * 一秒有五百多行，所以先看是哪个程序写的；PRO 那种“broadcast 编号,”的，再按编号直接找到规则，别的看是哪一种行（{@link LineKinds}）。
  *
  * 还记着每个程序最后听到的一行。断开再接上，旧日志里又见到这一行，断开时写的就都在它后面，一行没漏；见不到，就是已经被冲掉了。
@@ -30,6 +33,7 @@ public final class QnxParser {
     private static final class Prog {
         final Map<Integer, List<Rule>> casts = new HashMap<Integer, List<Rule>>();
         final LineKinds rest = new LineKinds();
+        SongLine song;
         final List<Tape> tapes = new ArrayList<Tape>();
     }
 
@@ -44,12 +48,17 @@ public final class QnxParser {
     }
 
     private final Hub hub;
+    private final Song song;
     private final Map<String, Prog> progs = new HashMap<String, Prog>();
     private final double[] x = new double[4];
     private final Set<What> got = EnumSet.noneOf(What.class);
 
-    public QnxParser(Hub hub) {
+    public QnxParser(Hub hub) { this(hub, null); }
+
+    /** song 是 null 就不看放的什么歌 */
+    public QnxParser(Hub hub, Song song) {
         this.hub = hub;
+        this.song = song;
         List<Rule> all = hub.car().lines;
         List<Object> texts = Json.arr(hub.car().json().get("lines"));
         for (int i = 0; i < all.size(); i++) {
@@ -61,6 +70,10 @@ public final class QnxParser {
             if (!g.casts.containsKey(id)) g.casts.put(id, new ArrayList<Rule>());
             g.casts.get(id).add(r);
         }
+        SongLine l = song == null ? null : hub.car().song;
+        if (l == null) return;
+        if (!progs.containsKey(l.prog)) progs.put(l.prog, new Prog());
+        progs.get(l.prog).song = l;
     }
 
     /**
@@ -79,6 +92,8 @@ public final class QnxParser {
         // 开机头几秒那边的钟还没对好，写的时刻不作数，当成最早的
         if (LogClock.unset(stamp)) stamp = -1;
         got.clear();
+        SongLine.Said x = g.song == null ? null : g.song.read(s, e);
+        if (x != null) { song.heard(x, now, old); return true; }
         boolean any = false;
         int k = g.casts.isEmpty() ? -1 : s.indexOf(CAST, e);
         if (k >= 0) {
@@ -137,6 +152,7 @@ public final class QnxParser {
     public synchronized void fresh() {
         for (Prog g : progs.values()) for (Tape t : g.tapes) { t.seen = null; t.found = false; }
         hub.fresh();
+        if (song != null) song.heardAgain();
     }
 
     /** 旧日志看完了。newest 是见过的最新一行写下的时刻 */

@@ -90,7 +90,7 @@ const Grid = (function () {
 
   /* ---- 换个摆法：还是这几块，算出几种铺满一页、互相又不一样的，最多 most 种。
      一块地切一刀，分给两拨，两边再各自接着切；每一块的大小、长宽越像它刚放上去的样子越好，轮流让大的几块当主角。
-     超过六块的，小的先两两并成一组，一组最多四块，不然算不过来。切开的两边谁在左、谁在上，照着现在的样子，要找的东西还在老地方 */
+     超过六块的，小的先两两并成一组，一组最多四块，不然算不过来。切开的两边谁在左、谁在上，照着现在的样子 */
   me.ways = function (items, most) {
     const n = items.length, M = ROWS + 1, Z = (COLS + 1) * M, L = items.map(q => ({m: min(q.k), d: q.k === 'cam' && q.p && q.p.see === 'four' ? [7, 5] : def(q.k)})), area = i => L[i].d[0] * L[i].d[1], sum = g => g.reduce((s, i) => s + area(i), 0), bits = g => g.reduce((s, i) => s | 1 << i, 0);
     if (!n) return []; const G = items.map((q, i) => [i]); while (G.length > 6) { G.sort((a, b) => (a.length > 2) - (b.length > 2) || sum(a) - sum(b) || a[0] - b[0]); G.push(G.shift().concat(G.shift())); }

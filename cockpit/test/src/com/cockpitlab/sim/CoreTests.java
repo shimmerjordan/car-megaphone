@@ -627,6 +627,22 @@ final class CoreTests {
                 BlackBox e = new BlackBox(d, () -> w[0]++);
                 eq("新", e.after(0, 1).get(0).msg);
             });
+            g.test("拖滑条停下几秒才记一行，只有最后的值；换了人说话先把前面的写下", () -> {
+                BlackBox b = new BlackBox(tmp(), System::currentTimeMillis);
+                com.cockpitlab.core.log.Changes c = new com.cockpitlab.core.log.Changes(b);
+                long up = 0;
+                for (int i = 0; i < 100; i++) { up += 80; c.add("中控", List.of("hudX"), Json.map("hudX", i), Json.map("hudX", i + 1), up); c.tick(up); }
+                c.tick(up + 2900);
+                eq(0, b.after(0, 10).size());
+                c.tick(up + 3000);
+                c.tick(up + 9000);
+                eq("中控：改画面设置：hudX=100", b.after(0, 10).get(0).msg);
+                c.add("中控", List.of("hudY"), Json.map("hudY", 0), Json.map("hudY", -0.5), up);
+                c.add("手机", List.of("theme", "hud"), Json.map("theme", "cat", "hud", "x".repeat(90)), Json.map("theme", "cat", "hud", "y".repeat(90)), up);
+                eq(List.of("中控：改画面设置：hudY=-0.5", "手机：改画面设置：hud=" + "y".repeat(40) + "…"), b.after(1, 10).stream().map(l -> l.msg).toList());
+                c.flush();
+                eq(3, b.after(0, 10).size());
+            });
             g.test("存储坏了不影响使用", () -> {
                 File d = new File(tmp(), "f");
                 Files.writeString(d.toPath(), "不是文件夹");

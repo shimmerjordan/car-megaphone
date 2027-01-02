@@ -38,7 +38,10 @@ var WORKS = [
   ['氢桌面', '参考了用小图来挑布局的做法', 'qing.mvvs.cn'],
   ['fdbus', '作者 jeremyczhen，车内总线的消息格式', 'github.com/jeremyczhen/fdbus'],
   ['zhpilot', '作者 proyy，参考了转速、油门在哪条消息里', 'github.com/proyy/zhpilot'],
-  ['LRCLIB', '播放器不给歌词时从这里找', 'lrclib.net']
+  ['QQ 音乐', '播放器不给歌词时从这里找', 'y.qq.com'],
+  ['LRCLIB', '同上', 'lrclib.net'],
+  ['网易云音乐', '同上', 'music.163.com'],
+  ['歌词伴侣', '作者 zuo-qirun，参考了到哪几处找歌词、怎么比对', 'github.com/zuo-qirun/Lyrics-Companion']
 ];
 /* 给本项目提交过代码的人，和 GitHub 上的名单一样。少了谁 contract_test.js 会说 */
 var PEOPLE = ['shimmerjordan', 'BianLei'];

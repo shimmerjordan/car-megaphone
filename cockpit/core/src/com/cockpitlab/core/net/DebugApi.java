@@ -53,14 +53,23 @@ public final class DebugApi {
     /** 日志里给人看的名字 */
     private static String actName(String act) {
         String[] a = {"pick", "选屏", "project", "投屏", "confirm", "画面正常，保留", "stop", "停止", "restore", "恢复原厂", "unlock", "解除锁定", "demo", "切换数据",
-                "qnxlink", "实车数据", "web", "改画面设置", "layoutSave", "存模板", "layoutDrop", "删模板",
+                "qnxlink", "实车数据", "layoutSave", "存模板", "layoutDrop", "删模板",
                 "steerHeat", "方向盘加热", "steerHeatSettings", "打开无障碍设置", "steerHeatDump", "记下空调按钮",
                 "mediaMove", "调整轮播顺序", "mediaDrop", "删除轮播媒体"};
         for (int i = 0; i < a.length; i += 2) if (a[i].equals(act)) return a[i + 1];
         return act;
     }
 
+    /** 改画面的设置，日志里写明改了哪几项。中控和手机都走这里，在界面线程上 */
+    static Map<String, Object> web(Cockpit c, Map<String, Object> set, String who) {
+        Map<String, Object> was = c.web(), now = c.web(set);
+        c.changes.add(who, set.keySet(), was, now, c.pf.up());
+        return now;
+    }
+
     private Object run(Map<String, Object> m, String act, String out, String who) throws Exception {
+        if (act.equals("web")) return web(c, Json.obj(m.get("set")), who);
+        c.changes.flush();
         c.box.info("遥控", who + "：" + actName(act) + (out.isEmpty() ? "" : "，" + Cockpit.label(out)));
         if (act.equals("pick")) c.pick(out, (int) Json.num(m, "display", -1));
         else if (act.equals("project")) c.project(out, (int) Json.num(m, "display", -1), Json.bool(m, "parked", false));
@@ -70,7 +79,6 @@ public final class DebugApi {
         else if (act.equals("unlock")) c.unlock(out);
         else if (act.equals("demo")) c.demo(Json.bool(m, "on", false));
         else if (act.equals("qnxlink")) c.qnxLink(Json.bool(m, "on", false));
-        else if (act.equals("web")) return c.web(Json.obj(m.get("set")));
         else if (act.equals("layoutSave")) {
             String bad = c.saveLayout(Json.str(m, "screen", ""), Json.str(m, "name", ""), m.get("layout"));
             if (!bad.isEmpty()) throw new Halt(400, bad);

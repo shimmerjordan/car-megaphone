@@ -625,6 +625,29 @@ final class LiveTests {
                 ask(api, "demo", "on", false);
                 eq("", c.web().get("demo"));
             });
+            g.test("改了哪几项设置，日志里写得出来；拖滑条只写最后停在哪", () -> {
+                long[] from = {c.box.lastSeq()};
+                java.util.function.Supplier<List<String>> said = () -> {
+                    List<String> l = new ArrayList<>();
+                    for (var x : c.box.after(from[0], 500)) if (x.tag.equals("遥控")) l.add(x.msg);
+                    from[0] = c.box.lastSeq();
+                    return l;
+                };
+                ask(api, "web", "set", Json.map("theme", "titan"));
+                eq(List.of("中控：改画面设置：theme=titan"), said.get());
+                // 一次改几样是一行。没变的、没收下的不写
+                ask(api, "web", "set", Json.map("theme", "titan", "cluster", "", "hud", "race", "hudMid", true, "没有的", "我的小名", "paint", "带 空格"));
+                eq(List.of("中控：改画面设置：hud=race，hudMid=true"), said.get());
+                for (int i = 1; i <= 40; i++) ask(api, "web", "set", Json.map("hudZoom", 1 + i / 100.0));
+                for (int i = 1; i <= 5; i++) ask(api, "web", "set", Json.map("hudX", i));
+                ask(api, "demo", "on", false);
+                eq(List.of("中控：改画面设置：hudZoom=1.4，hudX=5", "中控：切换数据"), said.get());
+                // 排法里有车主起的名字，自己放进来的车型也是
+                ask(api, "web", "set", Json.map("hud", "own", "hudLayout", Json.map("name", "小雨的车", "items", List.of(Json.map("k", "speed", "x", 10, "y", 10, "w", 100, "h", 60)))));
+                ask(api, "web", "set", Json.map("car", "my.xiaoyu", "hud", null, "hudLayout", null));
+                eq(List.of("中控：改画面设置：hud=own，hudLayout=1 块", "中控：改画面设置：car=『my.xiaoyu』，hud=clean，hudLayout=没有"), said.get());
+                ask(api, "web", "set", Json.map("car", "tank400", "theme", "cat", "hudZoom", 1.2, "hudX", 0, "hudMid", false));
+            });
             g.test("背景动不了时，设置页写得出原因；没投仪表就不写", () -> {
                 c.wallNote("车机带不动");
                 Map<String, Object> m = ask(api, "state");

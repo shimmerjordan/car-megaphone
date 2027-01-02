@@ -5,9 +5,11 @@ import com.cockpitlab.core.json.Json;
 import com.cockpitlab.core.net.PageApi;
 import com.cockpitlab.core.sig.Amap;
 import com.cockpitlab.core.sig.Live;
+import com.cockpitlab.core.sig.Lrclib;
 import com.cockpitlab.core.sig.Lyrics;
 import com.cockpitlab.core.sig.QnxParser;
 import com.cockpitlab.core.sig.Sig;
+import com.cockpitlab.core.sig.Site;
 import com.cockpitlab.core.sig.Song;
 import com.cockpitlab.core.theme.Film;
 import com.cockpitlab.core.theme.Layout;
@@ -664,11 +666,12 @@ final class BoardTests {
             g.test("联网找：打开开关才找，找过的不再问，版本不对的不要", () -> {
                 List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
                 HttpServer web = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-                web.createContext("/", x -> {
+                web.createContext("/no", x -> { x.sendResponseHeaders(404, -1); x.close(); });
+                web.createContext("/api", x -> {
                     String q = URLDecoder.decode(x.getRequestURI().getRawQuery(), "UTF-8");
                     asked.add(x.getRequestURI().getPath() + " " + q + " " + x.getRequestHeaders().getFirst("User-Agent"));
                     boolean search = x.getRequestURI().getPath().endsWith("/search");
-                    byte[] b = (search ? "[{\"duration\":300,\"syncedLyrics\":\"[00:01.00]别的版本\\n[00:02.00]b\"},{\"duration\":241,\"syncedLyrics\":\"[00:01.00]网上来的\\n[00:02.00]b\"}]" : "{\"code\":404}").getBytes(StandardCharsets.UTF_8);
+                    byte[] b = (search ? "[{\"trackName\":\"一路向西\",\"artistName\":\"某歌手\",\"duration\":300,\"syncedLyrics\":\"[00:01.00]别的版本\\n[00:02.00]b\"},{\"trackName\":\"一路向西\",\"artistName\":\"某歌手\",\"duration\":241,\"syncedLyrics\":\"[00:01.00]网上来的\\n[00:02.00]b\"}]" : "{\"code\":404}").getBytes(StandardCharsets.UTF_8);
                     x.sendResponseHeaders(search ? 200 : 404, b.length);
                     x.getResponseBody().write(b);
                     x.close();
@@ -676,7 +679,8 @@ final class BoardTests {
                 web.start();
                 Sim s = UiTests.sim();
                 Cockpit c = s.app();
-                c.song.site = "http://127.0.0.1:" + web.getAddress().getPort() + "/api";
+                // 别的两家什么也没有
+                for (Site t : c.song.nets) { t.site = "http://127.0.0.1:" + web.getAddress().getPort() + (t instanceof Lrclib ? "/api" : "/no"); t.gap = 50; }
                 Song.Now n = new Song.Now();
                 n.title = "一路向西";
                 n.artist = "某歌手";
@@ -700,6 +704,7 @@ final class BoardTests {
                 web.stop(0);
                 s.quit();
             });
+            SongTests.run(g);
         });
     }
 

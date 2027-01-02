@@ -26,8 +26,8 @@ public final class CarShelf {
     public static final String FIRST = "tank400-hi4t-2024", OTHER = "other";
     private static final String[] BUILT = {FIRST, OTHER};
     private static final int MOST = 30;
-    /** 选了哪一份；哪几条规则车主看过，说对还是不对 */
-    private static final String PICK = "spec", SAID = "specSaid.";
+    /** 选了哪一份；问过是不是这款车，没答；哪几条规则车主看过，说对还是不对 */
+    private static final String PICK = "spec", LATER = "specLater", SAID = "specSaid.";
 
     /** 安装包里的文件，没有的是 null；这是哪种车机 */
     public interface Box {
@@ -81,7 +81,7 @@ public final class CarShelf {
     /** 中控首页要知道的几样。手机的安装包里没有配置，是 null */
     public Map<String, Object> brief() {
         CarFile f = now();
-        return f.none() ? null : Json.map("id", f.id, "name", f.name, "fits", f.fits(box.model()), "any", f.models.isEmpty(), "checked", f.checked(pf.build()), "picked", picked());
+        return f.none() ? null : Json.map("id", f.id, "name", f.name, "fits", f.fits(box.model()), "any", f.models.isEmpty(), "checked", f.checked(pf.build()), "picked", picked(), "asked", prefs.bool(LATER, false));
     }
 
     /** 说一次就清掉，没有就是空的 */
@@ -213,6 +213,9 @@ public final class CarShelf {
 
     /** 默认的这一份，车主说先用着 */
     public synchronized void keep() { prefs.set(PICK, now().id); }
+
+    /** 问是不是这款车，没答就关掉了：不再问，也不算选了 */
+    public synchronized void later() { prefs.set(LATER, true); }
 
     /** 收下的才删得掉。正用着的先换别的 */
     public synchronized void drop(String id) throws IOException {

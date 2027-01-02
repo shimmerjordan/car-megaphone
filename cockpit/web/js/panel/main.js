@@ -110,7 +110,7 @@ const Panel = (function () {
      G.mode：wait 刚按下，slip 挪开了一点，swipe 在翻页，hold 按着喊话，lift knob 在拼，dead 不管了 */
   const G = me.G = {id: null, x: 0, y: 0, mode: '', press: null}, slack = () => min(innerWidth, innerHeight) / 60, own = t => { const e = t.closest('.mod'); return e && cur ? cur.l.filter(m => m.e === e)[0] : null; };
   const stage = $('#stage'); let long = 0, side = null;
-  /* 手指一按下就交给 #stage 管，它一直都在。不交的话，归按着的那个字、那张图管：它中途一换（数变了、切了歌、换了深浅色），后面的移动和松手就都收不到，喊话停不下来，面板也再点不动 */
+  /* 手指一按下就交给 #stage 管，它一直都在。归按着的那个字、那张图管的话，它中途一换（数变了、切了歌），后面的移动和松手都收不到，喊话停不下来 */
   const grip = e => { try { stage.setPointerCapture(e.pointerId); } catch (x) { /* 手指已经抬了 */ } };
   /* 手指正在做的事到此为止，抬起来重新按才算。按着喊话的不停，等它松手 */
   const halt = () => { clearTimeout(long); side = null; if (G.id != null && G.mode !== 'hold') G.mode = 'dead'; }; me.halt = halt;
@@ -148,7 +148,7 @@ const Panel = (function () {
     let b = null; const of = t => t && t.closest('[data-do]'), go = v => { if (v && !v.disabled) setTimeout(run, 0, on, v); };
     e.addEventListener('pointerdown', x => { if (x.isPrimary) b = of(x.target); }); e.addEventListener('pointerup', x => { if (!x.isPrimary) return; const v = b; b = null; if (v === of(document.elementFromPoint(x.clientX, x.clientY))) go(v); }); e.addEventListener('pointercancel', x => { if (x.isPrimary) b = null; }); e.addEventListener('touchend', x => x.preventDefault(), {passive: false}); e.addEventListener('click', x => { if (!x.detail) go(of(x.target)); });
   };
-  /* 同一个地方很快连点两下，第一下已经换了画面（开关弹层、进出编辑、挪了格子），第二下不算：它会点到刚换上来的东西。隔了多久按手指的时间算，页面正忙、轮到得晚也不差 */
+  /* 同一个地方很快连点两下，第一下已经换了画面（开关弹层、进出编辑），第二下不算：它会点到刚换上来的东西。隔了多久按手指的时间算，页面正忙也不差 */
   let flip = 0, twice = false; const was = {t: -1e9, x: 0, y: 0}; me.turned = () => { flip = now(); };
   addEventListener('pointerdown', e => { twice = e.timeStamp - was.t < 350 && (twice || flip > was.t) && abs(e.clientX - was.x) + abs(e.clientY - was.y) < rem * .8; if (twice) e.stopPropagation(); }, true);
   addEventListener('pointerup', e => { was.t = e.timeStamp; was.x = e.clientX; was.y = e.clientY; }, true); addEventListener('click', e => { if (twice && e.detail) e.stopPropagation(); }, true);
@@ -170,13 +170,13 @@ const Panel = (function () {
     let v = null, owe = false; try { v = JSON.parse(localStorage.getItem(KEY) || 'null'); owe = !!v && !!localStorage.getItem(OWE); } catch (e) { v = null; } cfg = Grid.clean(v); if (Q.has('style')) cfg.style = q('style'); if (Q.has('scene')) { cfg.at = q('scene'); cfg.auto = false; } if (Q.has('style') || Q.has('scene')) cfg = Grid.clean(cfg); state.now = cfg.state; last = v ? JSON.stringify(cfg) : ''; const first = JSON.stringify(cfg), page = cfg.at;
     if (q('demo') != null) { Live.demo(true, q('demo')); if (q('at')) Live.at = +q('at'); if (q('fix')) Live.fix = JSON.parse(q('fix')); } else Live.connect(q('live'), 50);
     measure(); D = Live.frame(); Hist.tick(D); me.again(); fullIcon(); tick(); if (window.Bridge && Bridge.ready) Bridge.ready(); if (Q.has('style') || Q.has('scene')) return;
-    /* 座舱刚起来时要等几秒才回话，这几秒里人可能已经换了页、动了东西。拿刚打开时的那一份比：一样就不动；车机上的旧就补存；车机上的新才换过来，人还在他挑的那一页 */
+    /* 座舱刚起来要等几秒才回话，这时人可能已经换了页、动了东西。拿刚打开时的那一份比：一样就不动；车机上的旧就补存；车机上的新才换过来，人还在他挑的那一页 */
     K.call({act: 'panel', do: 'get'}).then(r => {
       const c = r && r.v ? Grid.clean(r.v) : null; if (!c || JSON.stringify(c) === first) return; if (owe) { last = ''; me.save(); return; }
       if (ed()) Edit.end(); me.close(); last = JSON.stringify(c); if (cfg.at !== page && c.scenes.some(s => s.id === cfg.at)) { c.at = cfg.at; c.last = cfg.last === cfg.at ? cfg.at : c.last; c.state = cfg.state; me.save(); } cfg = c; state.now = c.state; me.again();
     });
   }
-  /* 没人看的时候大小变了（在别的页里进出整屏），打着字的时候窗口变矮了（出来的是键盘），都先记着，过后再量：多半已经变回去了，不用重画，也不用退出编辑 */
+  /* 没人看的时候大小变了（在别的页里进出整屏），打着字的时候窗口变矮了（出来的是键盘），都先记着，过后再量：多半已经变回去了 */
   let rs = 0, sized = false; const size = () => { const a = W, b = H, c = rem; sized = false; measure(); if (abs(a - W) + abs(b - H) > .01 || c !== rem) redo(); fullIcon(); }, typing = () => (document.activeElement || {}).tagName === 'INPUT';
   const sizing = ms => { clearTimeout(rs); rs = setTimeout(() => { if (held || typing()) sized = true; else size(); }, ms); }; addEventListener('resize', () => sizing(60));
   me.start = start;

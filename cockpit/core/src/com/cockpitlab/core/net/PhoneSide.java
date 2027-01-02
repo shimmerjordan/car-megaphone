@@ -111,8 +111,7 @@ public final class PhoneSide {
             @Override public Object call() throws Exception {
                 Map<String, Object> w = c.web();
                 if ("own".equals(set.get("cluster")) && w.get("clusterLayout") == null || "own".equals(set.get("hud")) && w.get("hudLayout") == null) throw new Halt(409, "还没有自己拼过，要在车机上拼");
-                c.box.info("遥控", WHO + "：换主题和模板");
-                return Json.map("ok", true, "set", set(c.web(set)));
+                return Json.map("ok", true, "set", set(DebugApi.web(c, set, WHO)));
             }
         });
     }

@@ -44,6 +44,8 @@ public final class CarFile {
     public final int top;
 
     public final List<Rule> lines, bus, keys;
+    /** 日志里说正在放哪首歌的那一行，没有是 null */
+    public final SongLine song;
     /** 采集时把这几个编号的报文原样记下来，用来找新的信号 */
     public final List<Integer> record;
 
@@ -80,6 +82,8 @@ public final class CarFile {
         lines = rules(o, "lines", LINES, Rule.Kind.LOG, 0);
         bus = rules(o, "bus", BUS, Rule.Kind.BUS, lines.size());
         keys = rules(o, "keys", KEYS, Rule.Kind.KEY, lines.size() + bus.size());
+        try { song = o.containsKey("song") ? new SongLine(Json.obj(o.get("song"))) : null; }
+        catch (IOException e) { throw new IOException("正在放的歌：" + e.getMessage()); }
         List<Integer> r = new ArrayList<Integer>();
         for (String x : list(o, "record", RECORD, "0x[0-7]?[0-9a-fA-F]{1,2}", "报文编号")) r.add(Integer.parseInt(x.substring(2), 16));
         record = Collections.unmodifiableList(r);
@@ -141,6 +145,7 @@ public final class CarFile {
         o.put("lines", a);
         o.put("bus", b);
         o.put("keys", c);
+        if (song != null) o.put("song", song.json());
         if (!r.isEmpty()) o.put("record", r);
         return o;
     }
@@ -156,6 +161,7 @@ public final class CarFile {
             l.add(m);
         }
         for (String k : LISTS) o.put(k, k.equals("bus") ? l : new ArrayList<Object>());
+        o.remove("song");
         o.remove("record");
         try { return of(o); } catch (IOException e) { throw new IllegalStateException(e); }
     }

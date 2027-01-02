@@ -292,5 +292,6 @@
     {"what": "odo", "key": "car.basic.total_odometer", "every": 30, "spare": true, "note": "去掉了小数"},
     {"what": "fuelAvg", "key": "car.basic.avg_fuel_consumption", "every": 20, "min": 0.1, "spare": true}
   ],
+  "song": {"prog": "HMI", "line": "MediaInfo type({type}) live(*) main({title}) sub({artist}) id(*) coversize(*) playstate({state}) total({all}) current({now})", "type": "1", "play": "1", "note": "歌名只写在换歌的头一行；type 99 是没在放；state 2 停着，3 在加载"},
   "record": ["0x60", "0x8e", "0xbe", "0xf1", "0x111", "0x117", "0x137", "0x19b", "0x19c", "0x236", "0x238", "0x245", "0x246", "0x271", "0x285", "0x29d", "0x2ab", "0x2bb", "0x2fa", "0x319", "0x345", "0x351", "0x371", "0x385", "0x395"]
 }

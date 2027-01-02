@@ -171,8 +171,7 @@ const Editor = (function () {
   function lack(k) {
     const n = (S.media || []).length, mu = source('音乐'), g = S.song || {}, am = source('高德');
     if (k === 'media') return row('图片和视频', n ? n + ' 个，轮着放' : '还没有', btn(n ? '管理' : '添加', 'media', '', n ? '' : 'hi'));
-    if ((k === 'music' || k === 'lyric') && mu && mu.action) return row('还没有允许读取歌名', '', btn('去允许', 'mend', '音乐', 'hi'));
-    if (k === 'lyric') return row('联网找歌词', '播放器不给歌词时，按歌名到 lrclib.net 找', sw('', g.online, 'lrcOn'));
+    if (k === 'music' || k === 'lyric') return (mu && mu.action ? row('还没有允许“读取通知”', mu.state, btn('去允许', 'mend', '音乐', 'hi')) : '') + (k === 'lyric' ? row('联网找歌词', lyricNote(), sw('', g.online, 'lrcOn')) : '');
     if (k === 'cam' && !((S.cams || {}).list || []).some(q => q.seat)) return row('还没有摄像头画面', '先在“影像”里打开', '');
     return Parts.all[k].cat === '导航' ? row(k === 'eta' ? '用哪个高德导航都有' : '要用高德地图车机版导航', am ? am.state : '') : '';
   }

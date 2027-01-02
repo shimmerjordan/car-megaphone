@@ -50,7 +50,7 @@ function paint() {
   if (!found) find();
   see(o);
   trial(o);
-  Editor.tick();
+  Editor.tick(); moreLyrics();
 }
 
 /** 刚打开时，正在用的那张在下面就滚过去 */
@@ -156,8 +156,15 @@ function looks() {
 /* 这份排法要用到的东西还缺什么，缺了就问 */
 function needs() {
   const l = board(), has = k => !!l && l.items.some(q => q.k === k && !q.hide), mu = source('音乐'), g = S.song || {}; if (!has('lyric') && !has('music')) return;
-  if (mu && mu.action) return ask('要允许“读取通知”', '歌名、封面和歌词从播放器的通知里来。在打开的系统设置里，把“鸣野”打开。', [['去允许', () => mend('音乐'), 'hi']], '先不用');
-  if (has('lyric') && !g.asked) ask('要联网找歌词吗？', '播放器自己不给歌词时，按歌名到 lrclib.net 找。歌名和歌手会发过去。', [['不用', () => run({act: 'lrc', on: false})], ['打开', () => run({act: 'lrc', on: true}), 'hi']], null);
+  const net = () => { if (has('lyric') && !g.asked && !g.online) ask('要联网找歌词吗？', lyricNote() + '。', [['不用', () => run({act: 'lrc', on: false})], ['打开', () => run({act: 'lrc', on: true}), 'hi']], null); };
+  if (mu && mu.action) ask('要允许“读取通知”', '封面、切歌和播放器自带的歌词都要它。不允许的话，只有自带的播放器放歌时有歌名和进度。\n在打开的系统设置里，把“鸣野”打开。', [['去允许', () => mend('音乐'), 'hi']], '先不用', net); else net();
+}
+/* 从前只答应过到 lrclib.net 找的，再问一次。没答就关掉的算不用 */
+let moreAsked = false;
+function moreLyrics() {
+  const g = S.song; if (moreAsked || !g.online || g.asked || S.parked === false || Sheet.is()) return; moreAsked = true;
+  const tell = every => () => { run({act: 'lrc', on: true, every}); };
+  ask('找歌词多问两处？', '原来只问 lrclib.net。QQ 音乐和网易云音乐的中文歌更全，要找的歌名和歌手也会发给它们。', [['不用', tell(false)], ['好', tell(true), 'hi']], null, tell(false));
 }
 const own = (s, l) => ({[PAGE]: s, [PAGE + 'Layout']: l});
 Object.assign(DO, {

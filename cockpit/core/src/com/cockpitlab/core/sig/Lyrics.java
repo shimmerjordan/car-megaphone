@@ -18,7 +18,9 @@ public final class Lyrics {
     private static final Pattern AT = Pattern.compile("\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?\\]"),
             SHIFT = Pattern.compile("\\[offset:\\s*([+-]?\\d{1,6})\\s*\\]", Pattern.CASE_INSENSITIVE),
             WORD = Pattern.compile("<\\d{1,3}:\\d{1,2}(?:[.:]\\d{1,3})?>"),
-            CREDIT = Pattern.compile("^(?:作?词|作?曲|编曲|制作人?|混音|母带|录音|和声|吉他|贝斯|鼓|键盘|监制|出品|发行|策划|统筹|OP|SP|Lyrics|Composed|Produced)[^，。]{0,6}\\s*[:：].*", Pattern.CASE_INSENSITIVE);
+            /** 冒号前面说的是谁写的、谁奏的、哪家公司，不是唱的 */
+            CREDIT = Pattern.compile("^(?:[词曲鼓]|[^，。:：]{0,16}(?:作词|作曲|填词|编曲|词曲|制作|监制|混音|缩混|母带|录音|录制|人声|和声|合声|和音|配唱|演唱|原唱|吉他|贝斯|弦乐|提琴|[钢箱口]琴|键盘|乐器|打击乐|鼓手|笛子?|唢呐|琵琶|古筝|二胡|小号|出品|发行|策划|企划|统筹|营销|推广|宣发|版权|封面|设计|插画|文案|总监|公司|鸣谢|声明"
+                    + "|\\b(?:OP|SP|Lyrics?|Composed|Composer|Arrang\\w+|Produce[dr]|Mix\\w+|Master\\w*|Record\\w+|Guitars?|Bass|Drums?|Vocals?|Piano|Strings?|Publish\\w+)\\b))[^，。:：]{0,40}[:：].*", Pattern.CASE_INSENSITIVE);
     private static final int LINES = 400;
 
     /** [[毫秒, 一句], …]，按时间排好。认不出两句以上就返回 null */
@@ -86,20 +88,5 @@ public final class Lyrics {
             r.add(Arrays.<Object>asList(a[0], t));
         }
         return real < 2 ? null : r;
-    }
-
-    private static final Pattern TAIL = Pattern.compile("\\s*[(（\\[【][^()（）\\[\\]【】]*[)）\\]】]\\s*$"), FEAT = Pattern.compile("\\s+(?:feat|ft)\\.?\\s.*$", Pattern.CASE_INSENSITIVE);
-
-    /** 去掉歌名后面的 (Live)、（伴奏）、feat. 之类 */
-    static String plain(String s) {
-        String t = s == null ? "" : s.trim(), q = FEAT.matcher(t).replaceAll("");
-        for (String was = ""; !was.equals(q); ) { was = q; q = TAIL.matcher(q).replaceAll(""); }
-        return q.trim().isEmpty() ? t : q.trim();
-    }
-
-    /** 几个歌手只留第一个 */
-    static String first(String s) {
-        String t = s == null ? "" : s.trim(), q = t.split("[/、;；&,，]|\\s+(?:feat|ft)\\.?\\s")[0].trim();
-        return q.isEmpty() ? t : q;
     }
 }

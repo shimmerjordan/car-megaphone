@@ -36,12 +36,12 @@ const SPEC_DO = {
   specShare: () => Sheet.type('车型和年款', (S.spec || {}).name || '', '例如 25 款坦克 300', name => sdo('share', {name}).then(r => say('已存到车机的 Download：' + r.file), e => say(e.error))),
   valSee: v => { Values.see = v; $('.detail .scroll').scrollTop = 0; draw(); }, val: v => valSheet(v)
 };
-/* 没选过配置，默认的这一份又不是给这种车机的：问一次 */
+/* 没选过配置，默认的这一份又不是给这种车机的：问一次。没答就关掉的以后也不问，「我的车」里照样能换 */
 let specAsked = false;
 function specHint() {
-  const q = S.spec; if (specAsked || !q || q.fits || q.any || q.picked || S.demo || S.parked === false || Sheet.is()) return; specAsked = true;
-  const keep = () => { sdo('keep').catch(() => 0); };
-  ask('这台车是“' + q.name + '”吗？', '这种车机没有现成的配置，默认用它的。是别的车，数可能不对，或者没有。', [['看看别的配置', () => { keep(); DO.spec(); }], ['先用着', keep, 'hi']], null);
+  const q = S.spec; if (specAsked || !q || q.fits || q.any || q.picked || q.asked || S.demo || S.parked === false || Sheet.is()) return; specAsked = true;
+  const tell = d => { sdo(d).catch(() => 0); }, later = () => tell('later');
+  ask('这台车是“' + q.name + '”吗？', '这种车机没有现成的配置，默认用它的。是别的车，数可能不对，或者没有。', [['看看别的配置', () => { later(); DO.spec(); }], ['先用着', () => tell('keep'), 'hi']], null, later);
 }
 
 // ------------------------------------------------------------------ 一个数从哪来

@@ -86,7 +86,7 @@ public final class QnxFeed {
         wanted = true;
         hub = c.hub();
         car = hub.car();
-        parser = new QnxParser(hub);
+        parser = new QnxParser(hub, c.song);
         both = new ArrayList<String>(car.follow);
         both.addAll(car.first);
         less = ask(car.follow);

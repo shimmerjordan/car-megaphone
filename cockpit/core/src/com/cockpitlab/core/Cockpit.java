@@ -15,6 +15,7 @@ import com.cockpitlab.core.guard.Prefs;
 import com.cockpitlab.core.json.Json;
 import com.cockpitlab.core.log.Bench;
 import com.cockpitlab.core.log.BlackBox;
+import com.cockpitlab.core.log.Changes;
 import com.cockpitlab.core.log.LastRun;
 import com.cockpitlab.core.log.Smooth;
 import com.cockpitlab.core.net.FileBox;
@@ -111,6 +112,8 @@ public final class Cockpit {
     public final LastRun past;
     private final Smooth smooth = new Smooth(new File("/"));
     private final Bench bench = new Bench();
+    /** 改了哪几项画面设置，写进日志 */
+    public final Changes changes;
 
     private final Map<String, Painter> painters = new HashMap<String, Painter>();
     private final Map<String, Src> sources = new LinkedHashMap<String, Src>();
@@ -141,6 +144,7 @@ public final class Cockpit {
             @Override public long wall() { return p.wall(); }
         });
         past = new LastRun(new File(pf.dir(), "alive.json"), box, pf);
+        changes = new Changes(box);
         prefs = new Prefs(new File(pf.dir(), "settings.json"));
         guard = new Guard(prefs, pf, Theme.CLUSTER, Theme.HUD);
         held = twice();
@@ -231,6 +235,7 @@ public final class Cockpit {
         remember(true);
         past.bye(leaving ? "换了新版" : "正常退出");
         halt();
+        changes.flush();
         box.step("退出", "正常退出");
         box.close();
     }
@@ -356,6 +361,8 @@ public final class Cockpit {
         pose.second(pf.up());
         amap.tick(pf.up());
         amap.own(live, pf.up());
+        changes.tick(pf.up());
+        song.tick();
         if (oemHud.turned(Json.obj(prefs.raw("web")), live.get("hudFw"), pf.up())) live.settings(web());
         if (backAt > 0 && pf.up() - backAt > BACK_WAIT) { backAt = 0; comeBack(); }
         if (bench.step(pf.up())) benchNext();

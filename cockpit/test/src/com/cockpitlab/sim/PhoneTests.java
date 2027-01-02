@@ -120,6 +120,7 @@ final class PhoneTests {
                     eq(id, r.c.web().get(k));
                 }
                 eq(null, r.ask("act", "web", "set", Json.map("theme", "jade", "cluster", "")).get("error"));
+                yes(log(r.c).contains("：改画面设置：theme=jade"), "日志里没写换成了哪个主题");
                 eq("jade ", r.c.web().get("theme") + " " + r.c.web().get("cluster"));
                 for (Object v : new Object[]{"没有的", "stock", 5, null, List.of("jade"), "JADE"}) eq("车机上没有这一种", r.no("act", "web", "set", Json.map("theme", v)));
                 eq("手机上只能换主题和模板", r.no("act", "web", "set", Json.map("paint", "#17191b")));

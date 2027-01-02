@@ -5,6 +5,7 @@ import com.cockpitlab.core.Platform;
 import com.cockpitlab.core.car.CarFile;
 import com.cockpitlab.core.car.CarShelf;
 import com.cockpitlab.core.car.Rule;
+import com.cockpitlab.core.car.SongLine;
 import com.cockpitlab.core.car.Track;
 import com.cockpitlab.core.car.What;
 import com.cockpitlab.core.json.Json;
@@ -244,6 +245,29 @@ final class CarTests {
                 eq(f.rev, index.get("rev"));
                 eq(f.models, index.get("models"));
             });
+            g.test("正在放的歌：每一格到后面固定的字为止；写错的说得出错在哪，照搬的不带", () -> {
+                CarFile f = Logs.car(CarShelf.FIRST);
+                SongLine.Said x = f.song.read(SongTests.Desk.media(1, "小城灯火（Live）(现场)", "陈小雨/阿树", 1, 223384, 61000), 0);
+                eq("小城灯火（Live）(现场) 陈小雨/阿树 223384 61000 true true", x.title + " " + x.artist + " " + x.all + " " + x.now + " " + x.song + " " + x.play);
+                x = f.song.read(SongTests.Desk.media(99, "", "", -100, -100, 0), 0);
+                eq(" 0 false false", x.title + " " + x.all + " " + x.song + " " + x.play);
+                // 断在半截的一行不算
+                String half = SongTests.Desk.media(1, "小城灯火", "陈小雨", 1, 223384, 61000);
+                eq(null, f.song.read(half.substring(0, half.indexOf("current")), 0));
+                yes(f.follow.contains(f.song.prog), "平时不跟着读 " + f.song.prog);
+                eq(Json.write(f.json().get("song")), Json.write(CarFile.read(Json.write(f.json())).json().get("song")));
+                eq(null, f.only(List.of(), List.of()).song);
+                for (String[] q : new String[][]{{"{title}) sub(", "打头"}, {"main({title}", "收尾"}, {"main({title}{artist})", "挨着"}, {"main({name})", "title"}, {"main({title}) sub({title})", "一次"}, {"main(*) sub(x)", "{title}"}}) {
+                    String s = Json.write(Json.map("format", 1, "id", "my-car", "name", "我的车", "song", Json.map("prog", "HMI", "line", q[0])));
+                    String m = fails(IOException.class, () -> CarFile.read(s)).getMessage();
+                    yes(m.contains(q[1]), q[0] + "：" + m);
+                }
+                // 照搬坦克 400 的车，这一行没核对过
+                Sim s = new Sim(tmp(), UiTests.SCREENS);
+                cars(new PageApi(s.start()), "use", "id", CarShelf.OTHER);
+                eq(null, s.app().car().song);
+                s.quit();
+            });
             g.test("挑哪一份：车机型号对得上的，没有就用坦克 400 的；读不出来也打得开", () -> {
                 Sim s = new Sim(tmp(), UiTests.SCREENS);
                 eq(CarShelf.FIRST, s.start().car().id);
@@ -253,7 +277,12 @@ final class CarTests {
                 eq(CarShelf.FIRST, s.start().car().id);
                 // 默认给了坦克 400 的，页面要问一次；说先用着就不再问
                 Map<String, Object> q = s.app().cars.brief();
-                eq(List.of(false, false, false), List.of(q.get("fits"), q.get("any"), q.get("picked")));
+                eq(List.of(false, false, false, false), List.of(q.get("fits"), q.get("any"), q.get("picked"), q.get("asked")));
+                // 没答就关掉：不再问，但不算选了坦克 400 的。声浪看的是 picked
+                cars(new PageApi(s.app()), "later");
+                s.quit();
+                q = s.start().cars.brief();
+                eq(List.of(false, true), List.of(q.get("picked"), q.get("asked")));
                 cars(new PageApi(s.app()), "keep");
                 s.quit();
                 q = s.start().cars.brief();

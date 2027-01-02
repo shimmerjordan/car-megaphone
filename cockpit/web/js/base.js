@@ -97,6 +97,8 @@ const source = n => S.sources.filter(q => q.name === n)[0];
 /** 缺系统权限的，去鸣野的权限那里给；别的数据来源自己知道怎么办 */
 const PERM = {'定位': 'place', '存储': 'store', '音乐': 'song'};
 const mend = n => PERM[n] && Mega ? Mega.perm(PERM[n]).then(poll) : run({act: 'source', name: n});
+/** 联网找歌词：会把什么发给谁。开关旁边、问车主的时候都写这一句 */
+const lyricNote = () => '播放器不给歌词时才找。歌名、歌手、时长会发给 ' + S.song.at;
 
 // ------------------------------------------------------------------ 弹层和提示条
 
@@ -131,10 +133,10 @@ const Sheet = (function () {
   me.is = id => id ? list.some(q => q.o.id === id) : list.length > 0;
   me.close = id => { const q = id ? list.filter(x => x.o.id === id)[0] : top(); if (q) shut(q); return !!q; };
   me.back = () => { const q = top(); if (!q) return false; if (!(q.o.back && q.o.back()) && !q.o.lock) shut(q); return true; };
-  /** 问一句。keys = [[写什么, 做什么, 样子], …]，自动带一个“取消” */
-  me.ask = (title, text, keys, no) => {
-    const on = {}; keys.forEach((k, i) => { on['k' + i] = () => { me.close('ask'); if (k[1]) k[1](); }; });
-    me.open({id: 'ask', title, on, html: () => text ? '<p class=para>' + esc(text).replace(/\n/g, '<br>') + '</p>' : '', foot: () => (no === null ? [] : [[no || '取消', 'close', '']]).concat(keys.map((k, i) => [k[0], 'k' + i, k[2] || '']))});
+  /** 问一句。keys = [[写什么, 做什么, 样子], …]，自动带一个“取消”。没答就关掉的叫一次 not()，换到别的页收起来的不算 */
+  me.ask = (title, text, keys, no, not) => {
+    const on = {}; let hit = false; keys.forEach((k, i) => { on['k' + i] = () => { hit = true; me.close('ask'); if (k[1]) k[1](); }; });
+    me.open({id: 'ask', title, on, closed: () => { if (not && !hit && !held) not(); }, html: () => text ? '<p class=para>' + esc(text).replace(/\n/g, '<br>') + '</p>' : '', foot: () => (no === null ? [] : [[no || '取消', 'close', '']]).concat(keys.map((k, i) => [k[0], 'k' + i, k[2] || '']))});
   };
   /** 让人写几个字 */
   me.type = (title, value, hint, done) => {

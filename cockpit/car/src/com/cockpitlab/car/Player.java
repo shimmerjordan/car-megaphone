@@ -17,6 +17,7 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.TextUtils;
 
 import com.cockpitlab.core.Cockpit;
 import com.cockpitlab.core.sig.Song;
@@ -30,7 +31,7 @@ import java.util.Map;
 
 /**
  * 正在放什么。歌名、进度、封面都是播放器自己公开给系统的，有的播放器还带着歌词。不读通知的内容。
- * 安卓要求车主允许“读取通知”，才让应用看到别人的播放器。
+ * 安卓要求车主允许“读取通知”，才让应用看到别人的播放器。没允许的时候，{@link Song} 从仪表日志里听。
  */
 final class Player implements MediaSessionManager.OnActiveSessionsChangedListener {
     /** 暂停太久就当没有在放 */
@@ -84,8 +85,7 @@ final class Player implements MediaSessionManager.OnActiveSessionsChangedListene
                     allowed = true;
                     onActiveSessionsChanged(m.getActiveSessions(me));
                 } catch (SecurityException e) {
-                    c.song.none("要允许“读取通知”才知道歌名和歌词");
-                    c.source(Song.SRC, "要允许“读取通知”才知道歌名和歌词", "去允许", Player.this::ask);
+                    c.song.shut(Player.this::ask);
                     return;
                 }
             }
@@ -148,7 +148,7 @@ final class Player implements MediaSessionManager.OnActiveSessionsChangedListene
         MediaMetadata d;
         PlaybackState p;
         Bundle extra;
-        String words;
+        String words, keys;
 
         Watch(MediaController x) {
             this.x = x;
@@ -156,9 +156,9 @@ final class Player implements MediaSessionManager.OnActiveSessionsChangedListene
             x.registerCallback(this, h);
         }
 
-        @Override public void onMetadataChanged(MediaMetadata v) { d = v; words = null; soon(); }
+        @Override public void onMetadataChanged(MediaMetadata v) { d = v; words = keys = null; soon(); }
         @Override public void onPlaybackStateChanged(PlaybackState v) { p = v; if (best == this) c.song.moved(); soon(); }
-        @Override public void onExtrasChanged(Bundle v) { extra = v; words = null; soon(); }
+        @Override public void onExtrasChanged(Bundle v) { extra = v; words = keys = null; soon(); }
 
         int rank() {
             if (p == null || title().isEmpty()) return 0;
@@ -191,6 +191,17 @@ final class Player implements MediaSessionManager.OnActiveSessionsChangedListene
             return words;
         }
 
+        /** 它给了哪几样，只有名字，没有内容。记日志用 */
+        String keys() {
+            if (keys != null) return keys;
+            StringBuilder b = new StringBuilder();
+            try {
+                if (d != null) for (String k : d.keySet()) b.append(b.length() == 0 ? "" : " ").append(k.substring(k.lastIndexOf('.') + 1));
+                if (extra != null && !extra.isEmpty()) b.append("，另有 ").append(TextUtils.join(" ", extra.keySet()));
+            } catch (RuntimeException e) { /* 同上 */ }
+            return keys = b.length() > 400 ? b.substring(0, 400) + "…" : b.toString();
+        }
+
         private boolean named(String k) {
             String s = k.toLowerCase(Locale.ROOT);
             return s.contains("lyric") || s.equals("lrc") || s.endsWith(".lrc");
@@ -210,7 +221,9 @@ final class Player implements MediaSessionManager.OnActiveSessionsChangedListene
         best = w;
         if (w == null) { shown = null; c.song.none("没有在放歌"); return; }
         Song.Now n = new Song.Now();
-        n.id = w.x.getPackageName() + "/" + w.text(MediaMetadata.METADATA_KEY_MEDIA_ID);
+        n.player = w.x.getPackageName();
+        n.keys = w.keys();
+        n.id = n.player + "/" + w.text(MediaMetadata.METADATA_KEY_MEDIA_ID);
         n.title = w.title();
         n.artist = w.text(MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST, MediaMetadata.METADATA_KEY_AUTHOR);
         n.album = w.text(MediaMetadata.METADATA_KEY_ALBUM);
@@ -218,7 +231,7 @@ final class Player implements MediaSessionManager.OnActiveSessionsChangedListene
         n.dur = Math.max(0, w.d.getLong(MediaMetadata.METADATA_KEY_DURATION));
         n.play = top > 1;
         n.pos = w.p.getPosition();
-        n.age = w.p.getLastPositionUpdateTime() > 0 ? Math.max(0, SystemClock.elapsedRealtime() - w.p.getLastPositionUpdateTime()) : 0;
+        n.age = w.p.getLastPositionUpdateTime() > 0 ? Math.max(0, SystemClock.elapsedRealtime() - w.p.getLastPositionUpdateTime()) : -1;
         n.speed = top < 3 ? 0 : w.p.getPlaybackSpeed() > 0 ? w.p.getPlaybackSpeed() : 1;
         // 没有编号的播放器，编号里只有包名，不能拿来认同一首歌
         if (n.id.endsWith("/")) n.id = "";

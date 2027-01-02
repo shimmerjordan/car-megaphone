@@ -1,5 +1,5 @@
 /* 面板上的模块，另一半：导航、歌、时钟、照片、摄像头，和鸣野的喊话、声浪、打开应用。
-   除了 f s off，还可以带：do 里是点了按钮做什么；hold(按下没有) 是按住的；eyes 是要哪几路摄像头，said 是那一路怎么样了；mega 是鸣野那边变了；back 是离开过又回来了，照片、应用可能多了少了。 */
+   除了 f s off，还可以带：do 点了按钮做什么；hold(按下没有) 按住的；eyes 要哪几路摄像头，said 那一路怎么样了；mega 鸣野那边变了；back 离开过又回来了 */
 'use strict';
 (function () {
   const {min, floor} = Math, {n, vl, RE} = K, {size, cls, lim} = Mods, btn = (act, h, c) => `<button data-do="${K.esc(act)}"${c ? ` class="${c}"` : ''}>${h}</button>`;
@@ -42,18 +42,17 @@
 
   /* ---- 歌。封面 live.js 已经取好了 */
   const keys = () => `<div class=ct>${btn('music:prev', K.icon('prev'))}${btn('music:play', K.icon('play', 'i1') + K.icon('pause', 'i2'), 'pp')}${btn('music:next', K.icon('next'))}</div>`, music = {music: Mods.music = a => K.call({act: 'music', do: a}).then(r => { if (r.error) Panel.say(r.error); })};
-  /* 没有歌名：没在放，还是没给读通知的权限。没权限也切不了歌，按键换成去给 */
   /* 去座舱的别的页：先退出整屏，那边要靠侧栏回来 */
   const leave = to => { const G = K.mega(); if (G && G.go) { G.full(false); G.go(to); } };
-  const hush = D => { const t = Date.now(); if (D.live && !(t - hush.at < (hush.ask ? 1e4 : 6e4))) { hush.at = t; K.call({act: 'state'}).then(s => { hush.ask = (s.sources || []).some(x => /读取通知/.test(x.state || '')); }); } return hush.ask ? '看不到歌名' : '没有在放歌'; };
-  /* 切歌的键按了没用：没给权限 */
-  Mods.mute = D => !D.title && !!hush(D) && !!hush.ask;
+  /* 没给“读取通知”切不了歌，按键换成去给。这时也可能有歌名，是仪表日志里的。歌名来了、没了马上再问 */
+  const hush = D => { const t = Date.now(), no = !D.title; if (D.live && (hush.no !== no || !(t - hush.at < (hush.ask ? 1e4 : 6e4)))) { hush.no = no; hush.at = t; K.call({act: 'state'}).then(s => { hush.ask = (s.sources || []).some(x => /读取通知/.test(x.state || '')); }); } return hush.ask ? '看不到歌名' : '没有在放歌'; };
+  Mods.mute = D => !!hush(D) && !!hush.ask;
   Mods.song = m => {
     const tall = m.h > 4.4 && m.h > m.w * .85, sq = !tall && m.h > 3.72 && m.w < 8, wide = !tall && !sq && m.w > 5.4, low = m.h < 2.7, ly = tall ? m.h - 4.6 >= 2.2 : sq || wide && m.h > 4.2, cv = tall ? min(m.w, m.h * .49, m.h - (ly ? 4.6 : 3.3)) : sq ? min(1.9, m.h - 2.9) : min(m.h, m.w * .42); cls(m, tall ? 'tall' : sq ? 'sq' : wide ? 'wide' : 'small', low ? 'low' : ''); size(m, .5); m.q.css('--cv', RE(cv));
     /* 歌名多宽；太长时有没有地方写两行 */
-    const tw = sq ? m.w - cv - 1 : tall ? m.w - .7 : m.w - cv - .7, room = tall || (sq ? cv > 1.6 : m.h > 3.4 + (ly ? .75 : 0)), lw = tall || sq ? m.w - .7 : tw, lf = lim(lw / 10.6, .34, .46), r = K.fill(m.e, `<div class=cv data-r=cv><div class=nocv data-r=nc></div></div><div class=tx><div class=ti data-r=ti>--</div><div class=ar data-r=ar></div>${ly ? `<div class=ly data-r=ly style="--lf:${lf.toFixed(2)}rem"><div class=l1 data-r=l1></div><div class=l2 data-r=l2></div></div>` : ''}${low ? '' : `<div class=pg>${K.bar('pg')}<span data-r=t0></span><span data-r=t1></span></div>`}${keys()}${btn('perm:song', '允许读歌名', 'ask')}</div>`); let pic = null, img = null;
+    const tw = sq ? m.w - cv - 1 : tall ? m.w - .7 : m.w - cv - .7, room = tall || (sq ? cv > 1.6 : m.h > 3.4 + (ly ? .75 : 0)), lw = tall || sq ? m.w - .7 : tw, lf = lim(lw / 10.6, .34, .46), r = K.fill(m.e, `<div class=cv data-r=cv><div class=nocv data-r=nc></div></div><div class=tx><div class=ti data-r=ti>--</div><div class=ar data-r=ar></div>${ly ? `<div class=ly data-r=ly style="--lf:${lf.toFixed(2)}rem"><div class=l1 data-r=l1></div><div class=l2 data-r=l2></div></div>` : ''}${low ? '' : `<div class=pg>${K.bar('pg')}<span data-r=t0></span><span data-r=t1></span></div>`}${keys()}${btn('perm:song', '<span data-r=pm></span>', 'ask')}</div>`); let pic = null, img = null;
     return {do: Object.assign({perm: () => { const g = K.mega(); if (g) g.perm('song'); }}, music), f(D) { const M = D.music; if (r.pg) { r.pg.bar(M.dur ? M.pos / M.dur : 0); r.t0.set(M.pos == null ? '' : K.ms(M.pos)); r.t1.set(M.dur == null ? '' : K.ms(M.dur)); } if (ly) { const L = D.lyric, t = L ? L.now || '♪' : ''; if (t !== r.l1.v) r.ly.on('two', K.em(t) * lf > lw); r.l1.set(t); r.l2.set(L ? L.next : ''); } }, s(D) {
-      const M = D.music, p = M.pic && M.pic.el ? M.pic : null; const t = D.title || hush(D), two = room && K.em(t) * .42 > tw; r.ti.fit(t, two ? 99 : tw, two ? .42 : low || !tall && !sq && !wide ? .46 : sq ? .52 : .6, .38); m.q.on('long', two); r.nc.html(p ? '' : Skins.cover(m.style, D.title || '')); r.ar.set(D.artist || ''); m.q.on('playing', M.play).on('none', !D.title).on('perm', !D.title && hush.ask);
+      const M = D.music, p = M.pic && M.pic.el ? M.pic : null; const t = D.title || hush(D), two = room && K.em(t) * .42 > tw; r.ti.fit(t, two ? 99 : tw, two ? .42 : low || !tall && !sq && !wide ? .46 : sq ? .52 : .6, .38); m.q.on('long', two); r.nc.html(p ? '' : Skins.cover(m.style, D.title || '')); r.ar.set(D.artist || ''); m.q.on('playing', M.play).on('none', !D.title).on('perm', Mods.mute(D)); r.pm.set(D.title ? '允许切歌' : '允许读歌名');
       if (p !== pic) { pic = p; if (img) img.remove(); img = null; if (p) { img = new Image(); img.src = p.el.src; r.cv.e.appendChild(img); } }
     }};
   };

@@ -30,7 +30,7 @@ function car(sample) {
     stop: () => { Object.assign(S.job, {over: true, msg: '停下了'}); return ok(); }
   };
   const SPEC = {
-    list: () => copy(specs), values: () => copy(sample['spec-values']), find: () => copy(sample['spec-find']), online: () => ({list: []}), keep: () => { S.spec.picked = true; return ok(); }, say: () => ok(), share: () => ({file: '坦克 400.json'}),
+    list: () => copy(specs), values: () => copy(sample['spec-values']), find: () => copy(sample['spec-find']), online: () => ({list: []}), keep: () => { S.spec.picked = true; return ok(); }, later: () => { S.spec.asked = true; return ok(); }, say: () => ok(), share: () => ({file: '坦克 400.json'}),
     take: b => { const q = sample['spec-find'].list.filter(x => x.at === b.at)[0]; specs.list.push(Object.assign({}, q, {at: undefined})); return ok({id: q.id}); },
     use: b => { specs.now = b.id; const q = specs.list.filter(x => x.id === b.id)[0]; Object.assign(S.spec, {id: q.id, name: q.name, picked: true}); return copy(specs); },
     drop: b => { specs.list = specs.list.filter(x => x.id !== b.id); return copy(specs); }
@@ -51,7 +51,7 @@ function car(sample) {
     cars: () => ({cars: copy(mine)}), carFiles: () => copy(sample.carFiles), takeCar: () => { mine.push({id: 'new', size: 1, name: '新的车', credit: '', link: ''}); return ok(); }, dropCar: b => { mine.splice(mine.findIndex(c => c.id === b.id), 1); return ok(); },
     camSet: b => { if (b.set.ring != null) { S.cams.ring.busy = b.set.ring; S.cams.ring.on = false; if (b.set.ring) setTimeout(() => { S.cams.ring.busy = false; S.cams.ring.on = true; }, 300); } Object.assign(S.cams.set, b.set); return cams(); },
     camSure: () => { S.cams.ring.sure = true; return cams(); }, camAgain: () => { S.cams.trouble = null; S.cams.locked = false; return cams(); }, camTry: () => cams(), camWindow: () => cams(), camSeat: b => { camOf(b.id).seat = b.seat; return cams(); }, camLook: b => { Object.assign(camOf(b.id).look, b.look); return cams(); },
-    lrc: b => { S.song = {online: b.on, asked: true}; return ok(); }, demo: b => { S.demo = b.on; S.set.demo = b.on ? b.scene : ''; return ok(); }, bench: b => { S.bench = b.on ? {on: true, name: '越野', done: 0, of: 12, rows: []} : {on: false, done: 2, of: 12, when: '2027-01-02 03:00', rows: [{name: '越野', fps: 54.6}, {name: '机甲舱', fps: 31.2}]}; return copy(S); },
+    lrc: b => { Object.assign(S.song, {online: b.on, asked: true, at: b.every === false ? 'lrclib.net' : 'QQ 音乐、lrclib.net、网易云音乐'}); return ok(); }, demo: b => { S.demo = b.on; S.set.demo = b.on ? b.scene : ''; return ok(); }, bench: b => { S.bench = b.on ? {on: true, name: '越野', done: 0, of: 12, rows: []} : {on: false, done: 2, of: 12, when: '2027-01-02 03:00', rows: [{name: '越野', fps: 54.6}, {name: '机甲舱', fps: 31.2}]}; return copy(S); },
     /* 面板那一页另有自己的自检 */
     panel: () => no('没有面板'), music: () => no('没有面板'), photos: () => no('没有面板'),
     steerHeat: b => { S.steerHeat.on = b.on; return ok(); }, steerHeatDump: () => ok({msg: '记下来了'}), steerHeatSettings: () => ok(), tools: () => ok(), files: b => FILES[b.do](b), spec: b => SPEC[b.do](b)
@@ -113,7 +113,7 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await press(on('tpl', 'scene'));
       await webbed({cluster: 'scene'}, '点一份自由排版也换');
       check(/^大表盘/.test(await h()) && /赛道/.test(await h()), '写着背景用的哪套主题', await h());
-      check(/要联网找歌词吗/.test(await sheet()), '里面有歌词：问要不要联网找');
+      check(/要联网找歌词吗/.test(await sheet()) && /歌名、歌手、时长会发给 QQ 音乐、lrclib\.net、网易云音乐/.test(await sheet()), '里面有歌词：问要不要联网找，写明发给哪几处', await sheet()); await shot('deck-lyric-ask');
       await key('不用'); check((await last('lrc')).on === false && await wait('S.song.asked'), '说了不用，记下来，不再问');
       await press(on('mine'));
       check((await last('web')).set.clusterLayout.items.length === 1 && /^周末用的/.test(await h()), '“我的”里自己存的也能换');
@@ -184,6 +184,17 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       check(await wait(`$('#gone').hidden&&S&&$('.see').firstChild&&V`) && await keys() === '编辑 投到仪表', '回来了：揭开，接着用', await keys());
       await press(on('theme', 'race')); await webbed({theme: 'race'}, '回来以后照样能换');
       await clean('仪表');
+      /* 歌词：没允许“读取通知”的先问权限，再问要不要联网找；从前只答应过 lrclib.net 的再问一次 */
+      const lrc = () => last('lrc').then(b => JSON.stringify([b.on, b.every])), was = `Object.assign(S.song,{online:true,asked:false,at:'lrclib.net'})`, more = () => wait(`Sheet.is('ask')&&/找歌词多问两处/.test($('#sheet').textContent)`);
+      await open('cluster', `S.sources.push({name:'音乐',state:'正在播放。封面和切歌要允许“读取通知”',action:'去允许'})`); await press(on('tpl', 'music'));
+      check(/要允许“读取通知”/.test(await sheet()) && /只有自带的播放器/.test(await sheet()), '没给权限：先问权限，写明不给会怎样', await sheet()); await sleep(300); await shot('deck-note-ask');
+      await key('先不用'); check(/要联网找歌词吗/.test(await sheet()), '不给权限，也能联网找歌词', await sheet()); await key('打开'); check(await lrc() === '[true,null]', '打开就是几处都问', await lrc());
+      await press(on('edit')); await wait(`$('.tl')`); await press('.tl' + on('add', 'lyric'));
+      check(await wait(`/还没有允许“读取通知”/.test($('#ed').textContent)&&/联网找歌词/.test($('#ed').textContent)`), '编辑里选中歌词：缺权限、联网找歌词都写着'); await sleep(300); await shot('deck-edit-lyric');
+      await open('cluster', was); check(await more() && /QQ 音乐和网易云音乐/.test(await sheet()), '从前只答应过 lrclib.net 的：问要不要多问两处'); await sleep(300); await shot('deck-lyric-more');
+      await js('goBack();1'); check(await till(`__mock.deck.S.song.asked===true`) && await lrc() === '[true,false]', '没答就关掉：算不用，还是只问那一处', await lrc());
+      await open('cluster', was); await more(); await sleep(300); await key('好'); check(await till(`__mock.deck.S.song.asked===true`) && await lrc() === '[true,true]', '说好：几处都问', await lrc());
+      await clean('仪表上的歌词');
     },
 
     /* 编辑器：加、拖、改大小、撤销、先后、存成模板、放弃 */
@@ -393,6 +404,14 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       /* 导航和音乐 */
       await item('nav'); await change(`S.sources.push({name:'高德',state:'自带的高德在导航，只有几点到；转向要用高德地图车机版'})`); check(await wait(`/只有几点到；转向要用高德地图车机版/.test($('.scroll').textContent)`), '写着高德给了什么、还差什么'); await shot('deck-nav'); await line('联网找歌词'); check((await last('lrc')).on === true, '联网找歌词要自己开'); await change(`S.song.last='没找到：小城灯火 / 陈小雨（3:43）'`); check(await wait(`/没找到：小城灯火 \\/ 陈小雨（3:43）/.test($('.scroll').textContent)`), '写着找的是哪一首、找到没有'); await line('高德地图'); check(/9\.5/.test(await sheet()) && /自带的高德/.test(await sheet()), '说明要哪一版高德，自带的为什么不行'); await key('知道了');
       await clean('设置');
+      /* 没有现成配置的车机：问一次是不是这款车。关掉就是先不选，不能当成选了 */
+      const did = d => js(`__mock.deck.calls.filter(function(c){return c.act==='spec'&&c.do==='${d}'}).length`), odd = more => open('set', 'Object.assign(S.spec,{fits:false' + (more || '') + '})'), asks = () => wait(`Sheet.is('ask')&&/这台车是/.test($('#sheet').textContent)`);
+      await odd(); check(await asks(), '认不出的车机：问是不是这款车'); await sleep(300); await shot('deck-ask'); await js('goBack();1'); check(!await sheet() && await till(`__mock.deck.S.spec.asked===true`) && await did('keep') === 0, '返回键关掉：记下问过了，不算选了');
+      await odd(); await asks(); await sleep(300); await press('#sheet .x'); check(await till(`__mock.deck.S.spec.asked===true`) && await did('keep') === 0, '点叉关掉也一样');
+      await odd(); await asks(); await sleep(300); await key('先用着'); check(await till(`__mock.deck.S.spec.picked===true`) && await did('later') === 0, '说先用着，才是选了它');
+      await odd(); await asks(); await sleep(300); await key('看看别的配置'); check(await wait(`deep==='spec'`) && await did('later') === 1 && await did('keep') === 0, '去看别的配置，还不算选了');
+      await odd(); await asks(); await js(`deckGo('cluster');1`); await till(`DK.at==='cluster'`); await sleep(300); check(await did('later') === 0, '没答就换到别的页，不算');
+      await odd(',asked:true'); await sleep(1500); check(!await sheet(), '问过了，再打开不问');
     },
 
     /* 设置，后几项：我的车、方向盘加热、图片和视频、手机连接、诊断 */
