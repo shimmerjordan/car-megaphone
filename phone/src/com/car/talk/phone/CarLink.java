@@ -169,7 +169,7 @@ final class CarLink {
         while (live(my)) {
             Finder.Car c = chosen;
             if (c == null) {
-                phase(FIND, null);
+                if (!PICK.equals(phase)) phase(FIND, null);      // 找到的车还列着，再找一遍时「连接」按钮别闪没了
                 final List<Finder.Car> now = new ArrayList<Finder.Car>();
                 List<Finder.Car> all = Finder.search(app, cars(), new Finder.Found() {
                     @Override public void on(Finder.Car x) { Log.i(TAG, "找到 " + x.host + " " + x.name); }
