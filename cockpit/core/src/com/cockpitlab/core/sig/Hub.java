@@ -58,6 +58,8 @@ public final class Hub {
     private static final long CLOSE = 1500, EARLY = 2500;
     /** 转向灯灭了这么久还没再亮，才算关了。实车一亮一灭共 0.71 秒 */
     private static final long TURN_HOLD = 900;
+    /** 两边的灯先后差不到这么久，就是一起亮的 */
+    private static final long TOGETHER = 100;
     /** 电流这么久没有新的，乘出来的功率就不算数了。走着最长隔 2 秒；停着能 32 秒不变，PRO 这时还在写别的 */
     private static final long POWER_OLD = 60000;
     /** 动力表的指针停在一个不是零的数上，超过这么久就不信了。走着最长隔 7.9 秒，停着总是零 */
@@ -115,7 +117,8 @@ public final class Hub {
     private final Set<String> steady;
 
     private int turn, lamps;
-    private boolean hasTurn, drove, settled;
+    /** read 是这次接上以后，旧日志看完了 */
+    private boolean hasTurn, drove, settled, read;
     private long lampL, lampR, leverAt;
 
     public Hub(Track track, Out out) {
@@ -143,6 +146,7 @@ public final class Hub {
     /** 这一处接上了。以前听到的不能再拿来比 */
     public synchronized void on(Rule.Kind k) {
         on[k.ordinal()] = true;
+        if (k == Rule.Kind.LOG) read = false;
         track.forget(k);
     }
 
@@ -201,6 +205,9 @@ public final class Hub {
     }
 
     private Rule.Kind by(What w) { Word o = ones.get(w); return o == null ? null : o.by.kind; }
+
+    /** 日志接着，旧的也看完了，却没说过它：胎压这些很久才写一次，车上留着的日志里多半没有。总线上有的就去问现在是多少 */
+    synchronized boolean lacks(What w) { return on[0] && read && !w.fast && (by(w) == null || by(w) == Rule.Kind.BUS); }
 
     private void drop(What w) {
         ones.remove(w);
@@ -391,6 +398,7 @@ public final class Hub {
      * 车速不一样：最后报的是 0，那就是停着，后来动过的话后面还会有别的；不是 0 的不算数，等新的。
      */
     public synchronized void caughtUp(long newest, long now, Collection<String> whole) {
+        read = true;
         Word go = null;
         for (Rule r : car().lines) {
             Word x = past[r.no];
@@ -563,6 +571,8 @@ public final class Hub {
         int bit = left ? 2 : 1;
         lamps = lit ? lamps | bit : lamps & ~bit;
         if (lit) { if (left) lampL = now; else lampR = now; }
+        // 双闪两边记成同一刻。不然关的时候一边先到时间，另一边会被当成打了一下转向
+        if (lit && Math.abs(lampL - lampR) < TOGETHER) lampL = lampR = now;
         out.live("blink", lamps > 0 ? 1.0 : 0.0, now, false);
         turned(now);
     }

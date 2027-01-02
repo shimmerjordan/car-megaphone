@@ -441,6 +441,8 @@ final class Optics {
         /** 隔一会儿来一次：解码器还好吗，顺便攒数。d 是离上次多久 */
         void mind(long now, boolean stall, long d) {
             if (tape == null) return;
+            // 第一张要等多久看摄像头，几秒也有，从解出来以后才算
+            if (!tape.born()) openAt = now;
             if (!slow && any && !outs.isEmpty()) sum(id).ms += d;
             String why = use.mind(now, tape.late(), tape.born(), tape.slow(), stall);
             if (why == null && !stall && tape.going() && now - Math.max(openAt, seen) > LOST) { use.failed(now); why = use.name() + "解出来了，画面却没有过来"; }

@@ -227,7 +227,8 @@ final class BusRun implements BusLink.Ear {
         List<Rule> want = new ArrayList<Rule>();
         boolean tries = h.needed(Needs.TRY);
         for (Rule r : rules) if (wants(r, tries)) want.add(r);
-        l.ask(want);
+        // 又订了几样，它们现在是多少也要听一遍，才好换路
+        if (l.ask(want)) heard = false;
         if (!l.good() && now - l.from > MUTE) throw new IOException(NOTHING);
         if (l.good() && !answered) { answered = true; feed.answered(); }
         if (l.good() && l.settled(now)) heard = true;
@@ -235,13 +236,13 @@ final class BusRun implements BusLink.Ear {
         l.poke(now);
     }
 
-    /** 信号服务上订不订它。发动机状态和一直在变的加速度总要订：一个用来把关，一个用来看总线还在不在 */
+    /** 信号服务上订不订它。发动机状态和一直在变的加速度总要订：一个用来把关，一个用来看总线还在不在。后备的，日志断了、日志里没说过才订 */
     private boolean wants(Rule r, boolean tries) {
         // 没核对过的编号，那边认不认得还不知道，停稳了才问
         if (r.guess) return tries && h.parked();
         if (r.what == What.eng || r.what == What.accel) return true;
         if (Valid.KEYS.contains(r.what)) return h.needed(r.what == What.rpm ? Needs.BUS : need(r.what));
-        return !r.spare || alone || tries;
+        return !r.spare || alone || tries || hub.lacks(r.what);
     }
 
     private static int need(What w) { return Needs.of(w.name()) & Needs.BUS; }

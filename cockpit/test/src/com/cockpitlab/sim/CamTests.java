@@ -36,8 +36,8 @@ final class CamTests {
                 TurnCam t = new TurnCam();
                 eq(0, t.at(1000, 0));
                 t.feed(2, 1000);
-                eq(0, t.at(1050, 0));
-                eq(2, t.at(1200, 0));
+                eq(0, t.at(1030, 0));
+                eq(2, t.at(1040, 0));
                 eq(2, t.at(60000, 0));
                 t.feed(0, 60000);
                 eq(2, t.at(61000, 2000));
@@ -54,8 +54,8 @@ final class CamTests {
             g.test("转向：刚按下双闪时先报上来的一边不算", () -> {
                 TurnCam t = new TurnCam();
                 t.feed(2, 1000);
-                eq(0, t.at(1060, 0));
-                t.feed(3, 1080);
+                eq(0, t.at(1020, 0));
+                t.feed(3, 1023);
                 eq(0, t.at(1300, 0));
             });
 
@@ -128,6 +128,21 @@ final class CamTests {
                 yes(r.x + r.w > 2500 && r.x + r.w <= 2736, "右转应该在右边：" + r.x);
                 turn(s, 3);
                 await("双闪收掉", 2000, () -> panes(s).isEmpty());
+                // 中控正开着“影像”页，这一侧已经有差不多大的一块：不再弹一个盖上去。另一侧、只有一小块的，照弹
+                Cockpit k = s.app();
+                k.onUi(() -> { k.cams.spot("eye-left", 0, "left", "", 900, 450); k.cams.spot("eye-right", 0, "right", "", 300, 200); return null; });
+                turn(s, 2);
+                Thread.sleep(400);
+                yes(!panes(s).containsKey("center"), "又弹了一个盖住");
+                turn(s, 1);
+                await("小的照弹", 2000, () -> panes(s).containsKey("center"));
+                turn(s, 0);
+                await("收掉", 2000, () -> !panes(s).containsKey("center"));
+                page(p, "act", "camTry", "side", "left");
+                await("点了试一下照弹", 2000, () -> panes(s).containsKey("center"));
+                page(p, "act", "camTry", "side", "");
+                k.onUi(() -> { k.cams.unspot("eye-left"); k.cams.unspot("eye-right"); return null; });
+                await("都收掉", 2000, () -> panes(s).isEmpty());
                 turn(s, 1);
                 await("再弹", 2000, () -> !panes(s).isEmpty());
                 turn(s, 0);
@@ -218,9 +233,23 @@ final class CamTests {
                     Eyes.Pane q = panes(s).get("cluster");
                     yes(!panes(s).containsKey("center"), "只选了仪表，中控也弹了");
                     eq(c.target("cluster").id, q.display);
-                    // 原厂一直在最上面的灯：READY、P、挡位那一排，右边的灯光、左下的 EV、右下的条纹
-                    for (int[] k : new int[][]{{449, 148}, {597, 105}, {957, 97}, {1348, 149}, {1722, 268}, {234, 568}, {1682, 520}})
+                    // 中间那一块（自带模板的画面都在那里）不伸进去，选了“大”也只伸一点；也不跑到玻璃看不见的地方
+                    int in = side == 2 ? q.x + q.w - 612 : 1302 - q.x;
+                    yes(z < 2 ? in <= 0 : in > 0 && in < 80, z + " 号伸进中间 " + in);
+                    yes(q.x >= 143 && q.x + q.w <= 1760 && q.w >= 370, "出了玻璃 " + q.x + "，" + q.w);
+                    // 原厂一直在最上面的灯：READY、P、挡位那一排、左下的 EV。右边那几盏小的会压在画面上，照样看得见
+                    for (int[] k : new int[][]{{449, 148}, {597, 105}, {957, 97}, {1348, 149}, {234, 568}})
                         yes(k[0] < q.x || k[0] > q.x + q.w || k[1] < q.y || k[1] > q.y + q.h, "挡住了 " + k[0] + "," + k[1] + "：" + q.x + "," + q.y + " " + q.w + "×" + q.h);
+                }
+                // 仪表的画面里放着摄像头：选了“大”也不盖它
+                turn(s, 0);
+                await("收掉", 2000, () -> panes(s).isEmpty());
+                c.onUi(() -> { c.cams.spot("slot:cluster/a", c.target("cluster").id, "left", "", 340, 226); return null; });
+                for (int side : new int[]{2, 1}) {
+                    turn(s, side);
+                    await("弹到仪表", 2000, () -> panes(s).containsKey("cluster") && panes(s).get("cluster").cam.equals(side == 2 ? "q7" : "q5"));
+                    Eyes.Pane q = panes(s).get("cluster");
+                    yes(side == 2 ? q.x + q.w <= 612 : q.x >= 1302, "盖住了中间的摄像头 " + q.x + "，" + q.w);
                 }
                 s.quit();
             });

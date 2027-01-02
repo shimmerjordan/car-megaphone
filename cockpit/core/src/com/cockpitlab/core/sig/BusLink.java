@@ -92,17 +92,19 @@ final class BusLink implements Fdb.Sink, BusBody.Each {
 
     void close() { f.close(); }
 
-    /** 订还没订的。不要了的不退订，用不到了整个断开 */
-    void ask(List<Rule> want) throws IOException {
+    /** 订还没订的。不要了的不退订，用不到了整个断开。有新订的返回 true */
+    boolean ask(List<Rule> want) throws IOException {
+        boolean more = false;
         for (Rule r : want) {
             Id i = ids.get(r.sid());
             if (i.asked) continue;
-            i.asked = true;
+            i.asked = more = true;
             askedAt = h.up();
             int sn = f.ask(r.sid());
             synchronized (this) { sent.put(sn, i); }
             if (sent.size() % BATCH == 0) BusFeed.nap(10);
         }
+        return more;
     }
 
     /** 收一次，没有就等一小会儿。返回来没来东西 */

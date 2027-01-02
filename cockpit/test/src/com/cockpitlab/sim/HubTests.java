@@ -33,9 +33,11 @@ final class HubTests {
                 {"epb", "PRO", "broadcast 4,# {v}"}, {"epb", "CLST", "EPB = {v}"}, {"epb", "avasSvr", "EPB value:{v}", "spare"},
                 {"high", "PRO", "broadcast 5,# {v}"}, {"low", "avasSvr", "Beam value:{v}"},
                 {"volt", "PRO", "broadcast 6,# {v}"}, {"amp", "PRO", "broadcast 7,# {v}"}, {"output", "CLST", "pointer = {v}"},
-                {"w0", "PRO", "broadcast 8,# {v}"}, {"shown", "CLST", "shown = {v}"}, {"odo", "PRO", "broadcast 9,# {v}"}, {"odo", "CLST", "ODO = {v}", "spare"}}) {
+                {"w0", "PRO", "broadcast 8,# {v}"}, {"shown", "CLST", "shown = {v}"}, {"odo", "PRO", "broadcast 9,# {v}"}, {"odo", "CLST", "ODO = {v}", "spare"},
+                {"lampL", "CLST", "lamp left:{v}"}, {"lampR", "CLST", "lamp right:{v}"}}) {
             Map<String, Object> m = Json.map("what", s[0], "prog", s[1], "line", s[2]);
             if (s.length > 3) m.put("spare", true);
+            if (s[0].startsWith("lamp")) { m.put("on", "1+"); m.put("off", "0"); }
             if (s[0].equals("lever")) m.put("map", Json.map("0", "P", "5", "D", "6", "N", "7", "R"));
             l.add(m);
         }
@@ -98,6 +100,20 @@ final class HubTests {
                 r.say(2710, "PRO", "broadcast 1,0 55").is("speed", 55.0);
                 // 不认识的、离谱的，就当没有这一行
                 r.say(2720, "PRO", "broadcast 1,0 9999").is("speed", 55.0);
+            });
+            g.test("转向灯：灭了 0.9 秒才算关；双闪关的时候两边一起算，不会漏出一边；漏了一行也认得出换了边", () -> {
+                Rig r = new Rig();
+                r.say(1000, "CLST", "lamp left:1").is("turn", 2.0);
+                r.say(1340, "CLST", "lamp left:0").say(1899, "PRO", "别的").is("turn", 2.0);
+                r.say(1900, "PRO", "别的").is("turn", 0.0);
+                // 两边先后差一毫秒
+                r.say(5000, "CLST", "lamp left:1").say(5001, "CLST", "lamp right:1").is("turn", 3.0);
+                r.say(5340, "CLST", "lamp left:0").say(5340, "CLST", "lamp right:0");
+                for (int t = 5350; t < 5901; t++) r.say(t, "PRO", "别的").is("turn", 3.0);
+                r.say(5901, "PRO", "别的").is("turn", 0.0);
+                // 打着左转改打右转，左边灭的那一行没听到
+                r.say(9000, "CLST", "lamp left:1").say(9710, "CLST", "lamp right:1").say(9900, "PRO", "别的").is("turn", 1.0);
+                r.say(10050, "CLST", "lamp right:0").say(10420, "CLST", "lamp right:1").is("turn", 1.0);
             });
             g.test("变得慢的：前面的没跟上才改听后面的；后备的可能写得早，多等一会儿", () -> {
                 Rig r = new Rig();

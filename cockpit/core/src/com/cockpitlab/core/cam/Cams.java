@@ -657,10 +657,12 @@ public final class Cams implements Eyes.Back, Around.Host {
             if (x != null) {
                 int z = (int) Json.num(s, "turnSize", 1);
                 Eyes.Look k = look(x.id).with(Json.str(s, "turnView", ""));
-                if (!at.equals(Eyes.CLUSTER) && !cover && room != null && eyes.missing(false) == null)
-                    w.put(Eyes.CENTER, pane(Eyes.CENTER, x, name(seat), k, -1, onCenter(pos, z, aspect(x), room[0], room[1])));
+                if (!at.equals(Eyes.CLUSTER) && !cover && room != null && eyes.missing(false) == null) {
+                    int[] r = onCenter(pos, z, aspect(x), room[0], room[1]);
+                    if (!seen(seat, r)) w.put(Eyes.CENTER, pane(Eyes.CENTER, x, name(seat), k, -1, r));
+                }
                 Platform.Screen q = at.equals(Eyes.CENTER) ? null : cluster();
-                if (q != null) w.put(Eyes.CLUSTER, pane(Eyes.CLUSTER, x, name(seat), k, q.id, onCluster(pos, z, aspect(x), q.w, q.h)));
+                if (q != null) w.put(Eyes.CLUSTER, pane(Eyes.CLUSTER, x, name(seat), k, q.id, onCluster(pos, z, aspect(x), q.w, q.h, filled(q.id))));
             }
         }
         String who = watching();
@@ -671,6 +673,16 @@ public final class Cams implements Eyes.Back, Around.Host {
         }
         return w;
     }
+
+    /** 中控正开着的那一页里，这一侧已经有差不多大的一块：不用再弹一个盖在上面。点了“试一下”的照弹 */
+    private boolean seen(String seat, int[] r) {
+        if (c.pf.up() < tryEnd && trying != TurnCam.NONE) return false;
+        for (Spot p : spots.values()) if (p.display == 0 && p.seat.equals(seat) && p.w * (double) p.h > r[2] * (double) r[3] * .6) return true;
+        return false;
+    }
+
+    /** 这块屏的画面里已经放着摄像头 */
+    private boolean filled(int display) { for (Spot p : spots.values()) if (p.display == display && p.w > 0) return true; return false; }
 
     private static Eyes.Pane pane(String where, Eyes.Cam x, String title, Eyes.Look k, int display, int[] r) {
         return new Eyes.Pane(where, Eyes.CAM, x.id, title, k, display, r[0], r[1], r[2], r[3]);
@@ -694,11 +706,15 @@ public final class Cams implements Eyes.Back, Around.Host {
         return new int[]{x, Math.round(h * .13f), b[0], b[1]};
     }
 
-    /** 仪表上：躲开原厂那几盏一直在最上面的灯。它们的位置按 1920×720 记的 */
-    static int[] onCluster(String pos, int size, double aspect, int w, int h) {
+    /**
+     * 仪表上，按 1920×720 记的。靠边放就贴着玻璃看得见的边，不伸进中间那一块（612 到 1302，自带模板的画面都在那里）；
+     * 选了“大”会伸进去一点，可那里要是已经放着摄像头，就不盖它。右边原厂那几盏小灯一直在最上面，盖不住它们
+     */
+    static int[] onCluster(String pos, int size, double aspect, int w, int h, boolean filled) {
         double k = w / 1920.0;
-        int[] b = box(new int[]{280, 340, 396}[in(size)] * k, aspect, 540 * k);
-        int x = (int) Math.round(pos.equals("left") ? 240 * k : pos.equals("right") ? 1674 * k - b[0] : (w - b[0]) / 2.0);
+        boolean mid = pos.equals("mid");
+        int[] b = box(new int[]{280, 340, 396}[in(size)] * k, aspect, (mid ? 540 : filled || in(size) < 2 ? 450 : 528) * k);
+        int x = (int) Math.round(mid ? (w - b[0]) / 2.0 : pos.equals("left") ? 150 * k : 1756 * k - b[0]);
         return new int[]{x, (int) Math.round(556 * h / 720.0) - b[1], b[0], b[1]};
     }
 

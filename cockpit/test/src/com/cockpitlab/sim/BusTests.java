@@ -176,6 +176,8 @@ final class BusTests {
         boolean goes(String way) { return way.equals(way()) && b.links() == 1; }
         /** 在哪个服务订了哪些编号 */
         List<String> subs(int k) { return b.asked.stream().filter(x -> x.startsWith(k + " ")).map(x -> x.split(" ")[1]).toList(); }
+        /** 最近一次连上以后，在信号服务订了哪些 */
+        List<String> last() { List<String> l = subs(2); return l.subList(Math.max(0, l.lastIndexOf(ENG)), l.size()); }
 
         /** 点“再试” */
         void again() throws Exception { c().onUi(() -> { c().sources().get(BusFeed.LABEL).go.run(); return null; }); }
@@ -348,7 +350,7 @@ final class BusTests {
                     eq(n, r.b.asked.size());
                     r.need("slow");
                     r.await("水温", 5000, () -> r.live("coolant") == 82.5);
-                    List<String> l = r.subs(2).subList(r.subs(2).lastIndexOf(ENG), r.subs(2).size());
+                    List<String> l = r.last();
                     yes(l.contains(OIL) && !l.contains(RPM) && !l.contains(PEDAL) && !l.contains(SOC), "订的不对 " + l);
                     r.stays("没有转速", 600, () -> Double.isNaN(r.rpm()) && Double.isNaN(r.live("pedal")));
                     n = r.b.asked.size();
@@ -385,6 +387,39 @@ final class BusTests {
                     r.reads();
                     yes(r.goes(ASK), "断开过");
                     eq(71, r.c().truth.num(Sig.SOC, r.c().pf.up()));
+                }
+            });
+            g.test("日志接着，可留着的那些里没有胎压：从总线上问一次就有，一样订一次；日志写了就听日志的；一直在变的不问", () -> {
+                try (Rig r = new Rig(x -> x.car.put("soc", 71.0))) {
+                    r.reads();
+                    r.cast("slow");
+                    long n = r.subs(2).stream().filter(ENG::equals).count();
+                    r.drop();
+                    r.await("重新订了", 9000, () -> r.subs(2).stream().filter(ENG::equals).count() > n && r.last().contains(OIL));
+                    r.car.putAll(Map.of("tp0", 155 * 1.3725, "tp1", 154 * 1.3725, "tp2", 157 * 1.3725, "tp3", 255 * 1.3725, "tt0", 9.0));
+                    Hub h = r.c().hub();
+                    String tyre = "" + h.car().bus.stream().filter(x -> x.what == What.tp0).findFirst().orElseThrow().sid();
+                    r.stays("旧日志没看完，先不问", 600, () -> !r.last().contains(tyre));
+                    // 旧日志看完了，里面只有电量
+                    Rule soc = h.car().lines.stream().filter(x -> x.what == What.soc).findFirst().orElseThrow();
+                    h.caughtUp(-1, r.c().pf.up(), List.of());
+                    h.log(soc, new double[]{64, Double.NaN, Double.NaN, Double.NaN}, -1, r.c().pf.up(), false);
+                    r.await("四个轮子", 3000, () -> r.has("tp0", 212.7, .1) && r.has("tp1", 211.4, .1) && r.has("tp2", 215.5, .1) && r.live("tt0") == 9);
+                    yes(Double.isNaN(r.live("tp3")), "255 是没有数 " + r.live("tp3"));
+                    List<String> l = r.last();
+                    eq(l.size(), new HashSet<>(l).size());
+                    yes(!l.contains(SOC), "电量日志里有，不用问 " + l);
+                    for (Rule x : h.car().bus) if (x.what.fast && x.spare && x.what != What.accel) yes(!l.contains("" + x.sid()), x.what.name() + " 一直在变，不该问");
+                    // 日志写了，听日志的；总线上还是原来那个数，不抢回去
+                    Rule tp = h.car().lines.stream().filter(x -> x.what == What.tp0).findFirst().orElseThrow();
+                    h.log(tp, new double[]{240, Double.NaN, Double.NaN, Double.NaN}, -1, r.c().pf.up(), false);
+                    r.await("听日志的", 1000, () -> r.live("tp0") == 240);
+                    r.pass(2700);
+                    eq(240.0, r.live("tp0"));
+                    // 后来真的变了，日志没跟上，才听总线的
+                    r.car.put("tp0", 180 * 1.3725);
+                    r.until("跟着变", () -> r.has("tp0", 247.1, .1) || r.live("tp0") == 240);
+                    eq(1, r.b.links());
                 }
             });
             g.test("变速箱油温在两格之间来回跳：不跟着跳；真的变了，过两秒就换；差得多马上换", () -> {

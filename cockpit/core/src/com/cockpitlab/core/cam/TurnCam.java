@@ -3,8 +3,11 @@ package com.cockpitlab.core.cam;
 /** 打转向时该看哪一边。双闪两边都亮，哪边也不看。 */
 public final class TurnCam {
     public static final int NONE = 0, RIGHT = 1, LEFT = 2, BOTH = 3;
-    /** 打双闪时两边的灯不是同时报上来的，先报的那一下不能当成打转向 */
-    private static final long SETTLE = 120;
+    /**
+     * 打双闪时两边的灯是一行一行报上来的，先报的那一下不能当成打转向。实车录像里两行写在同一毫秒，另一个程序再晚 4 到 23 毫秒说一遍；
+     * 等得越久，小窗出来得越晚
+     */
+    private static final long SETTLE = 40;
 
     private int now;
     private long since, until;
