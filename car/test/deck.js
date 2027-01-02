@@ -268,7 +268,10 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await open('set'); await item('car'); await mark();
       await to('cluster'); await mark();
       check(await kept() === 'set', '换走的页先留着', await kept());
-      const a = await count('state'); await sleep(2500); const n = await count('state') - a; check(n > 0 && n < 4, '留着的不再问车机，只有正看着的在问', '2.5 秒问了 ' + n + ' 次');
+      /* 电脑上没有显卡，第一次画车要好几秒，这几秒里什么都轮不到：画出来了再数 */
+      await wait(`(function(w){return w&&w.stage&&w.stage.car&&w.stage.car.drawn})(V&&V.win())`);
+      const tally = `window.__asks=[];(function(a){Bridge.ask=function(n,t){if(/"state"/.test(t))__asks.push(Math.round(performance.now()));return a.call(this,n,t)}})(Bridge.ask);1`; await hid('set', tally); await inn(tally);
+      const busy = await wait('__asks.length>2'), asks = await inn('__asks'); check(busy && asks[2] - asks[0] > 1900 && !await hid('set', '__asks.length'), '留着的不再问车机，只有正看着的在问，一秒一次', asks.join());
       await hid('set', `call({act:'state'}).then(function(r){window.__got=r.say[0]});1`); check(await till(`DK.kept[0].contentWindow.eval('window.__got')!=null`), '它以前问的，答复还是回到它自己那里');
       check(await wait(`(function(){var v=V&&V.win(),c=v&&v.document.querySelector('canvas');return c&&c.width>100})()`), '仪表的大图在画');
       await inn(`window.__r=0;(function(o){window.requestAnimationFrame=function(f){__r++;return o(f)}})(requestAnimationFrame);1`); await sleep(1000); const r = await inn('__r'); check(r < 3, '放着不动，不让浏览器每一帧都醒', '一秒 ' + r + ' 次');
