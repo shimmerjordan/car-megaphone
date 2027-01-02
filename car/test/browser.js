@@ -1730,7 +1730,7 @@ const STEPS = {
     await tap(doing('bugCar')); await tap(doing('bugChoose:0:3')); await tap(doing('bugChoose:1:1')); await tap(doing('close'));
     check(/24 款坦克 500/.test(await text('.detail')) && !await js('__mock.d.told'), '可选填实际车型、动力，尚未发送');
     await js('bugCar=[0,0,0];V.setup.paint()');
-    check(await js(`document.querySelectorAll('.detail .pick button').length`) === 12 && /点一个最接近的，就会连同日志发给作者/.test(await text('.detail')) && /不含录音和密钥/.test(await text('.detail')) && !await js('__mock.d.told'), '上报问题：写明点了就发、日志里有什么，没点之前什么都不发');
+    check(await js(`document.querySelectorAll('.detail .pick button').length`) === 12 && /点一个最接近的，就会连同日志发给作者/.test(await text('.detail')) && (await text('.detail')).includes(await js('LOGS')) && /包含.+不收集录音.+密码/.test(await js('LOGS')) && !await js('__mock.d.told'), '上报问题：写明点了就发、日志里有什么，没点之前什么都不发');
     await tap(doing('bugGo:1'));
     await sleep(60);
     check(/约半分钟/.test(await js(`document.querySelector('#sheet').textContent`)), '点了写着正在打包');
