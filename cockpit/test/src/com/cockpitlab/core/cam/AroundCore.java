@@ -388,6 +388,8 @@ public final class AroundCore {
 
         private void did(String s) { did.append(did.length() == 0 ? "" : " ").append(s).append('@').append((t - 1000000) / 100 / 10.0); }
         String did() { String s = did.toString(); did.setLength(0); return s; }
+        /** 只要开和停，不要“看一眼” */
+        String acts() { return did().replaceAll("看@[0-9.]+ ?", "").trim(); }
         /** 到现在开了几次、停了几次 */
         int count(String what) { return did.toString().split(what, -1).length - 1; }
     }
@@ -784,14 +786,16 @@ public final class AroundCore {
             eq("", h.did());
             h.deaf = 3;
             h.run(600000);
-            eq("停0@48.0 开1@48.1", h.did());
+            // 放着的那一路，一分钟看一眼是不是自己没了
+            yes(h.count("看") == 9, "看了 " + h.count("看") + " 次");
+            eq("停0@48.0 开1@48.1", h.acts());
             yes(h.p.alive(1, h.t), "别的路也没有画面");
             h.deaf = 0;
             h.run(200000);
-            eq("", h.did());
+            eq("", h.acts());
             h.p.leave(1, h.t);
             h.run(10000);
-            eq("停1@850.0 停0@852.5", h.did());
+            eq("停1@850.0 停0@852.5", h.acts());
             yes(!h.p.busy(), "还有事");
             // 后开的停不掉：隔 25 秒、1 分钟、2 分钟、5 分钟再请
             h = new Hand();
@@ -885,6 +889,71 @@ public final class AroundCore {
             yes(h.p.alive(0, h.t) && h.p.alive(1, h.t), "没恢复");
         });
 
+        g.test("原厂用完，有一路停着还没接上：先不开别的。它接上了马上开，接不上就停干净、歇够了再开", () -> {
+            for (boolean back : new boolean[]{true, false}) {
+                Hand h = new Hand();
+                h.p.join(3, h.t);
+                h.run(20000);
+                h.p.factory(true, h.t);
+                h.still[3] = h.t;
+                h.run(5000);
+                h.p.join(2, h.t);
+                h.did();
+                h.p.factory(false, h.t);
+                h.run(2500);
+                eq("", h.did());
+                if (back) h.still[3] = Hand.AGES;
+                h.run(back ? 400 : 60000);
+                eq(back ? "开2" : "停3 开2 开3", h.did().replaceAll("@[0-9.]+", ""));
+                yes(h.run(5000).p.alive(2, h.t) && h.p.alive(3, h.t), "没有都好");
+            }
+        });
+        g.test("准备开的那一会儿，别的哪一路没了声响、看的人走了、原厂用起来了：先不开", () -> {
+            Hand h = new Hand();
+            h.p.join(3, h.t);
+            h.run(20000);
+            h.p.join(2, h.t);
+            yes(h.p.ready(2, h.t) && !h.p.ready(1, h.t), "没人看的也说能开，或者该开的不让开");
+            yes(!h.p.ready(2, h.t + 400), "第 3 路 0.4 秒没有画面了，还去开第 2 路");
+            h.p.factory(true, h.t);
+            yes(!h.p.ready(2, h.t), "原厂用着，还去开");
+        });
+        g.test("一路崩了，另一路正好也没了：说不清谁先，也歇够了再开", () -> {
+            Hand h = new Hand();
+            h.p.join(3, h.t);
+            h.run(20000);
+            h.crash = 1 << 2;
+            h.p.join(2, h.t);
+            h.run(700);
+            h.crash = 0;
+            long from = h.t;
+            h.did();
+            h.die(3);
+            h.run(16000);
+            eq("", h.did());
+            h.run(12000);
+            yes(h.p.alive(2, h.t) && h.p.alive(3, h.t), "歇够了也没开：" + h.did());
+        });
+        g.test("停不掉的后来自己没了：看得出来，再开它就是新的，要停马上能停", () -> {
+            Hand h = new Hand();
+            h.p.join(3, h.t);
+            h.run(5000);
+            h.p.join(2, h.t);
+            h.run(20000);
+            h.deaf = 1 << 3;
+            h.still[3] = h.still[2] = h.t;
+            h.run(60000);
+            yes(h.there.contains(3), "不该停得掉");
+            h.there.remove((Integer) 3);
+            h.deaf = 0;
+            h.run(200000);
+            yes(h.p.alive(2, h.t) && h.p.alive(3, h.t), "没有都好：" + h.did());
+            h.p.leave(2, h.t);
+            h.p.leave(3, h.t);
+            h.p.stay(false);
+            h.run(15000);
+            yes(h.there.isEmpty() && !h.p.dirty(), "没停干净" + h.there);
+        });
         g.test("原厂用了又用（低速打转向）：只是热着的等它消停十秒，有人等着看的一秒半就来", () -> {
             Hand h = new Hand();
             h.p.warm(0, true, h.t);
@@ -1061,6 +1130,9 @@ public final class AroundCore {
             eq("停0@23.0", h.did());
         });
 
+        g.test("乱来五百场：谁来看，哪一路崩、停住、停不掉，原厂什么时候用，登录断不断，都随便。实车上那几样忌讳一样不碰，闹完了自己都好，关了都停干净", () -> {
+            for (long s = 1; s <= 500; s++) { String r = AroundStorm.run(s); yes(r == null, r); }
+        });
         g.test("退出：不管谁在看，都停，一路一路来；停手的时候也停", () -> {
             Hand h = new Hand();
             h.p.join(0, h.t);

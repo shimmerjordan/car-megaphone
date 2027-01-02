@@ -23,6 +23,8 @@ final class AroundPlan {
     static final long STAY = 600000, COOL = 3000;
     /** 开始以后多久还没有画面算没成；多久没有新的一张算停住了；多久算断了 */
     static final long FIRST = 8000, STILL = 1000, SILENT = 3000;
+    /** 画面 33 毫秒一张，这么久没有来，多半是停住了 */
+    private static final long HICCUP = 300;
     /** 两次开始之间至少隔多久；上一路还没有画面，最多等它多久，头一路要等到有画面；停过、崩过以后歇多久；退出时来不及，歇得短一点 */
     static final long GAP = 2200, TURN = 4000, REST = 2500, HURRY = 1000;
     /** 崩了多久以后才能再开。实车上 13.3 秒还不行，16.3 秒就行了 */
@@ -68,13 +70,15 @@ final class AroundPlan {
         long asked = NEVER;
         /** left、cooled 是什么时候没人看、不用热着的；录到 until 该换新的了，最晚到 gone 它自己也录完了；again 以前不去开它，off 以前不去停它 */
         long left = NEVER, cooled = NEVER, begun = NEVER, until, gone, seen, again, off;
+        /** 停不掉的，再去看它是不是自己没了，不早于这时候 */
+        long peek = NEVER;
         /** 崩过，这以前不能开它；什么时候坏的 */
         long sore = NEVER, lost = NEVER;
         /** 连着几次没成；请了几次都停不掉 */
         int tries, deaf;
         String why;
         boolean wanted() { return users > 0 || warm; }
-        boolean live(long t) { return on && alive && t - seen <= STILL; }
+        boolean live(long t) { return on && alive && !excused && t - seen <= STILL; }
         /** 程序在那边跑着。请它停不理、画面也没有的，当它不在 */
         boolean there() { return runs && (deaf == 0 || on); }
         /** 程序还在，画面没了：停住了的，上次留下的；其中请它停也不理的 */
@@ -86,9 +90,8 @@ final class AroundPlan {
     /** 开过几次了；最近开的是哪一路；最近断的是哪一路，什么时候 */
     private int opened, last = -1, broke = -1;
     private long brokeAt = NEVER;
-    /** 这以前不动：刚停过、崩过；硬件像是被拖住了；登录不进去。raw 以前不开，停可以停；whole 是因为几路停住过，不是因为崩了 */
+    /** 这以前不动：刚停过、崩过；硬件像是被拖住了；登录不进去。raw 以前不开，停可以停：几路停住过，刚都停掉 */
     private long hush = NEVER, pause = NEVER, door = NEVER, raw = NEVER;
-    private boolean whole;
     /** 几路要一起重开，正在一路一路停；有几路停住过，都停掉以后要多歇一会儿；上次是什么时候这样做的 */
     private boolean anew, tired;
     private long redone = NEVER;
@@ -130,6 +133,7 @@ final class AroundPlan {
         unsure = false;
         for (One o : all) if (!o.on) o.runs = false;
         for (int i : l) { One o = all[i]; o.runs = o.dirty = true; o.no = ++opened; }
+        for (One o : all) if (!o.runs && o.deaf > 0) { o.deaf = 0; o.off = NEVER; }
     }
 
     synchronized void join(int i, long t) {
@@ -200,7 +204,7 @@ final class AroundPlan {
     /** 来画面了。返回 true 表示是开始以后、停住以后的头一张 */
     synchronized boolean heard(int i, long t) {
         One o = all[i];
-        boolean still = t - o.seen > STILL;
+        boolean still = o.excused || t - o.seen > STILL;
         o.seen = t;
         // 当它断了，还没去停，它自己又好了：接着用
         if (!o.on && o.runs && !o.ending && !quit && o.wanted()) { o.on = true; o.alive = false; }
@@ -213,12 +217,21 @@ final class AroundPlan {
         return true;
     }
 
+    /** 那边有这一路的文件了，程序还没开。最晚到 gone 就不用管了 */
+    synchronized void soil(int i, long gone) { all[i].dirty = true; all[i].gone = gone; }
+
+    /** 准备好了，真要开的那一下再看一眼：这一会儿里，原厂可能刚开始用，看的人可能走了，开着的哪一路可能刚停住 */
+    synchronized boolean ready(int i, long t) {
+        for (One o : all) if (o.on && (o.excused || o.alive && t - o.seen > HICCUP)) return false;
+        return !used && !quit && all[i].wanted();
+    }
+
     /** 马上就要叫它开始：从这时候起，那边可能有我们的程序，最晚到 gone */
     synchronized void touch(int i, long gone) {
         One o = all[i];
         if (!o.runs) o.no = ++opened;
-        o.runs = o.dirty = true;
-        o.gone = gone;
+        o.runs = true;
+        soil(i, gone);
     }
 
     /** 已经叫它开始了，最多录 life 毫秒 */
@@ -228,6 +241,9 @@ final class AroundPlan {
         o.alive = o.excused = o.ending = false;
         o.begun = o.seen = t;
         o.until = t + life;
+        // 停不掉的是上一个，不是它
+        o.deaf = 0;
+        o.off = NEVER;
         touch(i, o.until + 60000);
         last = i;
     }
@@ -246,11 +262,8 @@ final class AroundPlan {
         broken(i, why, t);
     }
 
-    /** 这一路崩了，不是自己好好退出的 */
-    synchronized void crashed(int i, long t) {
-        all[i].sore = t + SORE;
-        if (count() == 0) { raw = Math.max(raw, t + SORE); whole = false; }
-    }
+    /** 这一路在 t 崩了，不是自己好好退出的 */
+    synchronized void crashed(int i, long t) { all[i].sore = Math.max(all[i].sore, t + SORE); }
 
     /** 登录断了，程序跟着没了：不算它没成。也是被掐断的，歇一下再开 */
     synchronized void cut(int i, String why, long t) {
@@ -274,7 +287,6 @@ final class AroundPlan {
         if (killed) hush(t + (quit ? HURRY : REST));
         if (!tired || count() > 0) return;
         raw = Math.max(raw, t + SORE);
-        whole = true;
         tired = false;
     }
 
@@ -382,8 +394,14 @@ final class AroundPlan {
         if (!anew && !quit && n > 1 && due(old, t, watched(t))) anew = true;
         if (anew && n > 0) { i = newest(false); return t < all[i].off ? null : stop(i, t); }
         anew = false;
-        // 停不掉的，隔一阵再请它停一次。它要是最早开的，得等别的都停了
-        for (i = 0; i < N; i++) if (all[i].stone() && t >= all[i].off && (n == 0 || all[i].no > all[old].no)) return stop(i, t);
+        // 停不掉的，隔一阵再请它停一次。它要是比别的开得早，得等别的都停了，先只看它是不是自己没了
+        for (i = 0; i < N; i++) {
+            One o = all[i];
+            if (!o.stone() || t < call(o, old)) continue;
+            if (old < 0 || o.no > all[old].no) return stop(i, t);
+            o.peek = t + of(DEAF, o.deaf);
+            return new Job(Job.LOOK, i);
+        }
         if (bad < 0 && !quit && !halted(t)) {
             i = first(t);
             if (i == WAIT) return null;
@@ -395,6 +413,9 @@ final class AroundPlan {
         for (i = 0; i < N; i++) if ((i != old || n == 1) && due(i, t, all[i].users > 0)) return stop(i, t);
         return null;
     }
+
+    /** 停不掉的那一路，什么时候再去请它停，或者看它一眼 */
+    private long call(One o, int old) { return old < 0 || o.no > all[old].no ? o.off : Math.max(o.off, o.peek); }
 
     private Job stop(int i, long t) {
         One o = all[i];
@@ -421,16 +442,23 @@ final class AroundPlan {
         return all[last].alive ? ms < GAP : ms < TURN || count() == 1;
     }
 
-    /** 有哪一路本来有画面，刚停住：还不知道是不是坏了，先别开新的 */
-    private boolean halted(long t) { for (One o : all) if (o.on && o.alive && !o.live(t)) return true; return false; }
+    /** 有哪一路本来有画面，刚停住；原厂用完了，正等它接上：还不知道是不是坏了，先别开新的 */
+    private boolean halted(long t) { for (One o : all) if (o.on && (o.excused || o.alive && !o.live(t))) return true; return false; }
 
     private static final int NONE = -1, WAIT = -2;
 
     /** 有人要，还没开着 */
     private boolean waited() { for (One o : all) if (o.wanted() && !o.on) return true; return false; }
 
+    /** 刚崩过，歇到什么时候。那边一路也没在跑，就等崩过的都歇够：分不清崩的时候还有没有别的在跑，早开了整台车机会卡住 */
+    private long rested(One o) {
+        long s = o.sore;
+        if (count() == 0) for (One x : all) s = Math.max(s, x.sore);
+        return Math.max(s, raw);
+    }
+
     /** 什么时候才能开它 */
-    private long from(One o) { return Math.max(o.again, Math.max(o.sore, raw)); }
+    private long from(One o) { return Math.max(o.again, rested(o)); }
 
     /** 该开哪一路，没有是 NONE。有人等着看的马上要再试，热着的就先让一让，是 WAIT */
     private int first(long t) {
@@ -492,9 +520,9 @@ final class AroundPlan {
     /** 正在停手，为什么；没有是 null */
     synchronized String held(long t) { return t < pause && !quit ? jam : null; }
     /** 停住的不止一路，正在一路一路停掉、歇着，要一起重开 */
-    synchronized boolean anew(long t) { return anew || tired || whole && t < raw; }
+    synchronized boolean anew(long t) { return anew || tired || t < raw; }
     /** 刚崩过，这一路还要歇着 */
-    synchronized boolean sore(int i, long t) { return t < Math.max(all[i].sore, raw); }
+    synchronized boolean sore(int i, long t) { return t < rested(all[i]); }
     /** 录像程序再也起不来了，只有重启车机 */
     synchronized boolean dead(long t) { return mute >= DUMB && t - muteAt > DEAD && !living(t); }
 
@@ -502,7 +530,8 @@ final class AroundPlan {
     synchronized boolean free(long t) {
         if (used || anew || unsure && tidy < t) return false;
         long from = Math.max(Math.max(hush, pause), Math.max(door, last < 0 ? NEVER : all[last].begun + GAP));
-        for (One o : all) if (o.sick() || o.stone() && o.off < t || !o.runs && o.wanted() && Math.max(from, from(o)) < t) return false;
+        int old = oldest();
+        for (One o : all) if (o.sick() || o.stone() && call(o, old) < t || !o.runs && o.wanted() && Math.max(from, from(o)) < t) return false;
         return true;
     }
 
