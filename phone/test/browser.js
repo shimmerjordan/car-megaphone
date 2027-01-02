@@ -930,7 +930,7 @@ const STEPS = {
     check(!bad.length, '六步都放得下 ' + bad.join('，'));
     check(await js('goBack()') === true && await step() === 5, '返回键退一步');
     await tap(next); await tap(doing('guide:end')); await sleep(200); check(await step() === 0 && await js('__phone.d.guided'), '看完记下来');
-    check(await till(`/有新版/.test(document.querySelector('#sheet').textContent)&&document.querySelector('#mask').className==='show'`), '看完才问要不要更新');
+    check(await till(`/有新版/.test(document.querySelector('#sheet').textContent)&&document.querySelector('#mask').classList.contains('show')`), '看完才问要不要更新');
     await go('http://127.0.0.1:' + HTTP + '/?guide=1&wrong=1&theme=light', '#guide.show'); await sleep(300); await shot('guide-wrong');
     check(/装错了/.test(await text('#guide h1')) && /请换成车机端/.test(await G()), '手机端装到车机上：直接说装错了');
     const light = await bar();
