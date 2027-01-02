@@ -32,7 +32,7 @@ const Live = (function () {
   /* 连接方式。least 是最快隔多久问一次，HUD 上只有字，可以慢些 */
   me.connect = function (url, least) {
     let own = null; try { own = parent !== window && parent.liveData; } catch (e) { own = null; } if (own) { me.mode = own.mode; me.pull = () => {}; own.join(me.apply); addEventListener('pagehide', () => own.leave(me.apply)); return; }
-    /* 问一次要隔着进程跑一趟，两头都费。有数在变就问得勤，问来的都没变就一次比一次晚。外面也靠这个知道画面还活着，三秒没问会收掉重开，所以再闲也不停 */
+    /* 问一次要隔着进程跑一趟，两头都费。有数在变就问得勤，问来的都没变就一次比一次晚。外面也靠这个知道画面还活着，两秒没问会先把屏擦掉，所以再闲也不停 */
     if (window.Bridge && Bridge.pull) { me.mode = 'car'; let asked = 0, gap = least = Math.max(FASTEST, least || 0); me.pull = () => { const t = performance.now(); if (t - asked < gap) return; asked = t; const s = Bridge.pull(me.seq); gap = s && me.apply(JSON.parse(s)) ? Math.max(least, Math.min(gap, 110) * .9) : Math.min(SLOWEST, gap * 1.25); }; return; }
     me.mode = 'web'; me.pull = () => {};
     /* 仿真页面里几块屏共用一条连接：浏览器对同一个地址最多开六条 */

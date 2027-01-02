@@ -247,7 +247,8 @@ final class WebOut extends Binder implements Shown, ServiceConnection {
                 try { c.stat(out, Json.parseObj(stat)); } catch (Json.ParseError e) { if (!odd) note("画面报的情况看不懂：" + stat); odd = true; }
                 return true;
             case Wire.LOG: note(d.readString()); return true;
-            case Wire.VEIL: veiled = true; return true;
+            // 擦要零点几秒，说的时候可能已经又动了
+            case Wire.VEIL: veiled = SystemClock.uptimeMillis() - seen > 1500; return true;
             case Wire.CAM: {
                 final String slot = d.readString();
                 if (d.readInt() == 0) { ui.post(() -> eyes.lose(slots() + slot)); return true; }

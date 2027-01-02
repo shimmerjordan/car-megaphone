@@ -11,7 +11,7 @@ Soft.probe(function () {
   let fixed = null; const sample = () => { const a = Live.at, b = Live.step, on = Live.demoOn, sc = Live.scene; Live.demo(true, 'drive'); Live.at = 26; Live.step = .1; for (let i = 0; i < 12; i++) Live.frame(); fixed = Object.assign(JSON.parse(JSON.stringify(Live.D)), {pw: Object.assign({}, Live.D.pw), light: {c: 'green', s: 12, dir: 1, wait: 0}}); Live.at = a; Live.step = b; Live.demo(on, sc); Live.frame(); };
   if (edit) window.tile = (c, it, skin, col) => { if (!fixed) sample(); const g = c.getContext('2d'), k = Math.min(c.width / it.w, c.height / it.h); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.setTransform(k, 0, 0, k, (c.width - it.w * k) / 2, (c.height - it.h * k) / 2); try { Parts.draw(g, it, fixed, skin, col, st); } catch (e) { /* 画不出来就空着 */ } };
   if (edit) window.moving = () => st.moving();
-  /* 停着没事时一秒看十次，不看的预览一秒四次。数据要一直取，断了三秒外面会当这一页死了 */
+  /* 停着没事时一秒看十次，不看的预览一秒四次。数据要一直取，断了两秒外面会当这一页停了，先把屏擦掉 */
   let late = 0, soon = 0; const next = () => { clearTimeout(late); cancelAnimationFrame(soon); const ms = window.held ? 250 : edit ? window.calm || 0 : st.idle && !still ? 100 : 0; if (ms > 20) late = setTimeout(tick, ms); else soon = requestAnimationFrame(tick); };
   /* 这块屏灭了、又亮了，车机那边来说一声。灭着的时候什么都不做：不取数、不画，视频和摄像头也收掉。
      整页也藏起来：屏一亮，系统先把最后那张原样摆出来，旧车速不能露面，等画好了新的再显 */
