@@ -1196,10 +1196,13 @@ function moveSheet(ask) {
 /** 下好了、但要人点安装：手上没事就翻到那一页 */
 window.showUpdate = function () { wantUp = true; popUp(); };
 
+/** 开着车，或者正在看行车影像。自己弹出来的都先等着，停好了、换了页再弹：会盖住画面 */
+function eyesBusy() { return S.moving || tab === 'deck' && DK.at === 'eyes'; }
+
 /** 有新版要问、要请人换新安装包，等手上没事了再弹。先问新版 */
 var wantUp = false, sheetAt = 0, touchAt = 0;
 function popUp() {
-  if (!S || GD.on || !wantUp && !S.ask && !S.move || sheetPaint || press || drag || S.talk.on || S.now || S.rec.state === 'rec' || Date.now() - touchAt < 1200) return;
+  if (!S || GD.on || !wantUp && !S.ask && !S.move || sheetPaint || press || drag || S.talk.on || S.now || S.rec.state === 'rec' || eyesBusy() || Date.now() - touchAt < 1200) return;
   if (!wantUp && !S.ask) { if (!S.song && !S.inside && !(S.rev && S.rev.on)) moveSheet(true); return; }
   var ask = !wantUp;
   wantUp = false;

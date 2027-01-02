@@ -342,6 +342,7 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       check(s && Math.abs(s.x - c[0]) < 12 && Math.abs(s.y - c[1]) < 12 && Math.abs(s.w - c[2]) < 24 && Math.abs(s.h - c[3]) < 24, '画面垫的位置和格子对得上', JSON.stringify([s, c]));
       check(await inn(`getComputedStyle(document.body).backgroundColor`) === 'rgba(0, 0, 0, 0)' && await js(`/rgba\\(0, 0, 0, 0\\)|transparent/.test(getComputedStyle(document.querySelector('.dk')).backgroundColor)`), '格子底下是透的，看得到画面');
       check(/正在打开/.test(await word('.cam[data-v=q6]')), '画面没来以前写着正在打开');
+      await js(`__mock.up.ver='2.1';__mock.up.ask=true;refresh()`); await sleep(1500); await js('refresh()'); check(await js('S.ask&&!sheetPaint'), '正看着影像，有新版也不弹');
       await js(`deckEye('eye-front','');deckEye('eye-left','原车正在用，用完会自己接上');1`);
       check(await inn(`$('.cam[data-v=q6]').classList.contains('seen')&&!$('.cam[data-v=q6] span').textContent`) && /原车正在用/.test(await word('.cam[data-v=q7]')), '来了就不写字；没有的写为什么');
       await shot('deck-eyes');
@@ -369,7 +370,9 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await change(`S.cams.locked=true`); check(await wait(`!$('.cam')&&/车机重启了/.test($('.cams').textContent)`), '锁住了：说清楚为什么'); await shot('deck-eyes-locked');
       await press('.cams ' + on('camAgain')); check(await wait(`document.querySelectorAll('.cam').length===4`) && (await eyes()).length === 4, '点“再试一次”，接着要画面');
       check(/正在打开/.test(await word('.cam[data-v=q6]')), '以前有过画面的，重新从“正在打开”写起');
-      await js(`deckGo('set');1`); check(await till(`__mock.deck.eyes.length===0`), '离开这一页，摄像头马上放开');
+      await js(`__mock.d.moving=true;deckGo('set');1`); check(await till(`__mock.deck.eyes.length===0`), '离开这一页，摄像头马上放开');
+      await sleep(1400); await js('refresh()'); check(await js('S.ask&&S.moving&&!sheetPaint'), '开着车，换了页也不弹');
+      await js(`__mock.d.moving=false;refresh()`); check(await till(`sheetKind==='update'&&/有新版 2.1/.test($('#sheet').textContent)`), '停下来再弹'); await js('goBack();1'); check(await till(`!sheetPaint&&!S.ask`), '忽略了就不再弹');
       await open('eyes', 'S.cams.ring=null;S.cams.list=[]'); check(/没有找到环视摄像头/.test(await word('.cams')), '没有这几路的车：说没有找到'); await press('.cams ' + on('page')); check(await till(`DK.at==='set'`), '带去看数据连没连上');
       await clean('影像');
     },

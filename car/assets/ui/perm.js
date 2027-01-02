@@ -26,7 +26,7 @@ function permFirst() {
   if (sheetKind === 'perm') return true;
   if (!PM) { if (!PMS.asked) { PMS.asked = true; permPull().then(refresh); } return false; }
   var ids = permLack().map(function (x) { return x.id; });
-  if (!ids.length || sheetPaint || GD.on || press || S.talk.on || ids.every(function (i) { return PMS.skip.split(',').indexOf(i) >= 0; })) return false;
+  if (!ids.length || sheetPaint || GD.on || press || S.talk.on || eyesBusy() || ids.every(function (i) { return PMS.skip.split(',').indexOf(i) >= 0; })) return false;
   sheet('还缺几项系统权限', function () {
     return '<p class="para">开着的功能要用到下面几项。</p>' + permLack().map(permRow).join('') + '<div class="foot">' + btn('permSkip', '先不给') + '</div>';
   });
