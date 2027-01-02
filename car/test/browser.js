@@ -1007,6 +1007,8 @@ const STEPS = {
     await tap('.dk .down ' + doing('deckAgain'));
     check(await till(`__mock.deck.again&&!document.querySelector('.dk .down').textContent`), '能点再试一次');
     await js(`DK.down=1;deckDown();1`); check(/正在再试/.test(await text('.dk .down')), '还没起来：写着正在再试');
+    await js(`Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));delete document.hidden;deckDown();1`);
+    check(!await js('document.hidden') && !await text('.dk .down'), '去别的软件待了一阵再回来：座舱正在起来，从头等几秒，不急着说');
     await js(`__mock.deck.dead=false;refresh();1`); check(await till(`!document.querySelector('.dk .down').textContent`), '起来了，提示收掉');
     await js(`deckGo('cluster');1`); await js('goBack();1');
     check(await js(`DK.at`) === 'panel' && !await js('goBack()'), '再按回到面板，再按交还给系统');

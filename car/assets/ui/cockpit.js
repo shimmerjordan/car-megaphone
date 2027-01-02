@@ -207,7 +207,7 @@ function deckAge(all) {
   }).reverse();
 }
 setInterval(function () { if (DK.kept.length) deckAge(); }, 5000);
-document.addEventListener('visibilitychange', function () { if (document.hidden) deckAge(true); });
+document.addEventListener('visibilitychange', function () { if (document.hidden) { deckAge(true); DK.down = 0; } });
 /** 车机说内存不够了 */
 window.deckTrim = function () { deckAge(true); };
 
@@ -224,12 +224,12 @@ function deckNews(force) {
   if (w.megaChanged) w.megaChanged();
 }
 
-/** 座舱的进程没起来：说一声，别让人对着一屏空数字。平常启动要几秒，先等一等 */
+/** 座舱的进程没起来：说一声，别让人对着一屏空数字。平常启动要几秒，先等一等；去了别处它会歇着，回来从头等 */
 var DOWN_MS = 8000;
 function deckDown() {
   var el = $('.dk .down');
   if (!el) return;
-  DK.down = S.deck.up ? 0 : DK.down || Date.now();
+  DK.down = S.deck.up || document.hidden ? 0 : DK.down || Date.now();
   put(el, !DK.down || !S.deck.worn && Date.now() - DK.down < DOWN_MS ? ''
     : '<div class="b">座舱没有启动，现在没有数据</div><div class="d">' + (S.deck.worn ? '连着几次没能启动。喊话不受影响' : '正在再试') + '</div>'
       + (S.deck.worn ? '<div class="row">' + btn('deckAgain', '再试一次', 'hi') + btn('page:bug', '上报问题') + '</div>' : ''));

@@ -301,9 +301,9 @@ public class FloatBallService extends Service {
     }
 
     private void clampToEdge() {
-        /* 喊话键离屏幕边 12 像素，外圈可以伸出去；卡片有底板，整块离边 12 像素 */
+        /* 喊话键离屏幕边 12 像素，外圈可以伸出去，小叉不行，大号的要再让一点；卡片有底板，整块离边 12 像素 */
         boolean card = "card".equals(form) && words > 0;
-        int side = card ? 12 : Math.round(12 - (winW - disc) / 2f), end = card || words > 0 ? 12 : side;
+        int side = card ? 12 : Math.round(Math.max(12, disc / 2f * (SHUT_AT + SHUT_R - 1) + 2) - (winW - disc) / 2f), end = card || words > 0 ? 12 : side;
         lp.x = lp.x + winW / 2 > screenW() / 2 ? screenW() - winW - side : Math.max(0, edge) + side;
         lp.y = Math.max(end, Math.min(lp.y, screenH() - oy - winH - end));
     }

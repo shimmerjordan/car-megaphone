@@ -439,7 +439,7 @@ final class Howl {
     /** 每四分之一秒看一眼：该不该停。@return false = 放完了 */
     private boolean look() {
         long t = SystemClock.elapsedRealtime();
-        if (t - looked < 250) return true;
+        if (stopping || t - looked < 250) return true;
         looked = t;
         TalkHost h = TalkHost.get(app);
         CarState c = Scenes.get(app).car();
