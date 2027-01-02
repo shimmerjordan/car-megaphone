@@ -92,9 +92,9 @@ const Mods = (function () {
   };
 
   me.tilt = m => {
-    const big = m.w > 6 && m.h > 3, f = big ? min(m.h * .2, m.w * .09, 1.5) : min(m.h * .32, m.w * .2); cls(m, big ? 'big' : 'small'); size(m, f);
+    const big = m.w > 6 && m.h > 3, row = m.w > m.h * 1.5, f = big ? min(m.h * .2, m.w * .09, 1.5) : min(row ? m.h * .32 : m.h - 2, m.w * .2); cls(m, big ? 'big' : 'small', row ? '' : 'col'); size(m, f);
     /* a 是刻度圈的直径；车画成它的八成多长 */
-    const row = m.w > m.h * 1.5; cls(m, row ? '' : 'col'); const a = big ? min(m.w / (row ? 1.68 : .9), (row ? m.h - f * 1.3 - .1 : (m.h - .3) / 2 - f * 1.3) / .54) : 0;
+    const a = big ? min(m.w / (row ? 1.68 : .9), (row ? m.h - f * 1.3 - .1 : (m.h - .3) / 2 - f * 1.3) / .54) : 0;
     const arc = () => { let s = '', l = ''; for (let i = -45; i <= 45; i += 5) { const t = i * Math.PI / 180, x = Math.sin(t), y = Math.cos(t), k = i % 15 ? 484 : 468; const d = `M${[x * 498, -y * 498].map(round)}L` + [x * k, -y * k].map(round); if (i % 15) s += d; else l += d; } return `<svg class=arc viewBox="-500 -520 1000 540"><path d="${s}"/><path class=l d="${l}"/></svg>`; };
     const view = (k, v, w, name) => `<div class="vw ${k}"><div class=disc style="width:${(a * w).toFixed(2)}rem;height:${(a * .54).toFixed(2)}rem"><div class=dl style="width:${a.toFixed(2)}rem;margin-left:${(-a / 2).toFixed(2)}rem">${arc()}<i class=hz></i><div class=sl data-r=${k}C><i class=mk></i><i class=gd></i>${pic(m, v)}></div></div></div></div><div class=cap><b class=nu data-r=${k}>--</b><span class=lb data-r=${k}W>${name}</span></div></div>`;
     const html = big ? view('pi', 'side', .86, '前后') + view('rl', 'rear', .8, '左右') : '<div class=lvl><i data-r=ln></i></div>' + one('前后', 'pi', '') + one('左右', 'rl', ''), r = K.fill(m.e, html);
@@ -121,7 +121,7 @@ const Mods = (function () {
   /* 这次充进多少、充了多久：够宽才有 */
   const got = (r, D) => { const on = D.chg.on; if (r.sum) r.sum.set(on ? D.us.sum : '--'); if (r.time) r.time.mix(on && D.us.time || '--'); };
   me.charge = m => {
-    const big = m.w > 7 && m.r > 4; cls(m, big ? 'big' : 'small'); size(m, big ? min(m.h * .29, m.w * .19) : min(m.h * .44, m.w * .27)); const cw = min(m.w * .9, (m.h * .785 - 1.8) * 2);
+    const big = m.w > 7 && m.r > 4, flat = m.h < 2.3; cls(m, big ? 'big' : 'small', flat ? 'flat' : ''); size(m, big ? min(m.h * .29, m.w * .19) : flat ? .66 : min(m.h * .44, m.w * .27)); const cw = min(m.w * .9, (m.h * .785 - 1.8) * 2);
     const r = K.fill(m.e, big ? `<div class=cell><i data-r=lv></i></div><div class=soc><b class=nu data-r=soc>--</b><div class=su><span class=st data-r=st></span><i class=un>%</i></div></div>${pic(m, 'hero', 'hero')}></div><div class=facts>${one('充电功率', 'kw', 'kW')}<div class=one><div class=lb data-r=to>充满还要</div>${vl('left')}</div>${m.w > 8.4 ? one('充进', 'sum', 'kWh') : ''}${m.w > 11 ? one('充了', 'time', '') : ''}</div>` : `<div class=lb data-r=st>充电</div>${vl('soc', '%')}${K.bar('lb')}<div class=two><span><b data-r=kw>--</b> kW</span><span data-r=left></span></div>`);
     const h = m.e.querySelector('.hero'); if (h) { h.style.width = RE(cw); h.style.height = RE(cw / 2); }
     return {s(D) {
@@ -139,7 +139,7 @@ const Mods = (function () {
   };
   /* 停着的时候用掉的电 */
   me.used = m => {
-    const big = m.h > 2.4 && m.w > 3.6; cls(m, big ? 'big' : 'small'); size(m, min(1.3, m.h * (big ? .34 : .4), m.w * .22)); const r = K.fill(m.e, `<div class=main><div class=lb data-r=name>这次停车用了</div>${vl('sum', 'kWh')}</div>${big ? `<div class=cells>${one('现在', 'now', 'kW')}${m.w > 5 ? one('空调', 'ac', 'kW') : ''}${one('还能用', 'left', '')}</div>` : ''}`); m.q.css('--n', m.w > 5 ? 3 : 2);
+    const big = m.h > 2.4 && m.w > 3.6; cls(m, big ? 'big' : 'small'); size(m, min(1.3, m.h * (big ? .34 : .4), m.w * .22)); const r = K.fill(m.e, `<div class=main><div class=lb data-r=name>这次停车用了</div>${vl('sum', 'kWh')}</div>${big ? `<div class=cells>${one('现在', 'now', 'kW')}${m.w > 5 ? one('空调', 'ac', 'kW') : ''}${one('还能用', 'left', '')}</div>` : ''}`); const k = m.w > 5 ? 3 : 2; m.q.css('--n', k).css('--f', RE(min(.62, m.w / k * .33)));
     return {s(D) { const u = D.us; r.name.set(u.kind === 'charge' ? `${u.time ? u.time : '这次'}充进` : (u.name || '这次停车') + (u.time ? ` ${u.time}，` : '') + '用了'); r.sum.set(u.sum || '--'); if (big) { r.now.set(u.now || '--'); if (r.ac) r.ac.set(u.ac || '--'); r.left.mix(u.left || '--'); } }};
   };
   return me;

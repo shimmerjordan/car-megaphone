@@ -34,6 +34,8 @@ var WORKS = [
   ['H9-cluster', '作者 Arkasha18，参考了长城车机内部怎么连', 'github.com/Arkasha18/H9-cluster'],
   ['haval-app-tool-multimidia', '作者 bobaoapae，参考了长城车机的结构', 'github.com/bobaoapae/haval-app-tool-multimidia'],
   ['amap-dim-bridge', '作者 monkey-wenjun，参考了高德转向信息的格式', 'github.com/monkey-wenjun/amap-dim-bridge'],
+  ['youth-ui', '作者 YouTH996，参考了中控面板怎么操作、怎么让高德导航回家', 'github.com/YouTH996/youth-ui'],
+  ['氢桌面', '参考了用小图来挑布局的做法', 'qing.mvvs.cn'],
   ['fdbus', '作者 jeremyczhen，车内总线的消息格式', 'github.com/jeremyczhen/fdbus'],
   ['zhpilot', '作者 proyy，参考了转速、油门在哪条消息里', 'github.com/proyy/zhpilot'],
   ['LRCLIB', '播放器不给歌词时从这里找', 'lrclib.net']

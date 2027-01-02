@@ -24,8 +24,15 @@ const Grid = (function () {
     S('charge', '充电', 'charge', 'charge', [['charge', 0, 0, 9, 8], ['fill', 9, 0, 7, 4], ['song', 9, 4, 4, 4], ['clock', 13, 4, 3, 4]]),
     S('park', '停车', 'park', 'park', [['clock', 0, 0, 9, 5], ['body', 0, 5, 5, 3], ['used', 5, 5, 4, 3], ['photo', 9, 0, 7, 5], ['cam', 9, 5, 7, 3, {see: 'four'}]])
   ];
-  /* 新建的时候，空白的一页 */
+  /* 新建的时候，空白的一页；按用处现成的几页 */
   me.blank = (id, name) => ({id, name, art: 'city', when: '', items: []});
+  me.ready = () => [
+    S('music', '音乐', 'far', '', [['song', 0, 0, 6, 8], ['lyric', 6, 0, 10, 5], ['clock', 6, 5, 4, 3], ['apps', 10, 5, 6, 3]]),
+    S('route', '导航', 'city', '', [['nav', 0, 0, 10, 8], ['speed', 10, 0, 6, 3], ['road', 10, 3, 6, 3], ['song', 10, 6, 6, 2]]),
+    S('voice', '喊话', 'park', '', [['say', 0, 0, 11, 8], ['talk', 11, 0, 5, 4], ['rev', 11, 4, 5, 2], ['clock', 11, 6, 5, 2]]),
+    S('look', '看车', 'trail', '', [['cam', 0, 0, 9, 8, {see: 'four'}], ['body', 9, 0, 7, 3], ['tyre', 9, 3, 4, 5], ['temp', 13, 3, 3, 5]]),
+    S('cost', '能耗', 'charge', '', [['curve', 0, 0, 10, 5], ['trip', 0, 5, 10, 3], ['energy', 10, 0, 6, 5], ['mode', 10, 5, 6, 3]])
+  ];
 
   /* ---- 摆放 */
   const lim = (v, a, b) => Math.max(a, Math.min(b, v)), copy = l => l.map(q => Object.assign({}, q)), at = (q, x, y, w, h) => Object.assign({}, q, {x, y, w, h});
@@ -72,6 +79,36 @@ const Grid = (function () {
     for (const d of ['l', 'r', 't', 'b']) { const X = d === 'l' || d === 'r', p = X ? 'x' : 'y', s = X ? 'w' : 'h', o = X ? 'y' : 'x', t = X ? 'h' : 'w', back = d === 'l' || d === 't', n = []; let sum = 0;
       rest.forEach((z, k) => { if ((back ? z[p] + z[s] === q[p] : z[p] === q[p] + q[s]) && z[o] >= q[o] && z[o] + z[t] <= q[o] + q[t]) { n.push(k); sum += z[t]; } }); if (sum === q[t] && (!best || n.length < best.n.length)) best = {n, p, s, back}; }
     if (best) for (const k of best.n) { if (!best.back) rest[k][best.p] = q[best.p]; rest[k][best.s] += q[best.s]; } return rest;
+  };
+
+  /* 第 i 块换成 k，位置大小不动。页上已经有 k 的，两块对调；摄像头、照片、应用可以放好几块。太小放不下返回 null */
+  me.swap = function (items, i, k, p) {
+    const fit = (q, k) => q.w >= min(k)[0] && q.h >= min(k)[1], q = items[i], j = me.MANY[k] ? -1 : items.findIndex((o, n) => n !== i && o.k === k), out = copy(items); if (!fit(q, k) || j >= 0 && !fit(items[j], q.k)) return null;
+    out[i] = Object.assign({}, q, {k, p: j < 0 ? p || {} : items[j].p}); if (j >= 0) out[j] = Object.assign({}, items[j], {k: q.k, p: q.p}); return out;
+  };
+  me.MANY = {cam: 1, photo: 1, apps: 1};
+
+  /* ---- 换个摆法：还是这几块，算出几种铺满一页、互相又不一样的，最多 most 种。
+     一块地切一刀，分给两拨，两边再各自接着切；每一块的大小、长宽越像它刚放上去的样子越好，轮流让大的几块当主角。
+     超过六块的，小的先两两并成一组，不然算不过来。切开的两边谁在左、谁在上，照着现在的样子，要找的东西还在老地方 */
+  me.ways = function (items, most) {
+    const n = items.length, M = ROWS + 1, Z = (COLS + 1) * M, L = items.map(q => ({m: min(q.k), d: q.k === 'cam' && q.p && q.p.see === 'four' ? [7, 5] : def(q.k)})), area = i => L[i].d[0] * L[i].d[1], sum = g => g.reduce((s, i) => s + area(i), 0), bits = g => g.reduce((s, i) => s | 1 << i, 0);
+    if (!n) return []; const G = items.map((q, i) => [i]); while (G.length > 6) { G.sort((a, b) => sum(a) - sum(b) || a[0] - b[0]); G.push(G.shift().concat(G.shift())); }
+    /* sets 是可能分到一起的几块，小的排在前面；cuts 是它能怎么分成两拨 */
+    const sets = [], id = {}, part = S => { const g = G.map(bits).filter(b => (b & S) === b); return g.length > 1 ? g : items.map((q, i) => 1 << i).filter(b => b & S); };
+    const set = S => { if (id[S] === undefined) { const u = part(S), cuts = []; for (let m = 1; m < (1 << u.length) - 1; m += 2) { let A = 0; u.forEach((b, i) => { if (m >> i & 1) A |= b; }); cuts.push(set(A), set(S ^ A)); } sets.push({S, cuts, i: u.length > 1 ? -1 : 31 - Math.clz32(S)}); id[S] = sets.length - 1; } return id[S]; };
+    const top = set((1 << n) - 1), C = new Float64Array(sets.length * Z), how = new Int32Array(sets.length * Z), got = [];
+    /* 最好的一刀：竖着切在第几列，或者横着切在第几行（加 16） */
+    const cut = (s, w, h, X, Y) => { let r = 1e9, c = 0; for (let i = 0; i < s.cuts.length; i += 2) { const A = s.cuts[i] * Z, B = s.cuts[i + 1] * Z; if (X) for (let v = 2; v <= w - 2; v++) { const t = C[A + v * M + h] + C[B + (w - v) * M + h]; if (t < r) { r = t; c = i * 32 + v; } } if (Y) for (let v = 1; v < h; v++) { const t = C[A + w * M + v] + C[B + w * M + h - v]; if (t < r) { r = t; c = i * 32 + 16 + v; } } } return [r, c]; };
+    const mid = (S, p, s) => { let a = 0, b = 0; items.forEach((q, i) => { if (S >> i & 1) { a += q[p] * 2 + q[s]; b++; } }); return a / b; };
+    const lay = (t, x, y, w, h, c, out) => { const s = sets[t]; if (s.i >= 0) { out[s.i] = at(items[s.i], x, y, w, h); return out; } if (c < 0) c = how[t * Z + w * M + h]; const Y = c & 16, k = Y ? ['y', 'h'] : ['x', 'w']; let A = s.cuts[c >> 5], B = s.cuts[(c >> 5) + 1], v = c & 15; if (mid(sets[A].S, k[0], k[1]) > mid(sets[B].S, k[0], k[1])) { [A, B] = [B, A]; v = (Y ? h : w) - v; } lay(A, x, y, Y ? w : v, Y ? v : h, -1, out); return lay(B, Y ? x : x + v, Y ? y + v : y, Y ? w : w - v, Y ? h - v : h, -1, out); };
+    for (const hero of [-1].concat(items.map((q, i) => i).sort((a, b) => area(b) - area(a)).slice(0, 6))) {
+      const want = L.map((q, i) => area(i) * (i === hero ? 2.2 : 1)), k = COLS * ROWS / want.reduce((a, b) => a + b);
+      sets.forEach((s, t) => { for (let w = 2; w <= COLS; w++) for (let h = 1; h <= ROWS; h++) { const o = t * Z + w * M + h; if (s.i < 0) { [C[o], how[o]] = cut(s, w, h, 1, 1); continue; } const q = L[s.i], a = Math.log(w * q.d[1] / h / q.d[0]), b = Math.log(w * h / want[s.i] / k); C[o] = w < q.m[0] || h < q.m[1] ? 1e9 : a * a + .7 * b * b; } });
+      for (const X of n > 1 ? [1, 0] : [1]) { const [r, c] = n > 1 ? cut(sets[top], COLS, ROWS, X, !X) : [0, 0]; if (r > 9) continue; const l = lay(top, 0, 0, COLS, ROWS, c, []); got.push([r + (hero < 0 ? 0 : .1), l], [r + .2, l.map(q => at(q, COLS - q.x - q.w, q.y, q.w, q.h))]); }
+    }
+    const out = [], far = (a, b) => a.reduce((s, q, i) => s + Math.abs(q.x - b[i].x) + Math.abs(q.y - b[i].y) + Math.abs(q.w - b[i].w) + Math.abs(q.h - b[i].h), 0) / n; got.sort((a, b) => a[0] - b[0]);
+    for (const g of got) if (out.length < most && [items].concat(out).every(l => far(l, g[1]) >= 3)) out.push(g[1]); return out;
   };
 
   /* ---- 存下来的那一份。不认识的、坏的去掉，叠着的挪开 */

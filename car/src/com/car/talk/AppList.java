@@ -24,6 +24,8 @@ import java.util.TreeMap;
 /** 座舱面板上的快捷方式：车机里能从桌面打开的软件。图标用到哪个才取哪个 */
 final class AppList {
     private static final int PX = 128;
+    /** 高德地图车机版（公版），面板的导航卡片认的就是它 */
+    private static final String MAP = "com.autonavi.amapauto";
 
     private AppList() { }
 
@@ -59,5 +61,17 @@ final class AppList {
         if (i == null) return "这个软件已经不在了";
         try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return null; }
         catch (RuntimeException e) { return "打不开这个软件"; }
+    }
+
+    /**
+     * 开始导航。回家、去公司发的是它自己的桌面小部件用的那两条广播：地址设过就直接走，没设过它会打开设置页。
+     * @param to home 回家，work 去公司，别的只是打开
+     * @return 办不了的原因
+     */
+    static String map(Context c, String to) {
+        if (c.getPackageManager().getLaunchIntentForPackage(MAP) == null) return "没有装高德地图车机版";
+        if (!to.equals("home") && !to.equals("work")) return open(c, MAP);
+        c.sendBroadcast(new Intent(MAP + (to.equals("home") ? ".AUTO_WIDGET_GO_HOME" : ".AUTO_WIDGET_GO_COMPANY")).setPackage(MAP).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES));
+        return null;
     }
 }

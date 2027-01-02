@@ -4,25 +4,27 @@
 (function () {
   const {min, floor} = Math, {n, vl, RE} = K, {size, cls, lim} = Mods, btn = (act, h, c) => `<button data-do="${K.esc(act)}"${c ? ` class="${c}"` : ''}>${h}</button>`;
 
-  /* ---- 导航：下一个路口。没在导航时写车速和限速 */
+  /* ---- 导航：下一个路口。没在导航时写车速和限速，给三个键去开始导航。要另外装高德车机版，车上自带的那个不往外说 */
+  const MAP = 'com.autonavi.amapauto';
   Mods.nav = m => {
     /* 矮的一排；宽的左图右字；窄的图和距离在上；竖长的从上往下 */
     const kind = m.h <= 3.9 ? 'small' : m.h - 3.9 >= m.w * .49 ? 'col' : m.w >= 11 ? 'big' : 'tall', big = kind !== 'small', side = kind === 'big' || !big, a = {small: min(m.h * .86, m.w * .32), col: min(m.w, m.h - 3.9), big: min(m.h, m.w * .4), tall: min(m.h - 2.85, m.w * .46)}[kind], tw = side ? m.w - a - .4 : m.w - .2;
-    const f = {small: min(m.h * .36, tw * .27), col: min(1.5, tw * .25), big: min(m.h * .4, tw * .27), tall: min(a * .62, (m.w - a) * .28)}[kind], z = big ? lim(f / 2.15, .78, 1.5) : 1; cls(m, kind); size(m, f); m.q.css('--z', z.toFixed(2));
+    const f = {small: min(m.h * .36, tw * .27), col: min(1.5, tw * .25), big: min(m.h * .4, tw * .27), tall: min(a * .62, (m.w - a) * .28)}[kind], z = big ? lim(f / 2.15, .78, 1.5) : 1, room = side ? tw : m.w; cls(m, kind); size(m, f); m.q.css('--z', z.toFixed(2));
     const box = `<div class=tu data-r=tu style="width:${kind === 'col' ? '100%' : RE(a)};height:${a.toFixed(2)}rem;font-size:${min(1.1, a * .28).toFixed(2)}rem">`;
     const r = K.fill(m.e, `<div class="go no" data-r=go>${box}</div><div class=tx><div class=ds><b class=nu data-r=d>--</b><i class=un data-r=du></i><span class=wd data-r=wd></span></div><div class=rd data-r=rd></div>`
-      + `${big ? '<div class=ex data-r=ex><div class="lns no" data-r=ln></div><div class="lt no" data-r=lt><i></i><b data-r=ls></b></div><div class="ey no" data-r=ey><span class=limit data-r=ev></span><span data-r=ed></span></div><div class="th no" data-r=th></div></div>' : ''}<div class=en><span>到达 <b data-r=eta>--</b></span><span>还要 <b data-r=ti>--</b></span><span>剩余 <b data-r=le>--</b></span></div></div></div>`
-      + `<div class=idle data-r=idle>${box.replace(' data-r=tu', '')}${K.road()}</div><div class=tx><div class=ds><b class=nu data-r=v>--</b><i class=un>km/h</i><div class="limit no" data-r=il></div></div><div class=rd data-r=cu></div><div class="lb tip">没有在导航${(side ? tw : m.w) > 7.8 ? '。高德开始导航后，这里显示下一个路口' : ''}</div></div></div>`);
+      + `${big ? '<div class=ex data-r=ex><div class="lns no" data-r=ln></div><div class="lt no" data-r=lt><i></i><b data-r=ls></b></div><div class="ey no" data-r=ey><span class=limit data-r=ev></span><span data-r=ed></span></div><div class="nx no" data-r=nx></div></div>' : ''}<div class=en><span>到达 <b data-r=eta>--</b></span><span>还要 <b data-r=ti>--</b></span><span>剩余 <b data-r=le>--</b></span></div></div></div>`
+      + `<div class=idle data-r=idle>${box.replace(' data-r=tu', '')}${K.road()}</div><div class=tx><div class=ds><b class=nu data-r=v>--</b><i class=un>km/h</i><div class="limit no" data-r=il></div></div><div class=rd data-r=cu></div><div class="lb tip" data-r=tip>没有在导航</div>${big ? `<div class="maps no" data-r=maps>${btn('map:home', '回家')}${btn('map:work', '去公司')}${room > 5.9 ? btn('map:', '打开高德') : ''}</div>` : ''}</div></div>`);
+    const G = K.mega(), have = l => { const yes = !G || l.some(a => a.id === MAP); if (r.maps) { r.maps.show(yes); r.tip.show(!yes); } if (!yes && room > 7.8) r.tip.set('装上高德地图车机版，导航时这里显示下一个路口'); }; Mods.apps.list().then(have, () => {});
     let icon = null, lanes = null; const R = (q, t) => q.fit(t, tw, big ? .84 * z : .5, big ? .46 : .34);
     return {f(D) {
-      const N = D.nav, on = N.on; r.go.show(on); r.idle.show(!on); if (!on) { r.v.set(D.kmh).on('bad', D.over); r.il.show(D.limit).set(D.limit || ''); R(r.cu, N.cur || ''); return; }
+      const N = D.nav, on = N.on; r.go.show(on); r.idle.show(!on); if (!on) { r.v.set(D.kmh).on('bad', D.over); r.il.show(D.limit).set(D.limit || ''); r.cu.show(N.cur); R(r.cu, N.cur || ''); return; }
       if (N.icon !== icon) { icon = N.icon; r.tu.html(K.SIGN[icon] ? `<div class=sgn>${K.SIGN[icon]}</div>` : K.turn(icon, big)); r.wd.set(K.TURN[icon] || '直行'); } const d = K.far(N.dist), word = r.wd.v || '', left = (kind === 'tall' ? m.w - a - .5 : tw - (K.em(d[0]) * 1.07 + K.em(d[1]) * .34) * f - .7) / (K.em(word) + .1); r.d.set(d[0]); r.du.set(d[1]); if (big) r.wd.css('font-size', RE(min(.6, left))).on('no', left < .34);
       const out = N.exit || N.round; R(r.rd, (N.road || '--') + (out && typeof out !== 'object' ? `  ${/\d$/.test(out) ? '出口 ' + out : out}` : '')); r.le.mix(K.far(N.left).join(' ')); r.ti.mix(K.span(N.time)); r.eta.set(N.eta || '--'); if (!big) return;
       if (N.lanes !== lanes) { lanes = N.lanes; r.ln.show(lanes && lanes.length).html(lanes ? lanes.map(K.lane).join('') : ''); } const q = D.light; r.lt.show(q); if (q) { r.lt.on('red', q.c === 'red').on('green', q.c === 'green').on('yellow', q.c === 'yellow'); r.ls.set(q.s == null ? '' : q.s); }
-      /* 电子眼和限速总要看得到：写不下先省掉“电子眼”，再缩小 */
-      const c = N.eye && N.eye.d > 0 ? N.eye : null, v = c ? c.v : D.limit, L = (lanes ? lanes.length * .92 + .5 : 0) + (q ? 2.1 : 0), far = c ? K.far(c.d).join(' ') : '', w = s => L + (c || v ? 1.1 + K.em(s) * .46 : 0), t = w('电子眼 ' + far) * z > tw ? far : far && '电子眼 ' + far; r.ey.show(c || v); if (c || v) { r.ev.show(v > 0).set(v || ''); r.ed.set(t); } r.ex.css('zoom', min(z, tw / (w(t) + .1)).toFixed(2));
-      const n2 = !q && !(lanes && lanes.length) ? N.then : null; r.th.show(n2); if (n2) r.th.html(`<span class=lb>然后</span>${K.turn(n2.i)}<span>${K.far(n2.d).join(' ')}</span>`);
-    }};
+      /* 这一排：车道、灯、电子眼和限速，没有车道和灯时写再下一个路口。电子眼和限速总要看得到：写不下先省掉“电子眼”，再整排缩小。大小都按 em，老内核的 zoom 不管 rem */
+      const c = N.eye && N.eye.d > 0 ? N.eye : null, v = c ? c.v : D.limit, L = lanes && lanes.length ? lanes.length * .92 + .5 : 0, n2 = q || L ? null : N.then, then = n2 ? K.far(n2.d).join(' ') : '', far = c ? K.far(c.d).join(' ') : '', w = s => L + (q ? 2.1 : 0) + (c || v ? 1.1 + K.em(s) * .46 : 0) + (n2 ? 2.5 + K.em(then) * .46 : 0), t = w('电子眼 ' + far) * z > room ? far : far && '电子眼 ' + far;
+      r.ey.show(c || v); if (c || v) { r.ev.show(v > 0).set(v || ''); r.ed.set(t); } r.nx.show(n2); if (n2) r.nx.html(`<span class=lb>然后</span>${K.turn(n2.i)}<span>${then}</span>`); r.ex.css('font-size', RE(min(z, room / (w(t) + .1))));
+    }, do: {map(to) { if (G) G.map(to || ''); else none(); }}, tap: 'map'};
   };
 
   /* ---- 剩余里程，照着高速路牌的样子。没在导航时写还能跑多远 */
@@ -36,11 +38,13 @@
   };
 
   /* ---- 歌。封面 live.js 已经取好了 */
-  const keys = () => `<div class=ct>${btn('music:prev', K.icon('prev'))}${btn('music:play', K.icon('play', 'i1') + K.icon('pause', 'i2'), 'pp')}${btn('music:next', K.icon('next'))}</div>`, music = {music: a => K.call({act: 'music', do: a}).then(r => { if (r.error) Panel.say(r.error); })};
+  const keys = () => `<div class=ct>${btn('music:prev', K.icon('prev'))}${btn('music:play', K.icon('play', 'i1') + K.icon('pause', 'i2'), 'pp')}${btn('music:next', K.icon('next'))}</div>`, music = {music: Mods.music = a => K.call({act: 'music', do: a}).then(r => { if (r.error) Panel.say(r.error); })};
   /* 没有歌名：没在放，还是没给读通知的权限。没权限也切不了歌，按键换成去给 */
   /* 去座舱的别的页：先退出整屏，那边要靠侧栏回来 */
   const leave = to => { const G = K.mega(); if (G && G.go) { G.full(false); G.go(to); } };
   const hush = D => { const t = Date.now(); if (D.live && !(t - hush.at < (hush.ask ? 1e4 : 6e4))) { hush.at = t; K.call({act: 'state'}).then(s => { hush.ask = (s.sources || []).some(x => /读取通知/.test(x.state || '')); }); } return hush.ask ? '看不到歌名' : '没有在放歌'; };
+  /* 切歌的键按了没用：没给权限 */
+  Mods.mute = D => !D.title && !!hush(D) && !!hush.ask;
   Mods.song = m => {
     const tall = m.h > 4.4 && m.h > m.w * .85, sq = !tall && m.h > 3.72 && m.w < 8, wide = !tall && !sq && m.w > 5.4, low = m.h < 2.7, ly = tall ? m.h - 4.6 >= 2.2 : sq || wide && m.h > 4.2, cv = tall ? min(m.w, m.h * .49, m.h - (ly ? 4.6 : 3.3)) : sq ? min(1.9, m.h - 2.9) : min(m.h, m.w * .42); cls(m, tall ? 'tall' : sq ? 'sq' : wide ? 'wide' : 'small', low ? 'low' : ''); size(m, .5); m.q.css('--cv', RE(cv));
     /* 歌名多宽；太长时有没有地方写两行 */
@@ -79,7 +83,7 @@
     const see = m.p.see || 'front', l = see === 'four' ? ['front', 'rear', 'left', 'right'] : [see], k = l.length, row = k > 1 && m.w > m.h * 2.2, can = !!(window.Bridge && Bridge.eyes), h = m.h / (k > 1 && !row ? 2 : 1), why = l.map(() => can ? '正在打开' : k > 1 ? '' : '在车机上才有画面'); cls(m, k > 1 ? row ? 'row' : 'quad' : 'solo');
     const r = K.fill(m.e, (k > 1 ? l.concat('') : l).map((s, i) => `<div class="eye wait${s ? '' : ' all'}" data-r=e${i}><div class=pl data-r=p${i}>${K.icon('eye')}<span data-r=t${i}></span></div>${s ? `<span class=tag>${SEAT[s]}</span>` : ''}</div>`).join(''));
     /* 没有画面的原因：写不下先去掉图标，再缩字，再不行只剩图标。几格一样就合成一句 */
-    const up = m.e.classList.contains('tr') ? 1 : .6, put = (i, t, h) => { const p = r['p' + i], s = r['t' + i], R = Panel.rem(), big = x => s.e.offsetHeight > x * R; let f = .36; s.set(t).css('font-size', f + 'rem'); if (h > 1.9 && (!t || !big(h - 2.05))) { p.on('bare'); return; } p.on('bare', 1); while (big(h - up) && f > .22) s.css('font-size', RE(f -= .02)); if (big(h - up)) { s.set(''); p.on('bare', h < 1.9); } };
+    const up = .72, put = (i, t, h) => { const p = r['p' + i], s = r['t' + i], R = Panel.rem(), big = x => s.e.offsetHeight > x * R; let f = .36; s.set(t).css('font-size', f + 'rem'); if (h > 1.9 && (!t || !big(h - 2.05))) { p.on('bare'); return; } p.on('bare', 1); while (big(h - up) && f > .22) s.css('font-size', RE(f -= .02)); if (big(h - up)) { s.set(''); p.on('bare', h < 1.9); } };
     const draw = () => { const one = k > 1 && why[0] && why.every(t => t === why[0]); m.q.on('same', one); if (one) put(k, why[0], m.h); else why.forEach((t, i) => put(i, t, h)); }; draw();
     return {eyes: l.map((seat, i) => ({seat, e: r['e' + i].e})), said(i, t) { why[i] = t; r['e' + i].on('wait', t); draw(); }, do: {go: () => leave(/“设置”/.test(why) ? 'set' : 'eyes')}, tap: 'go'};
   };

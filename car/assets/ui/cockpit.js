@@ -274,6 +274,10 @@ var Mega = window.Mega = {
   revNow: function () { var r = S.rev; return {on: r.on, name: r.name, where: r.where || (r.out ? 'out' : 'in')}; },
   apps: function () { return api('deck', {op: 'apps'}).then(function (d) { return d.apps || []; }); },
   open: function (id) { return api('deck', {op: 'open', id: id}); },
+  /** 高德车机版：to 是 home 回家、work 去公司，空的只是打开。它收到了却没露面，就把它打开 */
+  map: function (to) {
+    return api('deck', {op: 'map', to: to}).then(function (d) { if (to && !d.error) setTimeout(function () { if (!document.hidden && DK.at === 'panel') api('deck', {op: 'map', to: ''}); }, 2500); return d; });
+  },
   /** 缺一项系统权限，去给：place 定位、song 读歌名、heat 方向盘加热、store 存储、overlay 悬浮窗 */
   perm: function (id) { return api('permission', {id: id}); },
   full: deckFull,

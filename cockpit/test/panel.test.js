@@ -25,6 +25,29 @@ function sound(items, why) {
   return n;
 }
 
+/* 随便拼的一页：n 块，一块都不少，摆得开 */
+const mess = (r, n) => { let l = []; for (let i = 0; i < 40 && l.length < n; i++) l = plain(Grid.add(l, pick(r, KINDS)) || l); return l; }, kinds = l => plain(l.map(q => [q.k, q.p]));
+
+test('换个摆法：铺满、不叠、不小于最小的大小，还是那几块，互相不一样', () => {
+  const r = dice(11); for (const s of Grid.built().concat(Grid.ready())) { const l = Grid.ways(s.items, 11); assert.ok(l.length >= 7, s.name + ' 只有 ' + l.length + ' 种'); }
+  for (let n = 1; n < 60; n++) {
+    const items = mess(r, 1 + n % 16), was = plain(items), l = Grid.ways(items, 11), all = [was].concat(plain(l)); assert.deepEqual(plain(items), was, '改了原来的那一份'); assert.ok(l.length <= 11);
+    l.forEach((w, i) => { assert.equal(sound(w, '第 ' + i + ' 种'), 128, '没铺满'); assert.deepEqual(kinds(w), kinds(items)); }); all.forEach((a, i) => all.forEach((b, j) => { if (j > i) assert.notDeepEqual(a.map(q => [q.x, q.y, q.w, q.h]), b.map(q => [q.x, q.y, q.w, q.h]), '两种一样'); })); if (items.length < 9) assert.ok(l.length, items.length + ' 块一种都没有');
+  }
+  assert.deepEqual(plain(Grid.ways([], 11)), []); const city = Grid.built()[0].items, nav = w => w.filter(q => q.k === 'nav')[0], [a] = Grid.ways(city, 11); assert.ok(nav(a).x + nav(a).w / 2 < 8, '第一种里，导航还在左边');
+});
+
+test('换成别的：地方不动；页上已经有的两块对调；太小放不下就说不行', () => {
+  const city = plain(Grid.built()[0].items), at = (l, k) => plain(l.filter(q => q.k === k)[0]), box = q => [q.x, q.y, q.w, q.h]; let l = Grid.swap(city, 2, 'speed'); assert.deepEqual(box(at(l, 'speed')), box(city[2])); assert.equal(l.length, 5); assert.equal(sound(l, '换一块'), 128);
+  assert.equal(Grid.swap(city, 2, 'nav'), null, '时钟那块太小，放不下导航'); l = Grid.swap(city, 0, 'song'); assert.deepEqual([box(at(l, 'song')), box(at(l, 'nav'))], [box(city[0]), box(city[4])], '页上有的两块对调'); assert.equal(sound(l, '对调'), 128);
+  const two = [{k: 'cam', x: 0, y: 0, w: 8, h: 8, p: {see: 'left'}}, {k: 'photo', x: 8, y: 0, w: 8, h: 8, p: {}}]; l = plain(Grid.swap(two, 1, 'cam')); assert.deepEqual(l.map(q => q.k), ['cam', 'cam']); assert.deepEqual(l.map(q => q.p), [{see: 'left'}, {}]); assert.equal(two[1].k, 'photo');
+  const r = dice(5); for (let n = 0; n < 2000; n++) { const items = n % 20 ? l : mess(r, 2 + n % 12), i = Math.floor(r() * items.length), k = pick(r, KINDS), o = Grid.swap(items, i, k); l = items; if (!o) { assert.ok(items[i].w < min(k)[0] || items[i].h < min(k)[1] || items.some(q => q.k === k)); continue; } sound(o, '换 ' + k); assert.equal(o[i].k, k); assert.deepEqual(plain(o.map(box)), plain(items.map(box))); l = o; }
+});
+
+test('按用处现成的几页：铺满，不叠，跟自带的不重名、不重编号', () => {
+  const l = Grid.ready(), all = Grid.built().concat(l); for (const s of l) { assert.equal(sound(s.items, s.name), 128, s.name + ' 没铺满'); assert.equal(s.when, ''); } assert.equal(new Set(all.map(s => s.id)).size, 10); assert.equal(new Set(all.map(s => s.name)).size, 10); assert.deepEqual(plain(Grid.clean({scenes: all}).scenes), plain(all));
+});
+
 test('自带的五页：铺满，不叠，每种情形最多一页', () => {
   const l = Grid.built(); assert.deepEqual(plain(l.map(s => s.name)), ['通勤', '长途', '越野', '充电', '停车']);
   for (const s of l) assert.equal(sound(s.items, s.name), Grid.COLS * Grid.ROWS, s.name + ' 没铺满');

@@ -1,36 +1,38 @@
-/* 中控面板：一页一个场景，左右滑着换。这里管翻页、节拍、摄像头的洞、存取；拼的部分在 edit.js。
+/* 中控面板：一页一个场景，左右滑着换，或者点最下面的页名。这里管翻页、节拍、最下面一条、摄像头的洞、存取；拼的部分在 edit.js。
    省着来：只有看着的那一页在更新，别的页不显示；数没变不碰网页；看不见就整个停下。
    调试用的参数：demo=drive|trail|park|charge 演示数据，at=固定在第几秒，fix={信号}，style、scene、dark、rem=一个 rem 多少像素。 */
 'use strict';
 const Panel = (function () {
   const me = {}, {abs, min} = Math, now = () => performance.now(), $ = s => document.querySelector(s), Q = new URLSearchParams(location.search), q = (k, d) => Q.get(k) == null ? d : Q.get(k), root = document.documentElement, ed = () => document.body.classList.contains('ed');
-  const PAD = .3, GAP = .2, FOOT = .78, INNER = {stone: .28, draft: .24, sand: .18, paper: .1}, KEY = 'panel.set';
-  /* 这几种自己铺到边，不留里边距；写 2 的在右上角要给全屏按钮让 1rem */
-  const BLEED = {nav: 1, curve: 1, charge: 1, photo: 1, cam: 1, say: 2, talk: 2, rev: 2, apps: 2, heat: 2};
+  const PAD = .3, GAP = .2, FOOT = .94, INNER = {stone: .28, draft: .24, sand: .18, paper: .1}, KEY = 'panel.set';
+  /* 这几种自己铺到边，不留里边距 */
+  const BLEED = {nav: 1, curve: 1, charge: 1, photo: 1, cam: 1, say: 1, talk: 1, rev: 1, apps: 1, heat: 1};
   let cfg, W = 25, H = 9.8, U = 1, V = 1, rem = 100, dark = q('dark', '1') !== '0', cur = null, pages = {}, held = false, timer = 0, slowAt = -1e9, D = Live.D, busy = 0;
   me.get = () => cfg; me.page = () => cur; me.rem = () => rem; me.bad = t => { if (window.Bridge && Bridge.bad) Bridge.bad(t); else console.log(t); };
 
   /* ---- 大小。嵌在鸣野里时跟它用同一个 rem */
   function measure() { let px = +q('rem', 0); try { if (!px && parent !== window) px = parseFloat(parent.document.documentElement.style.fontSize); } catch (e) { px = 0; } if (!(px > 0)) px = min(innerWidth / 27.36, innerHeight / 9.8); root.style.fontSize = px + 'px'; rem = px; W = innerWidth / px; H = innerHeight / px; U = (W - 2 * PAD - (Grid.COLS - 1) * GAP) / Grid.COLS; V = (H - PAD - FOOT - (Grid.ROWS - 1) * GAP) / Grid.ROWS; }
   me.cell = () => ({U, V, PAD, GAP}); me.rect = o => ({x: PAD + o.x * (U + GAP), y: PAD + o.y * (V + GAP), w: o.w * U + (o.w - 1) * GAP, h: o.h * V + (o.h - 1) * GAP});
-  const put = me.put = (e, o) => { const s = me.rect(o); for (const [k, v] of [['left', s.x], ['top', s.y], ['width', s.w], ['height', s.h]]) e.style[k] = v.toFixed(3) + 'rem'; e.classList.toggle('tr', o.x + o.w === Grid.COLS && !o.y); return s; };
+  const put = me.put = (e, o) => { const s = me.rect(o); for (const [k, v] of [['left', s.x], ['top', s.y], ['width', s.w], ['height', s.h]]) e.style[k] = v.toFixed(3) + 'rem'; return s; };
   const night = me.night = () => cfg.tone === 'auto' ? dark : cfg.tone === 'dark', carSet = () => cfg.style === 'stone' ? 'g' : cfg.style === 'sand' ? 's' : night() ? 'w' : 'k';
   function dress() { document.body.className = `st-${cfg.style}${night() ? ' dark' : ' light'}${ed() ? ' ed' : ''}`; }
 
   /* ---- 一页 */
   me.make = function (o, up) {
     const e = document.createElement('div'); e.className = 'mod m-' + o.k; const s = put(e, o), bare = BLEED[o.k] || o.h < 2 || o.k === 'energy' && s.h > 3.6 && s.h > s.w * .8 || o.k === 'song' && s.h > 4.4 && s.h > s.w * .85, p = bare ? 0 : INNER[cfg.style]; if (!bare) e.style.padding = p + 'rem'; up.appendChild(e);
-    const m = {k: o.k, e, q: new K.Ref(e), w: s.w - p * 2 - (BLEED[o.k] > 1 && e.classList.contains('tr') ? 1 : 0), h: s.h - p * 2, c: o.w, r: o.h, p: o.p || {}, style: cfg.style, set: carSet()};
+    const m = {k: o.k, e, q: new K.Ref(e), w: s.w - p * 2, h: s.h - p * 2, c: o.w, r: o.h, p: o.p || {}, style: cfg.style, set: carSet()};
     try { m.i = Mods[o.k](m) || {}; } catch (x) { m.i = {}; e.textContent = '这一块画不出来'; me.bad(`面板 ${o.k}：${x.stack || x}`); } return m;
   };
   function build(id) {
     const s = cfg.scenes.filter(x => x.id === id)[0], e = document.createElement('div'); e.className = 'page a-' + s.art; e.style.display = 'none'; e.innerHTML = '<div class=bg><div class=hole></div></div><div class=mods></div>'; e.querySelector('.hole').innerHTML = Skins.art(cfg.style, s.art, W * 100, H * 100); $('#stage').appendChild(e);
-    const p = {id, s, e, bg: e.querySelector('.bg'), hole: new K.Ref(e.querySelector('.hole')), up: e.querySelector('.mods')}; p.l = s.items.map(o => me.make(o, p.up)); const has = l => s.items.some(o => l.indexOf(o.k) >= 0); p.fast = has('speed power'); p.temp = has('temp'); if (!s.items.length) p.up.innerHTML = '<div class=empty>这一页还是空的<br>长按这里，再点「加一块」</div>'; return pages[id] = p;
+    const p = {id, s, e, bg: e.querySelector('.bg'), hole: new K.Ref(e.querySelector('.hole')), up: e.querySelector('.mods')}; p.l = s.items.map(o => me.make(o, p.up)); me.tally(p); return pages[id] = p;
   }
+  /* 这一页有哪些模块：有车速、动力的刷新快一点；最下面一条不重复写 */
+  me.tally = p => { p.has = {}; p.s.items.forEach(o => { p.has[o.k] = 1; }); p.fast = p.has.speed || p.has.power; const e = p.up.querySelector('.empty'), none = !p.s.items.length; if (e && !none) e.remove(); if (none && !e) p.up.insertAdjacentHTML('beforeend', '<div class=empty>这一页还是空的<br>长按这里，再点「加一块」</div>'); };
   const drop = id => { const p = pages[id]; if (!p) return; delete pages[id]; p.l.forEach(m => { if (m.i.off) m.i.off(); }); p.e.remove(); };
   const at = d => { const i = cfg.scenes.findIndex(s => s.id === cur.id) + d; return cfg.scenes[i] ? cfg.scenes[i].id : ''; }, need = id => pages[id] || build(id);
-  /* 只留左右两页。等手上没事了先画好，滑的时候不卡 */
-  let warm = 0; function near() { clearTimeout(warm); warm = setTimeout(() => { if (held || document.hidden) return; if (busy) return near(); const l = [cur.id, at(1), at(-1)]; for (const id in pages) if (l.indexOf(id) < 0) drop(id); const next = l.filter(id => id && !pages[id])[0]; if (next) { build(next); warm = setTimeout(near, 300); } }, 900); }
+  /* 等手上没事了，先把别的页画好，换的时候马上就有。不超过六页的全备着，多了只备左右两页 */
+  let warm = 0; function near() { clearTimeout(warm); warm = setTimeout(() => { if (held || document.hidden) return; if (busy) return near(); const l = [cur.id, at(1), at(-1)].concat(cfg.scenes.length > 6 ? [] : cfg.scenes.map(s => s.id)); for (const id in pages) if (l.indexOf(id) < 0) drop(id); const next = l.filter(id => id && !pages[id])[0]; if (next) { build(next); warm = setTimeout(near, 300); } }, 900); }
   const draw = (p, slow) => { for (const m of p.l) try { if (m.i.f) m.i.f(D); if (slow && m.i.s) m.i.s(D); } catch (x) { m.i = {off: m.i.off}; me.bad(`面板 ${m.k}：${x.stack || x}`); } };
   me.draw = () => draw(cur, true);
 
@@ -41,6 +43,8 @@ const Panel = (function () {
     if (!old || old === p) { settle(); return; } busy = 1; const way = slide || 0; move(p, way * W); if (!way) p.e.style.opacity = 0; p.e.offsetWidth;
     go(old, -way * W, way ? 1 : 0); go(p, 0, 1); clearTimeout(me.land); me.land = setTimeout(settle, 300);
   };
+  /* 点页名：往哪边去就往哪边滑 */
+  me.to = id => { const i = x => cfg.scenes.findIndex(s => s.id === x); if (busy) settle(); if (id !== cur.id) me.show(id, i(id) > i(cur.id) ? 1 : -1, true); };
   const move = (p, x) => { p.e.style.transition = 'none'; p.e.style.transform = `translate3d(${x}rem,0,0)`; }, go = (p, x, o) => { p.e.style.transition = 'transform .26s cubic-bezier(.2,.7,.3,1),opacity .22s linear'; p.e.style.transform = `translate3d(${x}rem,0,0)`; p.e.style.opacity = o; };
   function settle() { clearTimeout(me.land); busy = 0; for (const id in pages) { const p = pages[id]; p.e.style.transition = p.e.style.transform = p.e.style.opacity = ''; p.e.style.display = p === cur ? '' : 'none'; } near(); Eyes.on(); }
   /* 风格、大小、内容变了，全部重画 */
@@ -82,17 +86,18 @@ const Panel = (function () {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { letGo(); Eyes.off(); Hist.save(); } else back(); });
   addEventListener('pagehide', () => { Eyes.off(); Hist.save(); flush(); });
 
-  /* ---- 最下面一条：哪一页，车上有什么不对 */
-  const F = {name: new K.Ref($('#name')), dots: new K.Ref($('#dots')), warn: new K.Ref($('#warn')), demo: new K.Ref($('#demo'))};
+  /* ---- 最下面一条，换页它不动：左边是车上的数和不对的地方，中间换页，右边切歌、铺满整个屏。这一页里已经有的不再写一遍 */
+  const F = {}; document.querySelectorAll('#foot [id]').forEach(e => { F[e.id] = new K.Ref(e); });
   function foot() {
-    if (!cfg || !cur) return; F.name.set(cur.s.name); F.dots.html(cfg.scenes.map(s => `<i${s === cur.s ? ' class=on' : ''}></i>`).join('')); const w = D.warn, q = D.temps[0], hot = D.temps.some(x => x.hot && x.lv === 'bad');
-    fullAt(); F.warn.html(w.length ? K.esc(w.slice(0, 3).join('　')) : D.live && !cur.temp ? `水温<b>${q.t}</b>` : '').on('on', w.length || q.lv === 'warn').on('bad', hot || w.length && /靠边|安全带/.test(w[0])); F.demo.set(D.demo ? '演示数据' : D.live ? '' : '没有收到车上的数据'); document.body.classList.toggle('faded', !D.live);
+    if (!cfg || !cur) return; const l = cfg.scenes, has = cur.has, w = D.warn, q = D.temps[0], hot = D.temps.some(x => x.hot && x.lv === 'bad'); document.body.classList.toggle('faded', !D.live);
+    /* 页多、名字长，一排写不下：只写现在这一页，点它看全部 */
+    const few = l.reduce((n, s) => n + K.em(s.name) * .38 + .62, 0) > W * .42; F.tabs.on('few', few).html(few ? `<button data-do=home>${l.map(s => `<i${s === cur.s ? ' class=on' : ''}></i>`).join('')}<span>${K.esc(cur.s.name)}</span></button>` : l.map(s => `<button data-do="to:${s.id}"><span>${K.esc(s.name)}</span></button>`).join('')); if (!few) [].forEach.call(F.tabs.e.children, (b, i) => b.classList.toggle('on', l[i] === cur.s));
+    F.demo.set(D.demo ? '演示数据' : D.live ? '' : '没有收到车上的数据'); F.time.show(!has.clock && !D.demo).set(D.clock); F.cool.show(D.live && !has.temp && !hot).on('warn', q.lv === 'warn'); F.coolv.set(q.t); F.warn.set(w.slice(0, 3).join('　')).show(w.length).on('bad', hot || w.length && /靠边|安全带/.test(w[0]));
+    const no = !D.live || w.length || has.energy; F.soc.show(!no && !has.charge && D.soc != null); F.socv.set(K.n(D.soc) + '%'); F.fuel.show(!no && D.fuel != null); F.fuelv.set(K.n(D.fuel) + '%'); F.mini.show(!has.song && !Mods.mute(D)).on('playing', D.music.play); F.song.set(D.title || '');
   }
   let tt = 0; me.say = t => { const e = $('#toast'); e.textContent = t; e.className = 'on'; clearTimeout(tt); tt = setTimeout(() => { e.className = ''; }, 2600); };
-  /* 右上角有画面时，全屏按钮垫一块底才看得清 */
-  const full = new K.Ref($('#full')), fullAt = () => full.on('on', cur.l.some(m => m.e.classList.contains('tr') && (m.e.querySelector('.ph img,.eye:not(.wait)') || m.k === 'song' && (cfg.style === 'stone' || cfg.style !== 'sand' && D.music.pic))));
   const fullNow = () => { const g = K.mega(); return g ? g.isFull() : !!document.fullscreenElement; }, fullIcon = () => { $('#full').innerHTML = K.icon(fullNow() ? 'less' : 'full'); };
-  $('#full').onclick = () => { const g = K.mega(); if (g) g.full(!g.isFull()); else if (document.fullscreenElement) document.exitFullscreen(); else if (root.requestFullscreen) root.requestFullscreen().catch(() => {}); setTimeout(fullIcon, 60); };
+  const toggle = () => { const g = K.mega(); if (g) g.full(!g.isFull()); else if (document.fullscreenElement) document.exitFullscreen(); else if (root.requestFullscreen) root.requestFullscreen().catch(() => {}); setTimeout(fullIcon, 60); };
   window.megaChanged = () => { fullIcon(); for (const id in pages) pages[id].l.forEach(m => { if (m.i.mega) m.i.mega(); }); };
   const redo = () => { if (ed()) Edit.end(); me.again(); }; window.setDark = b => { dark = !!b; if (cfg && cfg.tone === 'auto') redo(); };
 
@@ -129,6 +134,12 @@ const Panel = (function () {
   stage.addEventListener('touchend', e => e.preventDefault(), {passive: false});
   /* 没有手指的点击：语音助手、辅助功能点的，detail 是 0 */
   stage.addEventListener('click', e => { if (!e.detail) tap(e.target); });
+  /* 条上的按钮也一样：按着挪开一点还算，滑出去了才不算 */
+  me.taps = (e, on) => {
+    let b = null; const of = t => t && t.closest('[data-do]'), go = v => { if (v && !v.disabled) setTimeout(run, 0, on, v); };
+    e.addEventListener('pointerdown', x => { if (x.isPrimary) b = of(x.target); }); e.addEventListener('pointerup', x => { const v = b; b = null; if (x.isPrimary && v === of(document.elementFromPoint(x.clientX, x.clientY))) go(v); }); e.addEventListener('pointercancel', () => { b = null; }); e.addEventListener('touchend', x => x.preventDefault(), {passive: false}); e.addEventListener('click', x => { if (!x.detail) go(of(x.target)); });
+  };
+  me.taps($('#foot'), {to: me.to, home: () => Edit.home(), music: Mods.music, full: toggle});
 
   /* ---- 弹层 */
   const mask = $('#mask'), sheetOn = () => mask.classList.contains('on'); let acts = {};

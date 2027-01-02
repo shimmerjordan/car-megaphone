@@ -1764,8 +1764,9 @@ public class TalkHost {
             case "full": if (a != null) a.full(yes); break;
             case "old": return openAppInfo(CockpitLink.OLD);
             case "again": deck.again(); break;
-            case "open": {
-                String why = AppList.open(app, b.optString("id"));
+            case "open":
+            case "map": {
+                String why = b.optString("op").equals("map") ? AppList.map(app, b.optString("to")) : AppList.open(app, b.optString("id"));
                 if (why != null) return errObj(why);
                 break;
             }
