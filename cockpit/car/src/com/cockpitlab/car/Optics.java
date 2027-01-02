@@ -284,8 +284,9 @@ final class Optics {
         private int turn;
         long used, seen, failedAt, wait;
         String bad;
-        /** 来了几张还没取。攒了几张就只画最新的 */
+        /** 来了几张还没取。攒了几张就只画最新的。due 是已经排上了，还没轮到 */
         private int fresh;
+        private boolean due;
         /** 解码器连着坏了几次；坏的话已经告诉过核心，好了也要说一声；正半秒只解一张 */
         private int bads;
         private boolean told, slow;
@@ -315,8 +316,14 @@ final class Optics {
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
             st = new SurfaceTexture(name);
             st.setDefaultBufferSize(W, H);
-            final Runnable take = () -> { if (me == turn) frame(); };
-            st.setOnFrameAvailableListener(x -> { if (me == turn) { fresh++; h.removeCallbacks(take); h.post(take); } }, h);
+            due = false;
+            final Runnable take = () -> { if (me == turn) { due = false; frame(); } };
+            // 四路合用这一个线程，排上了就别再动：每来一张都重新排到最后，显卡忙的时候就有一路一直轮不到
+            st.setOnFrameAvailableListener(x -> {
+                if (me != turn) return;
+                fresh++;
+                if (!due) { due = true; h.post(take); }
+            }, h);
             in = new Surface(st);
             begin(me);
         }
