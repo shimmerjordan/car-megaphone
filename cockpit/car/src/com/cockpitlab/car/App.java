@@ -14,6 +14,8 @@ import android.webkit.WebView;
 import com.cockpitlab.core.Cockpit;
 import com.cockpitlab.droid.Pack;
 
+import java.util.concurrent.TimeoutException;
+
 /**
  * 座舱这一块在自己进程里唯一的一套：界面、服务都从这里拿。
  *
@@ -53,6 +55,11 @@ public final class App extends ContextWrapper {
         final App a = of(app);
         final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            // 显卡停住的时候，系统回收一个关掉的窗口超过 10 秒，就会把进程结束掉。东西没坏，缓过来就好了，接着用
+            if (e instanceof TimeoutException && t.getName().equals("FinalizerWatchdogDaemon")) {
+                if (a.cockpit != null) a.cockpit.box.warn("系统", "回收得太慢，接着用：" + e.getMessage());
+                return;
+            }
             try {
                 Cockpit c = a.cockpit;
                 if (c != null) { c.box.crash("线程 " + t.getName(), e); c.past.bye("崩溃了：" + e.getClass().getSimpleName()); }

@@ -18,28 +18,33 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 
 /**
- * 把一路 H.264 解到一块画布上，车机和手机共用。
+ * 把一路 H.264 解到一块画布上。
  *
  * 只求快：来一张喂一张，解出来已经晚了的不显示，积多了就从最近一张完整的接着解。
  * frame() 任何线程都能叫，不等解码器；别的都在 on 那个线程上。
  *
- * 解码器和显卡、编码器合用一套硬件，硬件卡住时那个线程会一直等在里面。frame() 看得出来，当场就说坏了，谁也不用去等它；
- * 它哪天醒了，会自己把东西收好。
+ * 显卡里的解码器和显卡、仪表系统的编码器合用一套硬件，硬件卡住时那个线程会一直等在里面。卡没卡住由用它的人来问 late()，
+ * 要换就换，谁也不用去等它；它哪天醒了，会自己把东西收好。
  */
 public final class Decoder implements Eyes.Sink {
     public interface Host {
         /** 放上去一张。在 on 上 */
         void shown();
-        /** 解不下去了，只说一次。任何线程 */
+        /** 解不下去了，只说一次。在 on 上 */
         void bad(String why);
+        /** 送画面的那一头说不会再有了，不怪解码器。在 on 上 */
+        void ended(String why);
     }
 
     private static final String AVC = "video/avc";
     /** 还没喂进去的最多积这么多。来了完整的一张，前面还积着 LATE 张以上，就直接从它解起 */
     private static final int MOST = 130, LATE = 8;
-    /** 微秒。晚了这么久的不显示；可是隔了 STEP 还一张没显示过，晚的也显示；画面一直在来，过了这么久、多过 FEW 张，却一张没解出来，就是卡住了；断过 GAP 以上的重新算 */
-    private static final long OLD = 120000, STEP = 100000, STUCK = 3000000, GAP = 1000000;
-    private static final int FEW = 6;
+    /** 微秒。晚了这么久的不显示；可是隔了 STEP 还一张没显示过，晚的也显示；来的画面断过 GAP 以上，欠着的重新算；一直晚 SLOW 以上、晚了 LONG 这么久，就是跟不上 */
+    private static final long OLD = 120000, STEP = 100000, GAP = 1000000, SLOW = 150000, LONG = 2000000;
+    /** 欠着几张以上才算没解出来。只解完整的时候来得慢，少等几张 */
+    private static final int FEW = 6, FEWER = 2;
+    /** 喂进去的记多少张，要是二的几次方 */
+    private static final int KEPT = 64;
 
     private final Surface to;
     private final int w, h;
@@ -54,13 +59,20 @@ public final class Decoder implements Eyes.Sink {
     private byte[] head;
     /** 要等下一张完整的才能接着解；只解完整的，别的不要 */
     private boolean broken = true, keys;
-    private volatile boolean over, stuck;
+    private volatile boolean over, born;
     /** 喂进去的最新一张的时刻；最近显示的时间；画面的时刻和这边的钟差多少，取最快到的那张来算 */
     private long fed, shownAt, base = Long.MAX_VALUE, baseAt;
     /** 最近来的一张；上一张解出来以后，又来的头一张，都是时间，0 是没有；从那时起来了几张。q 锁着用 */
     private long came, owed;
     private int owes;
-    private volatile long closed;
+    /** 从什么时候起一直解得晚，0 是没有；最近一次解出来 */
+    private volatile long slowAt, outAt, putAt;
+    /** 喂进去还没出来的：哪一张、什么时候喂的 */
+    private final long[] inUs = new long[KEPT], inAt = new long[KEPT];
+    private int inHead, inTail;
+    /** 上次 tally 以后：解出来几张、显示几张、一共花了多久、最久的一张、因为积多了跳过几次。q 锁着用 */
+    private int out, show, skips;
+    private long took, worst;
     private final Runnable pump = this::pump;
 
     /** w、h 是画面多大，不对也能解，只是起步慢一点。soft 是不用显卡里的解码器。on 是空的就自己起一个线程，收的时候一起收 */
@@ -76,34 +88,54 @@ public final class Decoder implements Eyes.Sink {
     }
 
     @Override public void frame(char kind, byte[] data, long us) {
-        boolean jam = false;
         synchronized (q) {
             if (over || kind == 'P' && (broken || keys)) return;
             if (kind != 'C') {
                 long t = now();
                 if (owed == 0 || t - came > GAP) { owed = t; owes = 0; }
                 came = t;
-                jam = ++owes > FEW && t - owed > STUCK;
+                owes++;
             }
-            if (jam) { over = stuck = true; q.clear(); }
-            else {
-                if (kind == 'K') { if (q.size() > LATE) skip(); broken = false; }
-                else if (q.size() >= MOST) { skip(); broken = true; return; }
-                q.add(new CamWire.Frame(kind, us, data));
-            }
+            if (kind == 'K') { if (q.size() > LATE) skip(); broken = false; }
+            else if (q.size() >= MOST) { skip(); broken = true; return; }
+            q.add(new CamWire.Frame(kind, us, data));
         }
-        if (jam) { host.bad("解码器没有反应"); return; }
         on.removeCallbacks(pump);
         on.post(pump);
     }
 
-    @Override public void end(final String why) { on.post(() -> fail(why)); }
+    // ------------------------------------------------------------ 它还好吗，任何线程都能问，不等
+
+    /** 画面一直在来，有多久一张都没解出来了，毫秒。没有画面来、刚来几张，都是 0 */
+    public long late() { synchronized (q) { return owed == 0 || owes <= (keys ? FEWER : FEW) ? 0 : (came - owed) / 1000; } }
+
+    /** 解出来过 */
+    public boolean born() { return born; }
+
+    /** 刚刚还在往画布上放 */
+    public boolean going() { long a = putAt; return a != 0 && now() - a < GAP; }
+
+    /** 解得出来，可是一直晚，越看越不是现在的 */
+    public boolean slow() { long a = slowAt, t = now(); return a != 0 && t - a > LONG && t - outAt < GAP; }
+
+    /** 上次问了以后怎么样：解出来几张、显示几张、平均花几毫秒、最久几毫秒、跳过几次 */
+    public int[] tally() {
+        synchronized (q) {
+            int[] r = {out, show, out == 0 ? 0 : (int) (took / out / 1000), (int) (worst / 1000), skips};
+            out = show = skips = 0;
+            took = worst = 0;
+            return r;
+        }
+    }
+
+    @Override public void end(final String why) { on.post(() -> { if (stop()) host.ended(why); }); }
 
     /** 只解完整的：半秒一张，给设置页的小图用，省电。改回来以后要等下一张完整的 */
     public void keys(boolean only) { synchronized (q) { if (keys && !only) broken = true; keys = only; } }
 
     /** 积着的都不要了，解码用的参数留下 */
     private void skip() {
+        skips++;
         CamWire.Frame c = null;
         for (CamWire.Frame f : q) if (f.kind == 'C') c = f;
         q.clear();
@@ -113,16 +145,9 @@ public final class Decoder implements Eyes.Sink {
     /** 收掉，不等。解码器放开画布以后才做 then */
     public void close(final Runnable then) {
         synchronized (q) { over = true; q.clear(); }
-        closed = now();
         on.post(() -> { shut(); if (then != null) then.run(); });
         if (own != null) own.quitSafely();
     }
-
-    /** 是因为卡住才说坏的 */
-    public boolean stuck() { return stuck; }
-
-    /** 叫它收以后过了多久还没收完，毫秒。收完了是 -1。只有自己起线程的知道 */
-    public long closing() { return closed == 0 ? 0 : own == null || !own.isAlive() ? -1 : (now() - closed) / 1000; }
 
     // ------------------------------------------------------------ 下面都在 on 上
 
@@ -164,6 +189,7 @@ public final class Decoder implements Eyes.Sink {
         } catch (RuntimeException e) { x.release(); throw e; }
         head = c;
         mc = x;
+        inHead = inTail = 0;
         shownAt = now();
     }
 
@@ -183,10 +209,13 @@ public final class Decoder implements Eyes.Sink {
         x.release();
     }
 
-    private void fail(String why) {
-        synchronized (q) { if (over) return; over = true; q.clear(); }
+    private void fail(String why) { if (stop()) host.bad(why); }
+
+    /** 返回 false 是早就停了 */
+    private boolean stop() {
+        synchronized (q) { if (over) return false; over = true; q.clear(); }
         shut();
-        host.bad(why);
+        return true;
     }
 
     private static long now() { return System.nanoTime() / 1000; }
@@ -203,7 +232,16 @@ public final class Decoder implements Eyes.Sink {
         b.clear();
         b.put(f.data);
         fed = f.us;
+        if (inTail - inHead == KEPT) inHead++;
+        inUs[inTail & KEPT - 1] = f.us;
+        inAt[inTail++ & KEPT - 1] = t;
         mc.queueInputBuffer(i, 0, f.data.length, f.us, 0);
+    }
+
+    /** 这一张从喂进去到出来花了多久，微秒。对不上号的算 0 */
+    private long spent(long us, long t) {
+        while (inHead != inTail && inUs[inHead & KEPT - 1] <= us) { int i = inHead++ & KEPT - 1; if (inUs[i] == us) return t - inAt[i]; }
+        return 0;
     }
 
     private final class Calls extends MediaCodec.Callback {
@@ -211,12 +249,15 @@ public final class Decoder implements Eyes.Sink {
 
         @Override public void onOutputBufferAvailable(MediaCodec c, int i, MediaCodec.BufferInfo b) {
             if (c != mc) return;
-            long t = now();
-            synchronized (q) { owed = 0; }
-            boolean show = b.presentationTimeUs >= fed || t - b.presentationTimeUs - base < OLD || t - shownAt > STEP;
-            try { c.releaseOutputBuffer(i, show); } catch (IllegalStateException e) { return; }
-            if (!show) return;
-            shownAt = t;
+            long t = now(), past = t - b.presentationTimeUs - base, d = spent(b.presentationTimeUs, t);
+            boolean see = b.presentationTimeUs >= fed || past < OLD || t - shownAt > STEP;
+            synchronized (q) { owed = 0; out++; if (see) show++; took += d; worst = Math.max(worst, d); }
+            born = true;
+            outAt = t;
+            if (past < SLOW) slowAt = 0; else if (slowAt == 0) slowAt = t;
+            try { c.releaseOutputBuffer(i, see); } catch (IllegalStateException e) { return; }
+            if (!see) return;
+            shownAt = putAt = t;
             host.shown();
         }
 

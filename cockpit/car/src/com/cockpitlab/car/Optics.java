@@ -10,6 +10,7 @@ import android.opengl.EGLExt;
 import android.opengl.EGLSurface;
 import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
+import android.opengl.GLES30;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Message;
@@ -18,6 +19,7 @@ import android.os.SystemClock;
 import android.view.Surface;
 
 import com.cockpitlab.core.cam.Eyes;
+import com.cockpitlab.core.cam.Tapes;
 import com.cockpitlab.droid.Decoder;
 
 import java.nio.ByteBuffer;
@@ -26,15 +28,16 @@ import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * 摄像头画面的总管：自己一个线程、一套 OpenGL。收核心送来的 H.264，一路只解一次，同一张画面分给几个去处：手机、小窗、设置页上的小图。
  *
- * 去处那一头不取画面也不会卡住这里：交换画面不等待。界面线程只管递话，从不等这里。
+ * 去处那一头不取画面也不会卡住这里：交换画面不等待，显卡上一张还没画完的去处这一张就跳过。界面线程只管递话，从不等这里。
+ * 解码器停住了就悄悄换一个，见 Tapes；最后一张还留在屏上，来得及就看不出来。
  * 显卡和仪表系统合用，那边一出事，这个线程就可能一直等在显卡里。CarEyes 用 trouble() 看着，不行了就整个丢下，另起一套。
  */
 final class Optics {
@@ -44,11 +47,18 @@ final class Optics {
     private static final long STAY = 8000;
     /** 这么久没有新的就当画面停了 */
     private static final long QUIET = 1000;
-    /** 解码器打不开、坏了，隔多久再试，一直不行就越试越慢；坏了 FRESH 以上又有人来看，不用等，马上试 */
+    /** 打不开、坏了，隔多久再试，一直不行就越试越慢；坏了 FRESH 以上又有人来看，不用等，马上试 */
     private static final long SOON = 700, MOST = 30000, FRESH = 3000;
-    /** 叫解码器收，这么久还没收完就是卡住了。卡住了 JAMS 个就先不开新的，开了也是卡住 */
-    private static final long LATE = 2000;
-    private static final int JAMS = 3;
+    /** 隔多久看一次各路好不好；解码器坏了悄悄换几次，还不行才说出来 */
+    private static final long LOOK = 200;
+    private static final int QUIETLY = 2;
+    private static final String CANNOT = "画面解不出来，过几秒自己再试";
+    /** 显卡这么久还没画完一张，就是没跟上；这一个线程停过 HALT 以上，过后 CALM 以内都不怪解码器 */
+    private static final long BEHIND = 250, HALT = 400, CALM = 1500;
+    /** 解码器说放上去了，这边却这么久没收到 */
+    private static final long LOST = 3000;
+    /** 看了这么久记一行日志 */
+    private static final long SAY = 60000;
     /** 连着这么多次没有应声，就是卡住了，见 trouble */
     private static final int MUTE = 12;
     private static final int RECORDABLE = 0x3142;
@@ -78,6 +88,8 @@ final class Optics {
         /** 画面上的点各取原图哪里，放在显卡里 */
         private int grid;
         private boolean flat;
+        /** 上一张画完没有，去问它；0 是画完了 */
+        private long fence, fenceAt;
 
         Out(Eyes.Look look, int w, int h) { this.look = look; this.w = w; this.h = h; }
 
@@ -100,20 +112,27 @@ final class Optics {
     private final List<Out> all = new CopyOnWriteArrayList<Out>();
     /** 从核心那边接着的画面 */
     private final List<Eyes.Watch> taps = new CopyOnWriteArrayList<Eyes.Watch>();
-    /** 已经叫它收的解码器，收完的划掉 */
-    private final List<Decoder> old = new ArrayList<Decoder>();
+    /** 用哪种解码器听它的；uses 是这里开着、还没收完的 */
+    private final Tapes tapes;
+    private final List<Tapes.Use> uses = new CopyOnWriteArrayList<Tapes.Use>();
+    /** 给日志攒的：各路怎么样；画了几轮、一共花了多久、最久一轮，微秒；显卡没跟上跳过几张 */
+    private final Map<String, Sum> sums = new TreeMap<String, Sum>();
+    private long rounds, spent, worst, skips, lived, lookedAt, haltAt;
     private EGLDisplay dpy;
     private EGLContext ctx;
     private EGLConfig cfg;
     private EGLSurface idle;
     private int prog, pos, uv, box, mat, cells;
     private final float[] m = new float[16];
+    /** 能问显卡画完没有 */
+    private boolean sync;
     private volatile boolean busy, over, heard = true;
     private volatile String sick;
     private int mute;
 
-    Optics(Eyes.Back back) {
+    Optics(Eyes.Back back, Tapes tapes) {
         this.back = back;
+        this.tapes = tapes;
         thread.start();
         // 这里出了没料到的错，只换掉这一套，不连累整个进程
         h = new Handler(thread.getLooper()) {
@@ -142,6 +161,7 @@ final class Optics {
     void lost(String why) {
         over = true;
         for (Eyes.Watch w : taps) w.close();
+        for (Tapes.Use u : uses) u.close(SystemClock.uptimeMillis());
         for (Out o : all) if (!o.left) o.broke(why);
     }
 
@@ -165,7 +185,7 @@ final class Optics {
             f.open();
             // 手上有刚到的画面就先放上去，不等下一张
             long now = SystemClock.uptimeMillis();
-            if (f.seen > 0 && !f.quiet && now - f.seen < QUIET && f.outs.contains(o)) f.give(o, now);
+            if (f.any && !f.quiet && now - f.seen < QUIET && f.outs.contains(o)) f.give(o, now);
         });
         if (!ok) o.broke("画面那边正在重新来");
     }
@@ -190,7 +210,7 @@ final class Optics {
         if (f.bad != null && f.used - f.failedAt > FRESH) f.bad = null;
         busy = true;
         h.removeCallbacks(watch);
-        h.postDelayed(watch, 300);
+        h.postDelayed(watch, LOOK);
         return f;
     }
 
@@ -244,18 +264,26 @@ final class Optics {
         EGL14.eglMakeCurrent(dpy, idle, idle, ctx);
         if (o.egl != null) EGL14.eglDestroySurface(dpy, o.egl);
         if (o.grid != 0) GLES20.glDeleteBuffers(1, new int[]{o.grid}, 0);
+        if (o.fence != 0) GLES30.glDeleteSync(o.fence);
         o.egl = null;
         o.grid = 0;
+        o.fence = 0;
     }
 
     /** 换一块画布接着画。then 里换 */
     void swap(final Out o, final Runnable then) { h.post(() -> { if (!o.dead) { off(o); then.run(); } }); }
 
-    /** 没人看的关掉，画面停了的说一声，打不开的过一会儿再试 */
+    /** 没人看的关掉，画面停了的说一声，解码器停住的换一个，打不开的过一会儿再试 */
     private final Runnable watch = new Runnable() {
         @Override public void run() {
-            long now = SystemClock.uptimeMillis();
+            long now = SystemClock.uptimeMillis(), d = now - lookedAt;
+            // 该来的时候没来，是这个线程自己停过
+            if (lookedAt != 0 && d > LOOK + HALT) haltAt = now;
+            lookedAt = now;
+            boolean stall = haltAt != 0 && now - haltAt < CALM || behind(now) > BEHIND;
+            lived += Math.min(d, LOOK * 2);
             for (Feed f : new ArrayList<Feed>(feeds.values())) {
+                f.mind(now, stall, Math.min(d, LOOK * 2));
                 if (f.outs.isEmpty()) {
                     if (now - f.used > STAY) { f.close(); feeds.remove(f.id); }
                     else if (now - f.used > QUIET) f.left();
@@ -264,9 +292,58 @@ final class Optics {
                 if (f.bad != null) { if (now - f.failedAt > f.wait) { f.bad = null; f.open(); } continue; }
                 if (f.seen > 0 && !f.quiet && now - f.seen > QUIET) { f.quiet = true; for (Out o : new ArrayList<Out>(f.outs)) o.quiet(); }
             }
-            if (feeds.isEmpty()) busy = false; else h.postDelayed(this, 300);
+            if (lived > SAY) say();
+            if (feeds.isEmpty()) { busy = false; lookedAt = 0; } else h.postDelayed(this, LOOK);
         }
     };
+
+    // ------------------------------------------------------------ 显卡跟不跟得上，给日志攒的数
+
+    /** 显卡有多久没画完交给它的了，毫秒。问不了的时候是 0 */
+    private long behind(long now) {
+        long a = 0;
+        for (Out o : all) if (!done(o)) a = Math.max(a, now - o.fenceAt);
+        return a;
+    }
+
+    /** 这个去处的上一张，显卡画完了 */
+    private boolean done(Out o) {
+        if (o.fence == 0) return true;
+        if (GLES30.glClientWaitSync(o.fence, 0, 0) == GLES30.GL_TIMEOUT_EXPIRED) return false;
+        GLES30.glDeleteSync(o.fence);
+        o.fence = 0;
+        return true;
+    }
+
+    /** 一路攒的数：流畅地看了多久、画了几轮、最长停了多久；解了几张、平均和最久花几毫秒、积多了跳过几次；换过几次解码器；现在用哪种 */
+    private static final class Sum {
+        long ms, n, gap, out, took, most, jump, swaps;
+        String how = "";
+    }
+
+    private Sum sum(String id) {
+        Sum s = sums.get(id);
+        if (s == null) sums.put(id, s = new Sum());
+        return s;
+    }
+
+    /** 看画面卡在哪一步全靠这一行 */
+    private void say() {
+        for (Feed f : feeds.values()) f.count();
+        StringBuilder b = new StringBuilder();
+        for (Map.Entry<String, Sum> e : sums.entrySet()) {
+            Sum s = e.getValue();
+            if (s.ms < 1000) continue;
+            b.append(b.length() == 0 ? "" : "；").append(back.title(e.getKey())).append(' ').append(s.n * 10000 / s.ms / 10.0).append(" 张/秒，最长停 ").append(s.gap).append(" 毫秒，")
+                    .append(s.how).append("解一张 ").append(s.out == 0 ? 0 : s.took / s.out).append(" 毫秒（最久 ").append(s.most).append('）');
+            if (s.jump > 0) b.append("，积多了跳过 ").append(s.jump).append(" 次");
+            if (s.swaps > 0) b.append("，换了 ").append(s.swaps).append(" 次解码器");
+        }
+        if (b.length() > 0) back.note("画面：" + b + "。画一轮 " + (rounds == 0 ? 0 : spent / rounds / 100 / 10.0) + " 毫秒（最久 " + worst / 1000 + "），"
+                + (sync ? "显卡没跟上，跳过 " + skips + " 张" : "这块显卡问不了跟没跟上"));
+        sums.clear();
+        rounds = spent = worst = skips = lived = 0;
+    }
 
     // ------------------------------------------------------------ 一路画面
 
@@ -278,18 +355,24 @@ final class Optics {
         private Surface in;
         private int name;
         private Decoder tape;
+        private Tapes.Use use;
         private Eyes.Watch from;
-        boolean quiet;
+        /** quiet 是说过画面停了；any 是手上这块画布已经有画面 */
+        boolean quiet, any;
         /** 第几次打开。上一次的回话来晚了就不理 */
         private int turn;
         long used, seen, failedAt, wait;
+        /** 这一次打开的时间；上次记日志的时间 */
+        private long openAt, notedAt;
         String bad;
         /** 来了几张还没取。攒了几张就只画最新的。due 是已经排上了，还没轮到 */
         private int fresh;
         private boolean due;
-        /** 解码器连着坏了几次；坏的话已经告诉过核心，好了也要说一声；正半秒只解一张 */
-        private int bads;
+        /** 出画面之前换过几次解码器；坏的话已经告诉过核心，好了也要说一声；正半秒只解一张 */
+        private int tries;
         private boolean told, slow;
+        /** 最近一轮画在什么时候，只在看流畅画面的时候记；0 是没有 */
+        private long wentAt;
 
         Feed(String id) { this.id = id; }
 
@@ -316,7 +399,8 @@ final class Optics {
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
             st = new SurfaceTexture(name);
             st.setDefaultBufferSize(W, H);
-            due = false;
+            due = any = false;
+            openAt = SystemClock.uptimeMillis();
             final Runnable take = () -> { if (me == turn) { due = false; frame(); } };
             // 四路合用这一个线程，排上了就别再动：每来一张都重新排到最后，显卡忙的时候就有一路一直轮不到
             st.setOnFrameAvailableListener(x -> {
@@ -329,15 +413,13 @@ final class Optics {
         }
 
         private void begin(final int me) {
-            int jams = 0;
-            for (Iterator<Decoder> i = old.iterator(); i.hasNext(); ) {
-                long t = i.next().closing();
-                if (t < 0) i.remove(); else if (t > LATE) jams++;
-            }
-            if (jams >= JAMS) { fail("解码器卡住了，等它缓过来"); return; }
-            tape = new Decoder(in, W, H, bads > 1, null, new Decoder.Host() {
+            final Tapes.Use u = use = tapes.open(SystemClock.uptimeMillis());
+            if (u == null) { fail(CANNOT); return; }
+            uses.add(u);
+            tape = new Decoder(in, W, H, u.soft(), null, new Decoder.Host() {
                 @Override public void shown() { }
-                @Override public void bad(final String why) { h.post(() -> { if (me == turn) ill(why); }); }
+                @Override public void bad(final String why) { h.post(() -> { if (me == turn) { u.failed(SystemClock.uptimeMillis()); renew(u.name() + why); } }); }
+                @Override public void ended(final String why) { h.post(() -> { if (me == turn) fail(why); }); }
             });
             slow = lazy();
             tape.keys(slow);
@@ -356,10 +438,39 @@ final class Optics {
             from = null;
         }
 
-        /** 解码器不行了。卡住的多半是显卡里的那个，下一次直接换软件的 */
-        private void ill(String why) {
-            bads += tape.stuck() ? 2 : 1;
-            fail(why);
+        /** 隔一会儿来一次：解码器还好吗，顺便攒数。d 是离上次多久 */
+        void mind(long now, boolean stall, long d) {
+            if (tape == null) return;
+            if (!slow && any && !outs.isEmpty()) sum(id).ms += d;
+            String why = use.mind(now, tape.late(), tape.born(), tape.slow(), stall);
+            if (why == null && !stall && tape.going() && now - Math.max(openAt, seen) > LOST) { use.failed(now); why = use.name() + "解出来了，画面却没有过来"; }
+            if (why != null) renew(why);
+        }
+
+        /** 解码器不行了，换一个。最后一张还在屏上，所以先不作声；换了几次都不出画面才说 */
+        private void renew(String why) {
+            long now = SystemClock.uptimeMillis();
+            boolean give = ++tries > QUIETLY;
+            if (now - notedAt > 5000 || notedAt == 0) { notedAt = now; back.note(back.title(id) + "：" + why + (give ? "" : "，换一个")); }
+            if (give) { tries = 0; fail(CANNOT); return; }
+            sum(id).swaps++;
+            long a = seen, b = wentAt;
+            close();
+            open();
+            // 停了多久接着算，久了照样要遮起来
+            if (bad == null) { seen = a; wentAt = b; }
+        }
+
+        /** 解码器手上的数收过来 */
+        void count() {
+            if (tape == null) return;
+            int[] t = tape.tally();
+            Sum s = sum(id);
+            s.how = use.name();
+            s.out += t[0];
+            s.took += t[0] * (long) t[2];
+            s.most = Math.max(s.most, t[3]);
+            s.jump += t[4];
         }
 
         private void fail(String why) {
@@ -376,11 +487,15 @@ final class Optics {
         void close() {
             turn++;
             untap();
+            count();
+            wentAt = 0;
+            final Tapes.Use u = use;
             final Decoder d = tape;
             final Surface a = in;
             final SurfaceTexture b = st;
             final int t = name;
             tape = null;
+            use = null;
             in = null;
             st = null;
             name = 0;
@@ -391,11 +506,13 @@ final class Optics {
                 if (!h.post(() -> {
                     free.run();
                     if (t != 0 && dpy != null) { EGL14.eglMakeCurrent(dpy, idle, idle, ctx); GLES20.glDeleteTextures(1, new int[]{t}, 0); }
+                    // 收得回来了，说明缓过来了：等着再试的不用再等
+                    for (Feed f : feeds.values()) if (CANNOT.equals(f.bad)) f.failedAt = f.wait = 0;
                 })) free.run();
             };
             if (d == null) { then.run(); return; }
-            d.close(then);
-            old.add(d);
+            u.close(SystemClock.uptimeMillis());
+            d.close(() -> { u.ended(); uses.remove(u); then.run(); });
         }
 
         /** 几个去处都不着急 */
@@ -408,7 +525,7 @@ final class Optics {
         void joined() { if (!lazy()) rush(); }
 
         /** 少了一个去处 */
-        void left() { if (tape != null && !slow && (outs.isEmpty() || lazy())) tape.keys(slow = true); }
+        void left() { if (tape != null && !slow && (outs.isEmpty() || lazy())) { tape.keys(slow = true); wentAt = 0; } }
 
         /** 马上要看流畅的：从手上这一组重新送一遍，不用等下一张完整的 */
         void rush() {
@@ -420,19 +537,33 @@ final class Optics {
         }
 
         private void frame() {
+            long t = System.nanoTime();
             EGL14.eglMakeCurrent(dpy, idle, idle, ctx);
             try { for (; fresh > 0; fresh--) st.updateTexImage(); }
-            catch (RuntimeException e) { fail("画面取不出来"); return; }
+            catch (RuntimeException e) { use.failed(SystemClock.uptimeMillis()); renew(use.name() + "解出来的画面取不出来：" + e.getMessage()); return; }
             long now = SystemClock.uptimeMillis();
-            if (seen == 0) { bads = 0; if (told) { told = false; back.cam(id, null); } }
+            if (!any) { any = true; tries = 0; if (told) { told = false; back.cam(id, null); } }
             seen = now;
             quiet = false;
             for (Out o : new ArrayList<Out>(outs)) give(o, now);
+            if (!slow && !outs.isEmpty()) {
+                Sum s = sum(id);
+                s.n++;
+                if (wentAt != 0) s.gap = Math.max(s.gap, now - wentAt);
+                wentAt = now;
+            }
+            t = (System.nanoTime() - t) / 1000;
+            rounds++;
+            spent += t;
+            worst = Math.max(worst, t);
+            if (t > HALT * 1000) haltAt = SystemClock.uptimeMillis();
         }
 
         void give(Out o, long now) {
             // 留 6 毫秒的余地，免得 30 帧的摄像头要 15 帧时忽快忽慢
             if (o.dead || o.left || now - o.last < o.gap - 6) return;
+            // 上一张显卡还没画完，再交给它只会越排越长，还会把这个线程也拖住
+            if (!done(o)) { skips++; return; }
             o.last = now;
             boolean on;
             try { on = show(o, st.getTimestamp()); }
@@ -458,6 +589,7 @@ final class Optics {
             draw(o);
             if (!o.drawn(ns)) { o.enough = true; return false; }
             if (o.surface == null) return true;
+            if (sync) { o.fence = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0); o.fenceAt = SystemClock.uptimeMillis(); }
             EGLExt.eglPresentationTimeANDROID(dpy, o.egl, ns);
             return EGL14.eglSwapBuffers(dpy, o.egl);
         }
@@ -523,23 +655,32 @@ final class Optics {
     private void start() {
         if (dpy != null) return;
         EGLDisplay d = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
-        int[] v = new int[2], n = new int[1];
+        int[] v = new int[2];
         if (!EGL14.eglInitialize(d, v, 0, v, 1)) throw new IllegalStateException("EGL " + EGL14.eglGetError());
-        EGLConfig[] c = new EGLConfig[1];
-        int[] want = {EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT | EGL14.EGL_PBUFFER_BIT, RECORDABLE, 1, EGL14.EGL_NONE};
-        if (!EGL14.eglChooseConfig(d, want, 0, c, 0, 1, n, 0) || n[0] < 1) {
-            want[12] = EGL14.EGL_NONE;
-            if (!EGL14.eglChooseConfig(d, want, 0, c, 0, 1, n, 0) || n[0] < 1) throw new IllegalStateException("没有合用的画面格式");
-        }
-        cfg = c[0];
-        ctx = EGL14.eglCreateContext(d, cfg, EGL14.EGL_NO_CONTEXT, new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE}, 0);
+        // 3 代的才能问显卡画完没有。没有就用 2 代的，画出来一样
+        sync = context(d, 3);
+        if (!sync && !context(d, 2)) throw new IllegalStateException("没有合用的画面格式");
         idle = EGL14.eglCreatePbufferSurface(d, cfg, new int[]{EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE}, 0);
         dpy = d;
         try {
             if (!EGL14.eglMakeCurrent(d, idle, idle, ctx)) throw new IllegalStateException("EGL " + EGL14.eglGetError());
             program();
         } catch (RuntimeException e) { stop(); throw e; }
+    }
+
+    private boolean context(EGLDisplay d, int version) {
+        int[] n = new int[1], want = {EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_RENDERABLE_TYPE, version == 3 ? EGLExt.EGL_OPENGL_ES3_BIT_KHR : EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT | EGL14.EGL_PBUFFER_BIT, RECORDABLE, 1, EGL14.EGL_NONE};
+        EGLConfig[] c = new EGLConfig[1];
+        if (!EGL14.eglChooseConfig(d, want, 0, c, 0, 1, n, 0) || n[0] < 1) {
+            want[12] = EGL14.EGL_NONE;
+            if (!EGL14.eglChooseConfig(d, want, 0, c, 0, 1, n, 0) || n[0] < 1) return false;
+        }
+        EGLContext x = EGL14.eglCreateContext(d, c[0], EGL14.EGL_NO_CONTEXT, new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, version, EGL14.EGL_NONE}, 0);
+        if (x == null || x.equals(EGL14.EGL_NO_CONTEXT)) return false;
+        cfg = c[0];
+        ctx = x;
+        return true;
     }
 
     private void stop() {

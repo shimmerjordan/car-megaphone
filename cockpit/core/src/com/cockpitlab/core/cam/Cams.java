@@ -186,12 +186,14 @@ public final class Cams implements Eyes.Back, Around.Host {
         return "";
     }
 
-    private String title(String id) {
+    @Override public String title(String id) {
         for (String s : SEATS) if (at(s).equals(id)) return name(s);
         List<Eyes.Cam> l = list();
         for (int i = 0; i < l.size(); i++) if (l.get(i).id.equals(id)) return "第 " + (i + 1) + " 路";
         return id;
     }
+
+    @Override public void note(String text) { c.box.info("摄像头", text); }
 
     private String trouble() {
         return eyes == null ? "这里没有摄像头" : c.guard.safeMode() ? "安全模式下不开摄像头" : lock.isEmpty() ? null : lock;

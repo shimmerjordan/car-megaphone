@@ -116,6 +116,7 @@ final class T {
         KeyTests.add();
         BoardTests.add();
         CamTests.add();
+        TapeTests.add();
         ShowTests.add();
         PhoneTests.add();
         AroundTests.add();

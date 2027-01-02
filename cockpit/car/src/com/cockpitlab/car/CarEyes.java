@@ -15,6 +15,7 @@ import android.view.Surface;
 
 import com.cockpitlab.core.Cockpit;
 import com.cockpitlab.core.cam.Eyes;
+import com.cockpitlab.core.cam.Tapes;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -35,6 +36,8 @@ final class CarEyes implements Eyes {
     /** 副屏的网页画面给的画布，见 place */
     private final Map<String, CamPane.Place> places = new HashMap<String, CamPane.Place>();
     private Back back;
+    /** 换了一套 Optics，哪种解码器不好用还记得 */
+    private final Tapes tapes = new Tapes();
     private Optics optics;
     private Handler work;
     /** 不能用了丢下的几套。卡着的醒了会自己收好，收好的划掉 */
@@ -57,13 +60,13 @@ final class CarEyes implements Eyes {
             HandlerThread t = new HandlerThread("cam-out");
             t.start();
             work = new Handler(t.getLooper());
-            optics = new Optics(back);
+            optics = new Optics(back, tapes);
         }
         if (!guarding) { guarding = true; ui.postDelayed(guard, TICK); }
         return optics;
     }
 
-    private static final String JAM = "显卡卡住了，缓一缓自己再试";
+    private static final String JAM = "画面卡住了，过几秒自己再来";
 
     /** 有画面在放的时候看着它。只看不等：它卡住了，界面线程不能跟着卡 */
     private final Runnable guard = new Runnable() {
