@@ -445,6 +445,7 @@ const STEPS = {
     check(/有新版 1\.9\.0/.test(await sheet()) && /手机 1\.8\.0，车机 1\.8\.0，一起更新/.test(await sheet()), '一打开就问，手机和车机一起问'); await shot('ask');
     check(await js(`[].map.call(document.querySelectorAll('#sheet .body button'),function(e){return e.textContent}).join()`) === '更新,忽略,忽略此版本', '三个选择');
     await tap(doing('close')); await sleep(1500); await js('__me()'); await sleep(200); check(!await sheet() && await js('__phone.later') === 2 && await js(`!!document.querySelector('#tabs .new')`), '忽略：这次不再弹，设置那里留着记号');
+    await load('?new=1'); check(await js('goBack();paint();sheetKind') === '', '按返回键关掉，正好来一次刷新，也不会又弹出来'); await sleep(1500); await js('__me()'); await sleep(200); check(!await sheet() && await js('__phone.later') === 2, '返回键也算忽略');
     await load('?new=1'); await tap(doing('upSkip')); await shot('ask-skip'); await sleep(1500); check(!await sheet() && !await js(`!!document.querySelector('#tabs .new')`), '忽略此版本：不弹，也没有记号');
     await tap('[data-tab=setup]'); await tap(doing('page:up')); check((await body()).split('已忽略').length === 3 && await js(`!!document.querySelector('[data-do="up:go:phone"]')`), '想更新时，设置里还能更新');
     await load('?new=1'); await tap(doing('upGo')); check(await till(`/正在下载/.test(document.querySelector('#sheet').textContent)`), '点了更新，就在弹窗里看进度'); await shot('ask-get');
@@ -530,6 +531,9 @@ const STEPS = {
     await tap('[data-tab=setup]'); await sleep(300); await shot('setup');
     await tap(doing('me.sense:2')); check(await js('__phone.d.sense') === 2, '灵敏度');
     check(/音量和音质\s*喊话 7/.test(await text('.scroll')), '外面就能看到音量'); await tap(doing('page:loud')); await shot('set-loud'); for (const k of ['talk', 'sfx', 'scene']) await tap(`[data-lvl=${k}]`); await sleep(200); check(await js('JSON.stringify(__mock.d.vol)+__mock.scene.level') === '{"talk":5,"sfx":5}5' && !/响度/.test(await text('.scroll')), '改车机的三个音量，没有响度了');
+    /* 状态问出去了、还没回来的时候改 */
+    check(await js(`new Promise(function(ok){(function go(){if(pulling)return setTimeout(go,10);var call=PhoneHost.call;PhoneHost.call=function(s){var r=call.call(PhoneHost,s);if(JSON.parse(s).path==='car/state'){PhoneHost.call=call;level('talk',3);level('scene',2)}return r};pull().then(function(){var a=[S.vol.talk,S.vol.scene];volKey(1);ok(a.concat(S.vol.talk).join())})})()})`) === '3,2,4', '改音量之前问车机的，改完才回来：不会跳回旧的，接着按音量键也不少一格');
+    await js(`level('talk',5);level('scene',5)`); await sleep(200);
     await tap(doing('hd')); check((await js('__phone.d.bar.top')) === '#060708' && (await js('__phone.d.bar.bottom')).toUpperCase() === '#1A1D21', '弹层打开时状态栏一起变暗'); await tap(doing('hdOp:play')); await shot('sheet-hd'); await tap(doing('hdOp:yes')); await sleep(200); check(await js('__mock.d.set.hd') === 1, '高清：听到了才打开'); check((await js('__phone.d.bar.top')).toUpperCase() === '#101214', '弹层关掉后变回来');
     check(await js('goBack()') && await js('page') === '', '返回键回上一层');
     await tap(doing('page:scene')); await sleep(200); await shot('set-scene'); await tap(doing('sceneOn.door:1')); await sleep(150);

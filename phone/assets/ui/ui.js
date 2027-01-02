@@ -141,6 +141,7 @@ function sheet(title, paint) {
 }
 function closeSheet() {
   if (!sheetPaint) return false;
+  touchAt = Date.now();          // 按返回键关的也算碰过，popUp 先等一等：正好有一次刷新在路上，里面还写着要问，会刚关掉又弹出来
   sheetPaint = sheetTick = null;
   sheetKind = '';
   $('#mask').className = '';
@@ -1550,6 +1551,9 @@ function slide(e) {
   if (drag.key === 'bg_z') { ED.slide(v); return; }
   level(drag.key, Math.round(v * 10), drag.el);
 }
+/* 车机的音量改过几次。道理和 song.js 的 songNo 一样：改之前问的状态可能改完才回来，里面的音量是旧的 */
+var volNo = 0;
+function volDid(sent) { volNo++; sent.then(function () { volNo++; }); }
 function level(k, v, el) {
   if (k === 'bg_show') v = Math.max(1, v);
   if (el && +$('b', el).textContent === v) return;
@@ -1558,10 +1562,10 @@ function level(k, v, el) {
   if (k === 'level') { M.level = v; songDid(songApi('level', {v: v})); }
   else if (k === 'sing') { Q.sing.vol = v; api('me/sing', {vol: v}); }
   else if (/^k_/.test(k)) { K[k.slice(2)] = v; songDid(api('car/sing', {op: k.slice(2), v: v})); }
-  else if (k === 'scene') { S.vol.scene = v; if (C) C.level = v; api('car/scene/set', {level: v}); }
+  else if (k === 'scene') { S.vol.scene = v; if (C) C.level = v; volDid(api('car/scene/set', {level: v})); }
   else if (k === 'bg_show') { ED.b.show = v; ED.draw(); }
   else if (k === 'ball_op') { U.ball.op = Math.max(3, v); api('car/settings', {ball_op: U.ball.op}); }
-  else { S.vol[k] = v; b[k] = v; api('car/volume', b); }
+  else { S.vol[k] = v; b[k] = v; volDid(api('car/volume', b)); }
 }
 /** 歌只在车里响 */
 function songIn() { return S.ktv ? !S.music : M.out === 'in'; }
@@ -1669,7 +1673,13 @@ function pull() {
     Q = q;
     document.body.className = (q.dark ? 'dark' : 'light') + (q.bg.on ? ' pic' : '');
     if (q.phase !== 'on') { S = null; wasOn = false; return null; }
-    return api('car/state', null, true).then(function (s) { if (s.ok) { s.at = Date.now(); S = jigFresh(s, 'quick'); } });
+    var no = volNo;
+    return api('car/state', null, true).then(function (s) {
+      if (!s.ok) return;
+      s.at = Date.now();
+      if (S && no !== volNo) s.vol = S.vol;          // 刚改的音量，别被旧的盖掉
+      S = jigFresh(s, 'quick');
+    });
   }).then(function () {
     pulling = false;
     if (on() && !wasOn) {        // 刚连上，或者换了一台车

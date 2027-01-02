@@ -1801,6 +1801,10 @@ const STEPS = {
     await js('refresh()');
     await sleep(300);
     check(!await sheet() && await js(`document.querySelectorAll('.new').length`) === 1, '这次不再弹，「设置」上留着标记');
+    await open('?new=1');
+    await js(`(function(){var p=refresh();goBack();return p})()`);
+    await sleep(300);
+    check(!await sheet() && await js('__mock.d.later') === 1, '按返回键关掉，正好有一次刷新在路上，也不会又弹出来');
     await tap('[data-tab=setup]');
     await tap(doing('page:gen'));
     await tap(doing('update'));

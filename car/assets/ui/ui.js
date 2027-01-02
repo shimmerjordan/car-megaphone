@@ -142,6 +142,7 @@ function sheet(title, paint, every, cls) {
 var sheetTick = function () { };
 function closeSheet() {
   if (!sheetPaint) return false;
+  touchAt = Date.now();          // 按返回键关的也算碰过，popUp 先等一等：正好有一次刷新在路上，里面还写着要问，会刚关掉又弹出来
   sheetPaint = null;
   sheetKind = '';
   clearInterval(sheetTimer);
