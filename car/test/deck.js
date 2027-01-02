@@ -301,6 +301,9 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await to('set'); check(await inn(`(function(w){var b=w.Bridge,g='';w.Bridge={bad:function(t){g=t}};w.onerror('错了','a/b.js',1,2);w.Bridge=b;return g})(window)`) === '错了 b.js:1:2', '页面出错会说一声'); await js('DK.frame.bad=true;1'); await to('hud'); check(!/set/.test(await kept()), '出过错的不留，下次从头打开', await kept()); await js('deckTrim();1'); check(!await kept() && await inn('!!S'), '内存紧张：留着的马上全拿掉，正看着的不动');
       await js(`window.__made=0;(function(m){window.deckMake=function(id){__made++;return m(id)}})(deckMake);deckGo('cluster');deckGo('cluster');deckGo('cluster');1`); check(await till('DK.frame.ok') && await js('__made') === 1, '正在打开时又点了两下：等它，不从头再来', await js('__made'));
       await js(`deckGo('set');deckGo('eyes');1`); check(await wait(`typeof S!=='undefined'&&S&&$('.cam')`) && !/set/.test(await kept()) && await till('__mock.deck.eyes.length===4'), '还没打开好就换走：不留，也不乱');
+      /* 网页刚开始打开的那一下，里面是空的，连 <html> 都没有。这时去喊话那边，也要整个换过去 */
+      await js(`deckGo('set');deckTrim();deckGo('eyes');Object.defineProperty(DK.frame.contentWindow.document,'documentElement',{get:function(){return null}});goSide('talk');1`).catch(() => 0);
+      check(await js(`tab!=='deck'&&!DK.frame&&!document.querySelector('.dk iframe.on')&&$('#view').children.length>0`) && await eyes() === 0, '刚点开就去喊话那边：整个换过去，摄像头也放开'); await js(`goSide('cockpit');1`); await wait(`typeof S!=='undefined'&&S&&$('.cam')`);
       await press('.cam[data-v=q7]'); await to('cluster'); await press(on('edit')); check(await wait(`$('#ed')`) && await till('DK.full'), '打开编辑'); await js(`deckGo('hud');1`); check(!await js('DK.full') && await till(`DK.at==='hud'&&DK.frame.className==='on'`), '编辑到一半换走：存好、收起来，退出整屏'); await js(`deckGo('cluster');1`); check(await wait(`typeof S!=='undefined'&&S&&$('.big .foot .btn')&&!$('#ed')&&!Editor.on`), '回来是平常的样子');
       await clean('换页');
     },

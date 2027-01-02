@@ -74,7 +74,7 @@ function deckBay() {
   return r && r.width ? [f.left + r.left, f.top + r.top, r.width, r.height].map(function (v) { return Math.round(v * devicePixelRatio); }) : null;
 }
 /** 正看着的那一页在不在整屏：整屏、球又开着，它就给球留一块地方 */
-function deckWhole() { var w = deckWin(); if (w) w.document.documentElement.classList.toggle('whole', DK.full && deckBall()); }
+function deckWhole() { try { deckWin().document.documentElement.classList.toggle('whole', DK.full && deckBall()); } catch (e) { /* 没有页，或者那一页刚开始打开，里面还是空的 */ } }
 
 /** 告诉车机在看哪一边：悬浮球停在哪里、背景的视频停不停、数据要不要 */
 function deckSay() {
