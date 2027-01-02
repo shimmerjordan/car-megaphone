@@ -251,6 +251,7 @@ public final class QnxFeed {
 
     private void loop() {
         long wait = 2000;
+        int locked = 0;
         Qnx.Keep keep = new Qnx.Keep() { @Override public boolean on() { return mine() && !paused && !resting; } };
         while (ready()) {
             Qnx q = null;
@@ -259,6 +260,7 @@ public final class QnxFeed {
                 String[] hp = split(c.qnxAt());
                 q = Qnx.open(hp[0], Integer.parseInt(hp[1]), keep);
                 wait = 2000;
+                locked = 0;
                 met = hello(q);
                 if (!met) continue;
                 // 这个先问：看完旧日志到开始跟着读，中间写的两边都没有，越短越好
@@ -268,9 +270,11 @@ public final class QnxFeed {
             } catch (IOException e) {
                 if (!keep.on()) continue;
                 String own = Why.own(e);
-                say(own != null ? "断了，正在重连：" + own : q == null ? "连不上仪表系统。车机刚开机时要等一会儿，会自动再试" : "和仪表系统断开了，正在重连");
+                // 要密码的，再试也一样。刚开机时它可能还没准备好，头几次照常试
+                if (e instanceof Qnx.Locked) locked++;
+                say(e instanceof Qnx.Locked ? "这台车的仪表系统要密码，读不了日志。别处读得到的数照常有" : own != null ? "断了，正在重连：" + own : q == null ? "连不上仪表系统。车机刚开机时要等一会儿，会自动再试" : "和仪表系统断开了，正在重连");
                 c.box.warn(LABEL, (q == null ? "连不上：" : "断了：") + (own == null ? e.toString() : own));
-                sleep(e instanceof Qnx.Refused ? 30000 : wait, keep);
+                sleep(locked > 3 ? 600000 : e instanceof Qnx.Refused ? 30000 : wait, keep);
                 wait = Math.min(30000, wait * 2);
             } catch (RuntimeException e) {
                 // 日志里有没料到的东西。记下来过一会儿重连，别把整个座舱带倒

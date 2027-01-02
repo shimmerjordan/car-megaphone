@@ -31,8 +31,13 @@ public final class Qnx implements Closeable {
 
     public interface Keep { boolean on(); }
 
-    public static final class Refused extends IOException {
+    public static class Refused extends IOException {
         Refused(String m) { super(m); }
+    }
+
+    /** 登录要密码，坦克 500 这样。不去猜 */
+    public static final class Locked extends Refused {
+        Locked() { super("这台车的仪表系统要密码，登录不进去"); }
     }
 
     // ------------------------------------------------------------ 只读名单
@@ -165,7 +170,7 @@ public final class Qnx implements Closeable {
             got = expect(b, "#\\s*$|[Pp]assword:|incorrect|denied|in use", 12000, keep);
             if (got == null) throw new IOException("QNX 登录后没有回应" + tail(b));
             if (got.equals("in use")) throw new Refused("QNX 的登录名额满了。关掉车外喊话，等半分钟再试");
-            if (!got.startsWith("#")) throw new Refused("QNX 要密码，登录不进去。车机系统可能升级过");
+            if (!got.startsWith("#")) throw new Locked();
         }
         // 降低优先级，不和仪表抢。个别系统没有 nice，那就按普通优先级
         nice = "nice -n 5 ";

@@ -1157,6 +1157,14 @@ final class LiveTests {
                     s.quit();
                 }
             });
+            g.test("仪表系统要密码的车（坦克 500）：说清楚读不了什么，别的数照常有", () -> {
+                try (FakeQnx f = new FakeQnx(0, false)) {
+                    f.askPassword = true;
+                    Sim s = linked(f);
+                    await("说要密码", 8000, () -> s.app().sources().get(QnxFeed.LABEL).state.equals("这台车的仪表系统要密码，读不了日志。别处读得到的数照常有"));
+                    s.quit();
+                }
+            });
             g.test("连不上、断了：用中文说，原话只写进日志", () -> {
                 try (FakeQnx f = new FakeQnx(0, false)) {
                     Sim s = linked(f);

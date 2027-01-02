@@ -292,7 +292,7 @@ final class CapTests {
                     yes(fails(Qnx.Refused.class, () -> Qnx.open("127.0.0.1", f.port(), ON)).getMessage().contains("名额满了"), "没说满了");
                     f.others = 0;
                     f.askPassword = true;
-                    yes(fails(Qnx.Refused.class, () -> Qnx.open("127.0.0.1", f.port(), ON)).getMessage().contains("密码"), "没说要密码");
+                    yes(fails(Qnx.Locked.class, () -> Qnx.open("127.0.0.1", f.port(), ON)).getMessage().contains("密码"), "没说要密码");
                 }
                 fails(IOException.class, () -> Qnx.open("127.0.0.1", 1, ON));
             });
