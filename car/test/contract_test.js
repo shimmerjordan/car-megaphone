@@ -128,7 +128,7 @@ const people = log.status === 0 ? [...new Set(log.stdout.split('\n').filter(x =>
 check(!lack(people, about.PEOPLE).length, '提交过代码的人都在贡献者里，少了就加进 credit.js（两端各一份）', lack(people, about.PEOPLE).join(' ') || about.PEOPLE.join(' '));
 check(/仅供学习/.test(about.DISCLAIM) && /自愿试用/.test(about.DISCLAIM) && /不对使用产生的一切损失负责/.test(about.DISCLAIM) && every.includes("'</p><p class=\"para told\">' + DISCLAIM") && ph.includes("'</p><p class=\"para told\">' + DISCLAIM"), '免责说明：学习用、自愿试用、不对损失负责，两端都显示');
 check(/以原车仪表/.test(about.ROAD) && /不能当作驾驶依据/.test(about.ROAD) && every.includes("'</p><p class=\"para told\">' + ROAD") && ph.includes("'</p><p class=\"para told\">' + ROAD"), '两端都写明：开车以原车仪表为准');
-check(['xuxingyang', '小伟汽车电瓶电器空调', '阿良', 'zhangyunhao'].every(x => about.FRIENDS.includes('@' + x)) && /teenlin3，CC BY 4\.0/.test(JSON.stringify(about.WORKS)), '感谢了帮忙的车友；车模写明作者和许可');
+check(['xuxingyang', '小伟汽车电瓶电器空调', '生物狗阿良的越野路', 'zhangyunhao'].every(x => about.FRIENDS.includes('@' + x)) && /teenlin3，CC BY 4\.0/.test(JSON.stringify(about.WORKS)), '感谢了帮忙的车友；车模写明作者和许可');
 check(/^此为免费分享的开源软件，严禁一切商业盈利行为。/.test(about.NOTICE) && /^github\.com\/[\w-]+$/.test(about.AUTHOR.web) && about.AUTHOR.repo.startsWith(about.AUTHOR.web + '/') && /^[\w.-]+@[\w.-]+$/.test(about.AUTHOR.mail) && link.Down.includes('"' + about.AUTHOR.repo.slice(11) + '"'), '作者的主页、项目、邮箱都写了');
 check(/putInt\("noticed", AppVersion\.CODE\)/.test(java.TalkHost) && /getInt\("noticed", 0\) >= AppVersion\.CODE/.test(java.TalkHost) && /putInt\("noticed", AppVersion\.CODE\)/.test(pjava.Host) && /getInt\("noticed", 0\) >= AppVersion\.CODE/.test(pjava.Host) && /"guided", "noticed"[,)]/.test(java.TalkHost), '两端都记着看过的是哪一版，更新以后再弹一次；恢复默认设置不会再弹');
 /* 作者写给大家的话：换到 2.0 以后弹一次，更新弹窗里照 CHANGELOG.md 显示，两处得是同一封 */

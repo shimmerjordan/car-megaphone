@@ -419,7 +419,7 @@
 - 搜索电台使用 [Radio Browser](https://www.radio-browser.info)，搜索播客使用苹果播客的公开目录
 - 声浪：参考了 [engine-sim](https://github.com/ange-yaghi/engine-sim)（MIT）模拟发动机声音的方法，和 [brul.app](https://brul.app) 的玩法。代码、声音、图片都是另做的，和各汽车品牌无关
 - 仪表盘：车模是 [teenlin3 的 Tank 400](https://sketchfab.com/3d-models/5029bd364aa9408aace2e4254fb93e95)（CC BY 4.0），改了比例，切开了车门和车轮。几套仪表的背景用 [Animagine XL 4.0](https://huggingface.co/cagliostrolab/animagine-xl-4.0) 画。看环视画面的办法参考了 [tank400-surround-dashcam](https://github.com/yonah0704/tank400-surround-dashcam)，连接车机内部参考了 [H9-cluster](https://github.com/Arkasha18/H9-cluster)、[haval-app-tool-multimidia](https://github.com/bobaoapae/haval-app-tool-multimidia) 和 [fdbus](https://github.com/jeremyczhen/fdbus)，转速和油门在哪条消息里参考了 [zhpilot](https://github.com/proyy/zhpilot)，高德转向信息的格式参考了 [amap-dim-bridge](https://github.com/monkey-wenjun/amap-dim-bridge)。歌词来自 [LRCLIB](https://lrclib.net)。中控面板怎么操作、让高德导航回家参考了 [youth-ui](https://github.com/YouTH996/youth-ui)，用小图来挑布局参考了氢桌面（qing.mvvs.cn）。都只参考做法，没有用它们的代码
-- 感谢 xuxingyang、小伟汽车电瓶电器空调、阿良、zhangyunhao 等车友的专业知识指导和上车测试
+- 感谢 xuxingyang、小伟汽车电瓶电器空调、生物狗阿良的越野路、zhangyunhao 等车友的专业知识指导和上车测试
 - 字体：[思源黑体](https://github.com/notofonts/noto-cjk)、[Barlow Condensed](https://github.com/google/fonts)，声浪的仪表另用了 8 种，见 [OFL.txt](car/assets/ui/dash/OFL.txt)（都是 SIL OFL 1.1）
 - 行车语的普通话由 [Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh)（Apache 2.0）合成。1.10.5 起的各地方言和特色音色，由这些开源模型合成：各地口音和换音色用 [CosyVoice](https://github.com/FunAudioLLM/CosyVoice)（Apache 2.0），吴语另用 [WenetSpeech-Wu](https://huggingface.co/datasets/ASLP-lab/WenetSpeech-Wu-Bench) 微调，南京话用 [DiaMoE-TTS](https://huggingface.co/RICHARD12369/DiaMoE_TTS)，台湾腔和御姐音用 [VoxCPM](https://github.com/OpenBMB/VoxCPM)。声音是本项目另行合成的，与各模型作者无关
 - 自带的趣味提示音来自网络，版权归原作者，请勿商用
