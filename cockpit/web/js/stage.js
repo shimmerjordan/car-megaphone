@@ -182,7 +182,7 @@ function Stage(host, which, opt) {
     const was = me.draws, n = car ? car.drawn : 0, rough = me.rough = D.off && D.real < (me.rough ? 48 : 40); me.view = me.force || (D.gear === 'P' || D.gear == null || D.anyOpen && D.real < 4 ? 'park' : rough ? 'trail' : 'drive');
     /* 插上枪、停稳了，仪表换成充电画面；拔了、要走了马上换回来。什么时候算，看 live.js 的 charging */
     const c = !hud && !me.edit && !me.test && !odd && D.chg.on && me.set.charge !== false; if (c !== me.charging) { me.charging = c; swap = true; me.use(); }
-    look(t0); if (stale) still(); drive(t0); park3d(t0); if (dials()) { slow(t0); moves(); } if (fresh) page(); const b = run() | board.frame(D); label(); remind(t0);
+    look(t0); if (stale) still(); drive(t0); park3d(t0); if (dials()) { slow(t0); moves(); } if (fresh) page(); const b = run() | board.frame(D); label(); remind(t0); beside();
     if (b || me.draws !== was || car && car.drawn !== n || !moved) moved = t0; me.idle = t0 - moved > 3000;
     /* 亮起来的头一秒多：表走一个来回。写出来的数不跟着走。和充电画面换来换去时不走 */
     me.boot = opt.now || me.edit || !bootAt ? 1 : Math.min(1, (t0 - bootAt) / 1700); me.sweep = me.boot < 1 ? Math.sin(Math.PI * me.boot) : 0; if (veil) me.boot = 0; if (veil && (full() || t0 - veil > 4000)) { veil = 0; bootAt = swap ? t0 - 1700 : t0; swap = false; host.style.transition = 'opacity .3s'; light(); } busy += performance.now() - t0; done++;
@@ -192,6 +192,15 @@ function Stage(host, which, opt) {
     if (noteAt < 0 || hud || me.edit || opt.now || opt.quiet || !bootAt) return;
     if (!note) { noteAt = t0; const c = cv('note', 376, 26), g = c.getContext('2d'); note = Soft.view(c); P2.rr(g, 0, 0, 376, 26, 8); g.fillStyle = 'rgba(8,12,16,.95)'; g.fill(); P2.t(g, '仅供参考，请以原车仪表为准', 188, 14, 17, '#e8edf2'); Object.assign(note.style, {left: '772px', zIndex: 60, transition: 'opacity .6s'}); put(note); }
     const y = (dials() && gauge().note || 588) - 13 + 'px', ms = t0 - noteAt; if (note.style.top !== y) note.style.top = y; if (ms > 8000) note.style.opacity = '0'; if (ms > 8700) { host.removeChild(note); note = null; noteAt = -1; }
+  }
+  /* 转向小窗是原生的，盖在网页上面，turnWin 是它的左边、上边、宽、高。它把车速压住了，就在它上沿补一条。底下透明的，还露着原厂右边那块车速表 */
+  const KW = 196, KH = 48, kmEl = cv('kmh', KW, KH), kmV = Soft.view(kmEl); kmV.style.display = 'none'; kmV.style.zIndex = 60; let km = '';
+  const under = (b, r) => Math.max(0, Math.min(b[0] + b[2], r[0] + r[2]) - Math.max(b[0], r[0])) * Math.max(0, Math.min(b[1] + b[3], r[1] + r[3]) - Math.max(b[1], r[1])) > b[2] * b[3] * .3;
+  const speeds = () => dials() ? bits.filter(b => /D\.kmh/.test(b.p.key)).map(b => b.p.box) : board.all('speed').map(o => [o.q.x, o.q.y, o.q.w, o.q.h]).concat(bg === 'none' ? [[1341, 166, 380, 380]] : []);
+  function beside() {
+    const w = hud || me.edit || me.charging ? null : Live.get('turnWin'), r = w ? w.split(',').map(Number) : null, l = r ? speeds() : [], k = l.length && l.every(b => under(b, r)) ? [w, D.kmh, D.over].join() : ''; if (k === km) return;
+    if (!k !== !km) kmV.style.display = k ? '' : 'none'; km = k; if (!k) return; kmV.style.left = Math.round(r[0] + (r[2] - KW) / 2) + 'px'; kmV.style.top = Math.max(108, r[1] - KH - 6) + 'px';
+    const g = kmEl.getContext('2d'); g.clearRect(0, 0, KW, KH); P2.rr(g, 0, 0, KW, KH, 12); g.fillStyle = 'rgba(8,12,16,.94)'; g.fill(); P2.t(g, D.kmh, 108, KH / 2 + 2, 42, D.over ? '#ff5a46' : '#ffffff', {a: 'r'}); P2.t(g, 'km/h', 120, KH / 2 + 6, 21, '#b9c3cc', {a: 'l', w: 600}); put(kmV);
   }
   let old = false; /* 连不上车时，留着的油量、里程是旧的：整个画面暗下来 */
   function label() {

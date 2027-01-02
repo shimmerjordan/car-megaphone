@@ -233,6 +233,8 @@ final class CamTests {
                     Eyes.Pane q = panes(s).get("cluster");
                     yes(!panes(s).containsKey("center"), "只选了仪表，中控也弹了");
                     eq(c.target("cluster").id, q.display);
+                    // 那一页要知道压在哪里，好把车速补在上沿
+                    eq(q.x + "," + q.y + "," + q.w + "," + q.h, c.live.get("turnWin"));
                     // 中间那一块（自带模板的画面都在那里）不伸进去，选了“大”也只伸一点；也不跑到玻璃看不见的地方
                     int in = side == 2 ? q.x + q.w - 612 : 1302 - q.x;
                     yes(z < 2 ? in <= 0 : in > 0 && in < 80, z + " 号伸进中间 " + in);
@@ -244,6 +246,7 @@ final class CamTests {
                 // 仪表的画面里放着摄像头：选了“大”也不盖它
                 turn(s, 0);
                 await("收掉", 2000, () -> panes(s).isEmpty());
+                eq("", c.live.get("turnWin"));
                 c.onUi(() -> { c.cams.spot("slot:cluster/a", c.target("cluster").id, "left", "", 340, 226); return null; });
                 for (int side : new int[]{2, 1}) {
                     turn(s, side);

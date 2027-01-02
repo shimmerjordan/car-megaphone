@@ -169,6 +169,20 @@ test('刚投上的头八秒写一行“仅供参考”，过了就拿掉；换�
   const q = put({cluster: 'cinema'}); go(q[0], 1000); assert.equal(q[1]().style.top, '575px');
 }));
 
+/* ---- 仪表上的转向小窗是原生的，盖在网页上面 */
+test('转向小窗压住车速时，在它上沿补一条；没压住、收起来以后、HUD 和编辑里没有，没有车速写 --', () => player(() => {
+  const win = {left: '150,218,450,338', right: '1306,218,450,338'}, at = {left: 'grim rider rouge suit titan', right: 'cat coast jade kart offroad', none: 'block race'};
+  const put = (o, which, opt) => { const l = [], h = element(); h.appendChild = v => { l.push(v); }; const s = Stage(h, which || 'cluster', Object.assign({base: ''}, opt)); s.config(setting(o)); const e = l.find(v => v.className === 'kmh'); return (fix, none) => { run(fix, 12); said = []; go(s, 300); if (none) { Live.D.kmh = '--'; clock += 100; s.frame(); } return e.style.display === 'none' ? '' : [parseInt(e.style.left) + 98, parseInt(e.style.top)].join(); }; };
+  for (const [who, o] of ALL) {
+    const show = put(o), side = Object.keys(at).find(k => at[k].split(' ').includes(o.theme)) || (o.photoSkin === 'dial' ? 'right' : 'left'); assert.equal(show({}), '', who);
+    for (const k in win) { const t = show({turnWin: win[k]}); assert.equal(!!t, side === k, who + ' 打' + k + '：' + t); if (t) assert.equal(t, k === 'left' ? '375,164' : '1531,164', who); assert.equal(show({turnWin: ''}), '', who + ' 收不掉'); }
+  }
+  const show = put({theme: 'titan'}), now = () => said.filter(q => /^(--|\d+)$/.test(q[0])); show({turnWin: win.left}); show({turnWin: win.left, speed: 66, limit: 40}); assert.ok(now().some(q => q[1] === '#ff5a46'), '超速没变红');
+  show({turnWin: win.left}, true); assert.ok(now().some(q => q[0] === '--'), '没有车速时写的是 ' + now());
+  for (const [k, a, b] of [['bare', '', ''], ['cams', '', ''], ['cinema', 1, ''], ['scene', 1, ''], ['music', '', 1], ['navi', '', 1], ['trail', '', 1], ['video', '', 1]]) { const f = put({cluster: k}); assert.equal(!!f({turnWin: win.left}), !!a, k + ' 左'); assert.equal(!!f({turnWin: win.right}), !!b, k + ' 右'); }
+  assert.equal(put({hud: 'clean'}, 'hud')({turnWin: win.left}), ''); assert.equal(put({theme: 'titan'}, 'cluster', {edit: true})({turnWin: win.left}), '');
+}));
+
 /* ---- 没人看的、用不着的，都要让出来 */
 test('淡边的图片和三维车：两张遮罩取都有的地方，最底下那张写 source-over，不然车机的 Chrome 66 一点都不显示', () => {
   const how = z => { const e = {style: {}}; Fade.css(e, z); return [e.style.webkitMaskImage.split('linear-gradient').length - 1, e.style.webkitMaskComposite, e.style.opacity]; }, z = {w: 400, h: 200, a: 80, f: 10};

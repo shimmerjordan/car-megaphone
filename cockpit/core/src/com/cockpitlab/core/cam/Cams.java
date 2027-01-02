@@ -562,6 +562,16 @@ public final class Cams implements Eyes.Back, Around.Host {
         }
         for (Eyes.Pane p : open.values()) if (p.what.equals(Eyes.CAM) && !spots.containsKey(p.where)) tell(p.where, fault(p.cam));
         for (Map.Entry<String, Spot> e : spots.entrySet()) tell(e.getKey(), say(e.getKey(), e.getValue()));
+        cover();
+    }
+
+    /** 仪表上的转向小窗压在哪里，告诉那一页：压住了车速，它会在小窗上沿补一条。照 1920×720 说 */
+    private void cover() {
+        Eyes.Pane p = open.get(Eyes.CLUSTER);
+        Platform.Screen s = p == null ? null : cluster();
+        String r = s == null ? "" : Math.round(p.x * 1920.0 / s.w) + "," + Math.round(p.y * 720.0 / s.h) + "," + Math.round(p.w * 1920.0 / s.w) + "," + Math.round(p.h * 720.0 / s.h);
+        Object o = c.live.get("turnWin");
+        if (!r.equals(o == null ? "" : o)) c.live.text("turnWin", r, c.pf.up());
     }
 
     private long asked(String where) {
