@@ -94,7 +94,8 @@ public class MainActivity extends Activity {
                 later.clear();
             }
         });
-        /* 换了背景时，背景铺到状态栏、导航栏底下，网页自己让开；没换时系统已经让开了，这里收到的都是 0 */
+        /* 界面一直铺到状态栏、导航栏底下，网页在这里自己让开。要重排得等这一轮过去：安卓 9 正排着的时候要，有时候会丢，
+           以后加进来的摄像头画面也排不上。背景换来换去时也不改成系统让开：那样系统不再告诉这里，会让两次 */
         all = new FrameLayout(this);
         hub.back.dark(night());
         all.addView(under = hub.back.view(this));
@@ -102,8 +103,11 @@ public class MainActivity extends Activity {
         all.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
                 FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) web.getLayoutParams();
-                p.setMargins(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(), in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom());
-                web.setLayoutParams(p);
+                int l = in.getSystemWindowInsetLeft(), t = in.getSystemWindowInsetTop(), r = in.getSystemWindowInsetRight(), b = in.getSystemWindowInsetBottom();
+                if (p.leftMargin != l || p.topMargin != t || p.rightMargin != r || p.bottomMargin != b) {
+                    p.setMargins(l, t, r, b);
+                    web.post(new Runnable() { @Override public void run() { web.requestLayout(); } });
+                }
                 return in.consumeSystemWindowInsets();
             }
         });
@@ -155,7 +159,7 @@ public class MainActivity extends Activity {
 
     private boolean night() { return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES; }
 
-    /** 有背景、看摄像头时网页是透明的，画面一直铺到屏幕边上；看摄像头时横过来，状态栏也收起来 */
+    /** 有背景、看摄像头时网页是透明的；看摄像头时横过来，状态栏也收起来 */
     void look() {
         runOnUiThread(new Runnable() { @Override public void run() {
             boolean on = hub.back.on() || eye != null, full = eye != null && flat();
@@ -164,7 +168,7 @@ public class MainActivity extends Activity {
             int edge = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION, still = View.SYSTEM_UI_FLAG_LAYOUT_STABLE,
                     hide = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
             View d = getWindow().getDecorView();
-            d.setSystemUiVisibility(d.getSystemUiVisibility() & ~(edge | still | hide) | (on ? edge : 0) | (full ? hide : on ? still : 0));
+            d.setSystemUiVisibility(d.getSystemUiVisibility() & ~(still | hide) | edge | (full ? hide : still));
             if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(!on);
         } });
     }
