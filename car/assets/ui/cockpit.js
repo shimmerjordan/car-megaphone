@@ -70,9 +70,9 @@ function deckSay() {
   var deck = tab === 'deck', rail = $('#rail').getBoundingClientRect().width;
   api('deck', {op: 'side', on: deck, edge: deck && !DK.full ? Math.round(rail * devicePixelRatio) : 0, bay: deck ? deckBay() : null});
 }
-/* 系统的栏收起、出来以后窗口变了大小，球的位置要重新量。等里面那一页也排好 */
+/* 系统的栏收起、出来以后窗口变了大小，球的位置要重新量。里面那一页可能慢一步才排好，过一会儿再量一次 */
 var bayT = 0;
-addEventListener('resize', function () { clearTimeout(bayT); if (tab === 'deck') bayT = setTimeout(deckSay, 200); });
+addEventListener('resize', function () { clearTimeout(bayT); if (tab === 'deck') bayT = setTimeout(function () { deckSay(); bayT = setTimeout(deckSay, 200); }, 30); });
 
 function deckFull(yes) {
   yes = !!yes && tab === 'deck';

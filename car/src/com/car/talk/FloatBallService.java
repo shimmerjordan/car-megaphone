@@ -246,6 +246,7 @@ public class FloatBallService extends Service {
         Orb o = new Orb(this);
         o.setOnTouchListener(touch = new Touch());
         lp = overlay(0, 0);
+        guess();
         stand();
         placed = SystemClock.uptimeMillis();
         try {
@@ -309,9 +310,19 @@ public class FloatBallService extends Service {
         try { wm.updateViewLayout(orb, lp); } catch (Exception ignore) { }
     }
 
-    /** 悬浮窗的坐标从哪里算起，系统不说，放上去以后看它真正停在屏幕的哪里才知道。系统的栏收起、出来时会变：变了就重新放 */
+    /** 座舱的页面让开了系统的栏，悬浮窗也一样：先当它们从同一个地方算起，一上来就放得对。不是的话 origin() 量得出来 */
+    private void guess() {
+        if (BoardActivity.bay() == null) return;
+        ox = BoardActivity.corner()[0];
+        oy = BoardActivity.corner()[1];
+    }
+
+    /**
+     * 悬浮窗的坐标从哪里算起，系统不说，放上去以后看它真正停在屏幕的哪里才知道。系统的栏收起、出来时会变：变了就重新放。
+     * 刚放好的半秒里不量：栏还在收，页面已经铺满了，悬浮窗的起点要再过一会儿才挪，这时量到的是旧的，会让球多跳一下
+     */
     private void origin() {
-        if (touch.down || SystemClock.uptimeMillis() - placed < 150) return;
+        if (touch.down || SystemClock.uptimeMillis() - placed < 500) return;
         int[] at = new int[2];
         orb.getLocationOnScreen(at);
         int x = at[0] - lp.x, y = at[1] - lp.y;
@@ -356,8 +367,7 @@ public class FloatBallService extends Service {
                 if (s.orb == null) return;
                 boolean show = !BoardActivity.talking();
                 if (show && (s.edge != BoardActivity.edge() || !Objects.equals(s.bay, BoardActivity.bay()))) {
-                    /* 页面让开了系统的栏，悬浮窗也一样：先当它们从同一个地方算起，一上来就放得对；不是的话 origin() 量得出来 */
-                    if (BoardActivity.bay() != null) { s.ox = BoardActivity.corner()[0]; s.oy = BoardActivity.corner()[1]; }
+                    s.guess();
                     s.stand();
                     s.place();
                 }
