@@ -77,9 +77,19 @@ hold = on => { if (on) { aimOff(); if (Editor.on) Editor.close(); } if (V) V.res
 
 // ------------------------------------------------------------------ 投上去、收回来
 
+/* 有的车机要换一种画法才显示得出来：先换兼容的，再换旧版的 */
+const other = () => S.draw != null && S.draw !== 'old', swap = () => run({act: 'draw', v: S.draw ? 'old' : 'soft'}, '已经换了，再投一次');
+/* 正在试投，人还没点 */
+let trying = false;
 /* 第一次投，十几秒内不点“正常”就自己收回：万一画面不对，人不用摸黑来关 */
 function trial(o) {
-  if (o.state !== 'trial') { if (Sheet.is('trial')) Sheet.close('trial'); return; }
+  if (o.state !== 'trial') {
+    if (Sheet.is('trial')) Sheet.close('trial');
+    /* 到时间自己收回的：多半是没看到画面，也可能没来得及点 */
+    if (trying && o.state === 'off' && !S.safe) ask('刚才' + AT + '上有画面吗？', '没有点“正常，保留”，已经自动收回。', (other() ? [['没有，换一种画法', swap]] : []).concat([['有，再投一次', DO.project, 'hi']]), '不用');
+    trying = false; return;
+  }
+  trying = true;
   if (!Sheet.is('trial')) Sheet.open({id: 'trial', title: '看一眼' + TO + '，画面正常吗？', lock: true, html: () => '<p class="para told">' + (out().wait ? '画面正在出来，要等几秒。' : '字清楚、没有花屏，就点“正常”。<br>' + Math.max(0, out().left) + ' 秒后自动收回。') + '</p>', foot: () => out().wait ? [['先不投了', 'stop', '']] : [['不正常，收回', 'stop', ''], ['正常，保留', 'confirm', 'hi']]});
 }
 Object.assign(DO, {
@@ -92,11 +102,8 @@ Object.assign(DO, {
     go(false);
   },
   stop() {
-    const bad = out().state === 'trial';
-    run({act: 'stop', out: PAGE}).then(r => {
-      /* 有的车机要换一种画法才显示得出来 */
-      if (r && bad && S.draw != null && S.draw !== 'old') ask('换一种画法再试？', '可能是这台车机显示不了现在的画法。换一种，再投一次看看。', [['换一种', () => run({act: 'draw', v: S.draw ? 'old' : 'soft'}, '已经换了，再投一次'), 'hi']], '不用');
-    });
+    const bad = out().state === 'trial'; trying = false;
+    run({act: 'stop', out: PAGE}).then(r => { if (r && bad && other()) ask('换一种画法再试？', '可能是这台车机显示不了现在的画法。换一种，再投一次看看。', [['换一种', swap, 'hi']], '不用'); });
   },
   confirm: () => run({act: 'confirm', out: PAGE}, '好，以后直接投'),
   unlock: () => run({act: 'unlock', out: PAGE}),

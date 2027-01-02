@@ -160,8 +160,8 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
       await press(on('project')); check(await wait(`out().state==='on'`) && !await sheet(), '以后再投，不用再问');
       await change(`S.outs[0].trusted=false;S.outs[0].state='off';S.draw='';deck.soon=900`); await wait(`out().state==='off'`);
       await press(on('project')); await key('停好了'); await wait(`Sheet.is('trial')`);
-      check(await wait(`!Sheet.is()&&out().state==='off'`), '一直没点：到时间自己收回，弹层也没了');
-      await change('deck.soon=0');
+      check(await wait(`!Sheet.is('trial')&&Sheet.is('ask')&&out().state==='off'`) && /有画面吗.*没有，换一种画法.*有，再投一次/.test(await sheet()), '一直没点：到时间自己收回，问有没有画面', await sheet());
+      await change('deck.soon=0'); await key('不用'); await wait('!Sheet.is()');
       await press(on('project')); await key('停好了'); await wait(`Sheet.is('trial')`); await key('不正常，收回');
       check(await wait(`/换一种画法/.test($('#sheet').textContent)&&Sheet.is('ask')`) && (await last('stop')).out === 'cluster', '不正常：收回，问要不要换一种画法');
       await key('换一种'); check((await last('draw')).v === 'soft', '换成兼容的画法');
