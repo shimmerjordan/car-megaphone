@@ -4,7 +4,7 @@
 
   python cockpit/tools/smoke.py 车机.apk              全部，除了 soak
   python cockpit/tools/smoke.py 车机.apk heat ring    只看这几样：heat media motion charge music navi can feeder why ring cams ball howl
-                                                      capture gone crash phone boot
+                                                      capture gone crash pages phone boot
   python cockpit/tools/smoke.py 车机.apk soak         投着两块屏放 30 分钟，一分钟记一次内存、线程、打开的文件、处理器，看有没有漏
   python cockpit/tools/smoke.py - heat                不重装，用模拟器里已经有的，数据清空重来
 
@@ -1135,6 +1135,8 @@ def gone(q):
     own('dd if=/dev/zero of=files/cockpit/captures/smoke.bin bs=1048576 count=300')
     APP.run("deckAsk({act: 'files', do: 'copy', root: 'captures', paths: ['smoke.bin'], toRoot: 'shared', toPath: ''}).catch(() => 0); 1")
     job = wait(lambda: (lambda j: j and j['done'] and not j['over'] and j)(state()['job']), 5, .05)
+    why = do('hold')['why']
+    say('文件' in why, '正复制着文件，新版要等它做完再换', why)
     turn(False)
     turn(True)
     page('cluster')
@@ -1147,11 +1149,11 @@ def gone(q):
     sh(f'cmd notification allow_listener {CAR}/com.cockpitlab.car.MediaListener {ME}; settings --user {ME} put secure enabled_accessibility_services {CAR}/com.cockpitlab.car.SteerHeatService; '
        f'settings --user {ME} put secure accessibility_enabled 1')
     hot = lambda: wait(lambda: state()['steerHeat']['service'], 15, .3)
+    # 刚投上就被结束了的，座舱把这块屏锁着，要人点“重新启用”
+    free = lambda: out('cluster')['state'] == 'locked' and do('unlock', out='cluster')
     say(hot(), '方向盘加热接上了', state()['steerHeat'])
     for what, rest, js in (('关掉仪表盘', [''], "api('deck', {op: 'turn', on: false, sure: true})"), ('完全退出', [], "api('quit', {})")):
-        # 上一轮刚投上就被结束了，座舱把这块屏锁着，要人点“重新启用”
-        if out('cluster')['state'] == 'locked':
-            do('unlock', out='cluster')
+        free()
         cast()
         own(f'kill -STOP {alive()[":cockpit"]}')
         t = time.time()
@@ -1174,6 +1176,7 @@ def gone(q):
         say(hot(), '方向盘加热也接着', state()['steerHeat'])
     say(state()['safe'], '连着两次没撑过一分钟，进了安全模式')
     do('safeOff')
+    free()
     sh(f'settings --user {ME} delete secure enabled_accessibility_services')
 
 
@@ -1195,6 +1198,60 @@ def crash(q):
     page('cluster')
     APP.crash()
     say(wait(fresh, 20, .2) and alive()[''] == me and not wait(deck, 3), '三分钟里第三次：先回到喊话那一边', alive())
+
+
+def pages(q):
+    """座舱几页来回换 50 次，内存不往上涨。换走的页先留着，换去喊话那边一分钟、或者界面收起来，就都拿掉"""
+    for o in ('cluster', 'hud'):
+        do('stop', out=o)
+    q.gear('P')
+    there, kept = lambda: APP.run("document.querySelectorAll('.dk iframe').length"), lambda: APP.run('DK.kept.length')
+    names, slow = ('panel', 'cluster', 'hud', 'eyes', 'set'), []
+
+    def go(name):
+        """像手指那样：按下，再松开"""
+        t = time.time()
+        APP.run(f"(b => {{ b.dispatchEvent(new PointerEvent('pointerdown', {{bubbles: true}})); b.click(); return 1; }})(document.querySelector('[data-tab=\"deck:{name}\"]'))")
+        if not wait(lambda: APP.run(f"DK.frame && DK.frame.page === '{name}' && DK.frame.className === 'on'"), 20, .05):
+            say(False, f'换到 {name}', APP.run("DK.at + ' ' + (DK.frame && DK.frame.page)"))
+        slow.append(time.time() - t)
+        time.sleep(.5)
+
+    def heavy():
+        """收过垃圾以后，鸣野和画它网页的进程各占多少，再加上图片缓存"""
+        own(f'kill -10 {alive()[""]}')
+        for i in range(2):
+            APP.call('HeapProfiler.collectGarbage')
+            time.sleep(1)
+        w = weigh()
+        return w[''][0], w['/网页'][0], w['/网页'][4]
+    page('panel')
+    for i in range(10):
+        go(names[(i + 1) % 5])
+    rows, most = [heavy()], 0
+    for i in range(50):
+        go(names[(i + 1) % 5])
+        most = max(most, there())
+        if i % 10 == 9:
+            rows.append(heavy())
+    slow.sort()
+    note(f'换一页 {slow[len(slow) // 2]:.1f} 秒，最慢 {slow[-1]:.1f} 秒')
+    for k, who, much in ((0, '鸣野', 12), (1, '画网页的进程', 25)):
+        l = [r[k] for r in rows]
+        say(min(l[-2:]) - min(l[:2]) < much, f'换了 50 次，{who}的内存没有往上涨', l)
+        note(f'{who}，每换 10 次量一回：' + '、'.join(f'{x:.0f}' for x in l) + ' MB')
+    note(f'内核另外留着的图片缓存：{rows[0][2]:.0f} → {rows[-1][2]:.0f} MB')
+    say(most <= 4, '最多留着三页，加上正看着的', most)
+    APP.run("deckSide('talk'); 1")
+    n = kept()
+    time.sleep(66)
+    say(n and not there(), '换去喊话那边，先留着，过一分钟都拿掉了', f'{n} → {there()}')
+    note('拿掉以后：鸣野 %.0f MB，画网页的进程 %.0f MB，图片缓存 %.0f MB' % heavy())
+    for x in ('panel', 'cluster', 'set'):
+        page(x)
+    n = kept()
+    leave()
+    say(n and wait(lambda: not kept() and there() <= 1, 10), '界面收起来，留着的马上拿掉，只剩正看着的那一页', f'{n} → {kept()}，{there()}')
 
 
 def phone(q):
@@ -1247,6 +1304,7 @@ def phone(q):
 def boot(q):
     """车机重启：没人碰应用，仪表自己亮起来，数据也接上"""
     q.gear('P')
+    do('auto', on=True)     # 前面锁过屏的话，它跟着关了
     cast()
     plain()
     turn(False)
@@ -1277,14 +1335,31 @@ def boot(q):
 # ---------------------------------------------------------------- 放着跑
 
 
-def weigh():
-    """各进程现在占的：{进程: (内存 MB, 线程, 打开的文件, 处理器用过几秒)}"""
+def drawers():
+    """画网页的那几个进程，系统另外起的：{哪个进程的网页: 进程号}"""
     r = {}
-    for who, pid in alive().items():
-        x = sh(f'dumpsys meminfo {pid} | grep -m1 TOTAL; grep Threads /proc/{pid}/status; cut -d" " -f14,15 /proc/{pid}/stat; run-as {CAR} --user {ME} ls /proc/{pid}/fd | wc -l').split('\n')
-        if len(x) >= 4 and 'TOTAL' in x[0]:
-            r[who] = (int(x[0].split()[1]) / 1024, int(x[1].split()[1]), int(x[3]), sum(map(int, x[2].split())) / 100)
+    for b in sh(f'dumpsys activity services {CAR}').split('* ServiceRecord{')[1:]:
+        pid, host = re.search(r'app=ProcessRecord\{\w+ (\d+):', b), re.search(rf'AppBindRecord\{{\w+ ProcessRecord\{{\w+ \d+:{CAR}([:\w]*)/', b)
+        if 'SandboxedProcessService' in b.split('\n')[0] and pid and host:
+            r[host[1] + '/网页'] = pid[1]
     return r
+
+
+def weigh():
+    """各进程现在占的：{进程: (内存 MB, 线程, 打开的文件, 处理器用过几秒, 图片缓存 MB)}。
+    画网页的进程里，内核自己留着的图片缓存单算：能到一百多兆，系统内存一紧就全还，不是漏。它打开了几个文件不让看，记成 0"""
+    r = {}
+    for who, pid in {**alive(), **drawers()}.items():
+        x = sh(f'dumpsys meminfo {pid} | grep -E "^ *(TOTAL|Ashmem) "; grep Threads /proc/{pid}/status; cut -d" " -f14,15 /proc/{pid}/stat; run-as {CAR} --user {ME} ls /proc/{pid}/fd 2>/dev/null | wc -l')
+        l, g = x.split('\n'), lambda k: int((re.search(rf'\b{k}:?\s+(\d+)', x) or [0, 0])[1])
+        if g('TOTAL') and g('Threads'):
+            held = g('Ashmem') if '网页' in who else 0
+            r[who] = ((g('TOTAL') - held) / 1024, g('Threads'), int(l[-1]), sum(map(int, l[-2].split())) / 100, held / 1024)
+    return r
+
+
+def called(who):
+    return who if who[:1] == ':' else '鸣野' + who
 
 
 def soak(q, minutes=30):
@@ -1293,20 +1368,20 @@ def soak(q, minutes=30):
     cast('hud')
     plain()
     do('demo', on=True)
-    page('cluster')
+    page('panel')
     time.sleep(20)
     rows, t0 = [], time.time()
     with open(OUT / 'soak.csv', 'w', encoding='utf-8', newline='\n') as f:
-        f.write('分钟,在哪,进程,内存MB,线程,打开的文件,处理器秒\n')
+        f.write('分钟,在哪,进程,内存MB,线程,打开的文件,处理器秒,图片缓存MB\n')
         for i in range(minutes + 1):
             time.sleep(max(0, t0 + i * 60 - time.time()))
             where = '前台' if i <= minutes // 2 else '后台'
             w = weigh()
             rows.append((i, where, w))
             for k, v in w.items():
-                f.write(f'{i},{where},{k or "鸣野"},{v[0]:.1f},{v[1]},{v[2]},{v[3]:.1f}\n')
+                f.write(f'{i},{where},{called(k)},{v[0]:.1f},{v[1]},{v[2]},{v[3]:.1f},{v[4]:.1f}\n')
             f.flush()
-            note(f'{i} 分钟 {where}　' + '　'.join(f'{k or "鸣野"} {v[0]:.0f}MB {v[1]}线程 {v[2]}文件' for k, v in w.items()))
+            note(f'{i} 分钟 {where}　' + '　'.join(f'{called(k)} {v[0]:.0f}{f"+{v[4]:.0f}" if v[4] else ""}MB {v[1]}线程 {v[2]}文件' for k, v in w.items()))
             if i == minutes // 2:
                 # 退到后台时演示数据会自己停，换成假的 QNX 一直报着车速
                 leave()
@@ -1318,23 +1393,23 @@ def soak(q, minutes=30):
     for where in ('前台', '后台'):
         # 头几分钟还在装东西，不算
         part = [(i, w) for i, h, w in rows if h == where][4:]
-        for who in ('', ':cockpit', ':cluster', ':hud'):
+        for who in ('', ':cockpit', ':cluster', ':hud', '/网页', ':cluster/网页', ':hud/网页'):
             l = [(i, w[who]) for i, w in part if who in w]
             if len(l) < 5:
-                say(False, f'{where}：{who or "鸣野"} 一直在', len(l))
+                say(False, f'{where}：{called(who)} 一直在', len(l))
                 continue
-            name, n = who or '鸣野', len(l)
+            name, n = called(who), len(l)
             mx = sum(i for i, _ in l) / n
             up = [sum((i - mx) * (v[k] - sum(x[k] for _, x in l) / n) for i, v in l) / sum((i - mx) ** 2 for i, _ in l) for k in range(3)]
             cpu = (l[-1][1][3] - l[0][1][3]) / (l[-1][0] - l[0][0]) / 60 * 100
             say(up[0] < 1 and up[1] < .3 and up[2] < .5, f'{where}：{name} 没有一直涨', f'每分钟 内存 {up[0]:+.2f} MB，线程 {up[1]:+.2f}，文件 {up[2]:+.2f}')
-            note(f'{where} {name}：内存 {l[0][1][0]:.0f} → {l[-1][1][0]:.0f} MB（每分钟 {up[0]:+.2f}），线程 {l[0][1][1]} → {l[-1][1][1]}，文件 {l[0][1][2]} → {l[-1][1][2]}，处理器 {cpu:.0f}%')
+            note(f'{where} {name}：内存 {l[0][1][0]:.0f} → {l[-1][1][0]:.0f} MB（每分钟 {up[0]:+.2f}），线程 {l[0][1][1]} → {l[-1][1][1]}，文件 {l[0][1][2]} → {l[-1][1][2]}，处理器 {cpu:.0f}%' + (f'，图片缓存 {l[0][1][4]:.0f} → {l[-1][1][4]:.0f} MB' if '网页' in who else ''))
     open_app()
 
 
 # ---------------------------------------------------------------- 开头和结尾
 
-PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, cams, ball, howl, capture, gone, crash, phone, boot)}
+PARTS = {f.__name__: f for f in (heat, media, motion, charge, music, navi, can, feeder, why, ring, cams, ball, howl, capture, gone, crash, pages, phone, boot)}
 
 
 def ready(apk):
