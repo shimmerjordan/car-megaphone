@@ -324,7 +324,7 @@ final class Around implements AroundFeed.News {
         }
         // 登录着的时候断的：再登一次，看看谁还在跑，接着办
         if (inside && !broke) { broke = true; c.box.warn("环视", "办到一半断了：" + e + "。再登录一次"); return; }
-        later = up + 5000;
+        later = up + (e instanceof Qnx.Locked ? 30000 : 5000);
         if (!inside) {
             // 连都没连上，哪一路都办不了，不用挨个敲门
             plan.away(up);
