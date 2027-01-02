@@ -85,6 +85,9 @@ check "$(beta)" "1.99.12 19912 1.99.11 yes" "第十次以后也接得上"
 check "$(git checkout -q -b main2 && v | sed -n 2p)" "code=20000" "正式版的代号比每一次内测都大"
 git tag beta-1.99.99; echo d > cockpit/web/a.js; put 太多次
 case $(v beta; echo " 退出 $?") in *用完了*"退出 1") check 1 1 "一百次以后拦下来";; *) check 0 1 "一百次以后拦下来";; esac
+base 3.0.0; printf '# 更新记录\n\n## 3.0.0\n\n1. 谢谢甲\n2. 安全第一\n- 一\n' > CHANGELOG.md; put 又一个大版本; git tag beta-2.99.1
+sed -i 's/^1\. 谢谢甲$/1. 谢谢甲某某/; s/^- 一$/- 一\n- 二/' CHANGELOG.md; echo e > cockpit/web/a.js; put 改了名字
+check "$(v notes 2.99.2 2.99.1)" "$(printf -- '%s\n- 二\n\n3.0.0 内测 1 的改动：\n1. 谢谢甲某某\n2. 安全第一\n- 一' $said)" "信里改过的名字，上一次的说明里也用新的"
 
 echo "== 这个仓库"
 cd "$HERE/.."; unset ROOT

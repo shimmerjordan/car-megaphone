@@ -47,6 +47,9 @@ moved() { ! git diff --quiet "$1" HEAD -- "${APP[@]}"; }
 # CHANGELOG.md 里某一版那一节，不要空行
 section() { tr -d '\r' | awk -v t="## $1" '/^## / {on = $0 == t; next} on && NF'; }
 
+# 开头那封信里编了号的段落，都用现在的写法：改过的名字、错字，前几次的说明里也跟着改
+fresh() { awk 'NR == FNR {if (/^[0-9]+\. /) now[$1] = $0; next} /^[0-9]+\. / && ($1 in now) {$0 = now[$1]} {print}' <(section "$1" < CHANGELOG.md) -; }
+
 # pre 版写的是比上一次多了什么：这一节里新添的几条；一条没添，就用提交的标题。后面接着列出前几次的，免得隔了几版才更新的人漏看
 notes() {   # 版本 上一次
   local base to=HEAD head='' was from new
@@ -61,7 +64,7 @@ notes() {   # 版本 上一次
     printf '%s%s\n' "$head" "${new:-- 小修小补}"
     to=$from head=$(printf '\n%s 的改动：\n.' "$(show "${from#*[v-]}")"); head=${head%.}
   done
-  printf '%s%s\n' "$head" "$(git show "$to:CHANGELOG.md" | section "$base")"
+  printf '%s%s\n' "$head" "$(git show "$to:CHANGELOG.md" | section "$base" | fresh "$base")"
 }
 # 发布页把它当 Markdown：不成条的各隔一行，不然挤成一段；@名字 中间垫一个看不见的字，免得去打扰同名的人；~ 不当成删除线；
 # 网址圈起来，免得连着后面的汉字。软件从发布页取说明时会改回来，见 Update.plain
