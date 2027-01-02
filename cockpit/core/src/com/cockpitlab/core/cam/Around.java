@@ -10,8 +10,10 @@ import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -22,7 +24,7 @@ import java.util.Set;
  *
  * 平时什么也不开。有人要看哪一路，才登录进去开哪一路；开着就一直登录着，没人看了留一阵再停掉、删掉临时文件、退出来。
  * 什么时候开、停、再试，见 AroundPlan。录像程序常常一开就崩，所以刚开的半秒就去看一眼还在不在。
- * 停只用普通的 kill，一次一路；不理的放着，不强行停。
+ * 停只用普通的 kill，一次一路，最早开的最后停；不理的放着，不强行停。
  * 有的车上它还往那边的内存里写画面文件：开着的时候看一看，会变大的一次只录几分钟。
  * 没有画面时把两头看得到的都记进日志，给用户一句话说卡在哪，见 AroundClue。
  * 应用突然没了，下次启动再去看一眼，还有剩的就停掉。
@@ -59,7 +61,10 @@ final class Around implements AroundFeed.News {
     private static final String[] PAPERS = {"/etc/vidc_enc_test_cfg.txt", "/etc/pf.conf", "/etc/infra_firewall.conf", "/etc/rtp.cfg"};
     private static final long PAPER = 3000;
     private static final int DONE = 99;
-    private static final String CUT = "和仪表系统断开过，录像程序跟着停了", USED = "原车正在用摄像头，用完自己会接着来", JAM = "录像的硬件像是卡住了，歇一会儿自己再试", STOP = "画面停住了，正在恢复";
+    private static final String CUT = "和仪表系统断开过，录像程序跟着停了", USED = "原车正在用摄像头，用完自己会接着来", JAM = "录像的硬件像是卡住了，歇一会儿自己再试", STOP = "画面停住了，正在恢复",
+            ANEW = "几路要一起重新打开，大约要半分钟", DEAD = "录像程序起不来了，重启车机才会好";
+    /** 还没轮到它开的时候说的。一开就换成 STOP */
+    private static final List<String> WAITS = Arrays.asList(USED, JAM, ANEW, DEAD, AroundClue.CRASH);
 
     /** 开着的一路，这一次的情况。除了大小，都只在干活的线程上用 */
     private static final class Run {
@@ -105,6 +110,8 @@ final class Around implements AroundFeed.News {
     private int page = DONE;
     private long spent;
     private boolean asked;
+    /** 以前来过画面的车，又开不成、停住了：它在系统日志里说了什么，这次启动读过几回 */
+    private int dug;
     /** 上次看的时候开着哪几路；每一路最近一次说的为什么没有画面；为什么停手，记过的不再记 */
     private final boolean[] was = new boolean[N];
     private final String[] told = new String[N];
@@ -286,7 +293,7 @@ final class Around implements AroundFeed.News {
                 long up = clock();
                 j = plan.next(up);
                 notice(up);
-                if (j != null) { if (j.start) start(j.i); else finish(j.i); }
+                if (j != null) { if (j.what == AroundPlan.Job.START) start(j.i); else if (j.what == AroundPlan.Job.STOP) finish(j.i); else look(); }
                 else if (over || !care(up)) {
                     if (over && !plan.dirty()) break;
                     // 开着就一直登录着，都停了才退出来
@@ -323,8 +330,9 @@ final class Around implements AroundFeed.News {
             plan.away(up);
             c.box.warn("环视", "登录不进去：" + e);
             for (int i = 0; i < N && !over; i++) if (plan.wanted(i) && !plan.on(i)) tell(i, why);
-        } else if (j != null && !j.start) { plan.later(j.i, up); c.box.warn("环视", label(j.i) + "没停成：" + e); }
-        else if (j != null) { plan.failed(j.i, why, up); c.box.warn("环视", label(j.i) + "没开成：" + e); tell(j.i, why); }
+        } else if (j == null) return;
+        else if (j.what != AroundPlan.Job.START) { plan.later(j.i, up); c.box.warn("环视", (j.i < 0 ? "没看成谁在跑：" : label(j.i) + "没停成：") + e); }
+        else { plan.failed(j.i, why, up); c.box.warn("环视", label(j.i) + "没开成：" + e); tell(j.i, why); }
     }
 
     /** 安卓自己给的原因是英文的，换成看得懂的 */
@@ -339,6 +347,7 @@ final class Around implements AroundFeed.News {
         String h = plan.held(up);
         if (h != null && !h.equals(held)) c.box.warn("环视", h);
         held = h;
+        boolean dead = plan.dead(up), anew = plan.anew(up);
         for (int i = 0; i < N; i++) {
             if (was[i] && !runs[i].came && plan.came(i)) came(i);
             boolean on = plan.on(i);
@@ -348,8 +357,11 @@ final class Around implements AroundFeed.News {
             if (over || !plan.wanted(i)) told[i] = null;
             else if (plan.alive(i, up)) { if (told[i] != null) tell(i, null); }
             else if (plan.used()) tell(i, USED);
-            else if (!on && h != null) tell(i, JAM);
-            else if (on && plan.came(i) || USED.equals(told[i]) || JAM.equals(told[i])) tell(i, STOP);
+            else if (on) { if (plan.came(i) || WAITS.contains(told[i])) tell(i, STOP); }
+            else if (dead) tell(i, DEAD);
+            else if (h != null) tell(i, JAM);
+            else if (anew) tell(i, ANEW);
+            else if (plan.sore(i, up)) tell(i, AroundClue.CRASH);
         }
     }
 
@@ -395,8 +407,11 @@ final class Around implements AroundFeed.News {
         String me = mine(i);
         r.said = read("cat " + CamCmd.log(cam), 5000, 4096);
         r.failed = me != null;
+        // 发过两个包才崩的，那时候就知道了。包被挡在外面的，只有它留下的话说得清
+        if (me == null && AroundClue.crashed(r.said)) plan.crashed(i, c.pf.up());
         long file = AroundClue.size(lines(CamCmd.LIST, 5000, 1 << 14), CamCmd.file(cam));
         c.box.info("环视", label(i) + (me != null ? "程序还在跑（" + me.trim() + "）" : "程序已经没了") + "。画面文件" + (r.sized > 0 ? "第 " + (r.sized - r.at) / 1000 + " 秒时 " + big(r.file) + "，" : "") + "现在 " + big(file) + "。它说：" + brief(r.said));
+        if (page == DONE && dug < 3 && c.prefs.raw("ringCame") != null) { dug++; spent = 0; page = PAPERS.length; }
         if (r.came && me != null && !others) return why;
         if (!r.came) {
             // 没成就把它说的话都留着，下次看得出原因
@@ -415,7 +430,7 @@ final class Around implements AroundFeed.News {
     }
 
     /**
-     * 没有画面时再从那边读几份东西记下来：车上自带的样例设置、防火墙的规则、录像程序写在系统日志里的。
+     * 没有画面时再从那边读几份东西记下来：车上自带的样例设置、防火墙的规则、录像程序写在系统日志里的。以前来过画面的车只读最后一样，最多三回。
      * 不着急，有哪一路快要开了就先让它。一次只读一样，一样最多 3 秒，一共最多 15 秒，每次启动只读一回。没什么要读的返回 false
      */
     private boolean paper(long up) throws IOException {
@@ -478,7 +493,7 @@ final class Around implements AroundFeed.News {
         ours = running();
         String me = mine(i);
         long up = c.pf.up();
-        if (me == null) { plan.gone(i, "录像程序自己退出了", up); return; }
+        if (me == null) { plan.gone(i, feeds[i].packets() > 0, "录像程序自己退出了", up); return; }
         if (r.noted || plan.came(i) || up - r.at < SLOW) return;
         r.noted = true;
         c.box.info("环视", label(i) + "开了 " + (up - r.at) + " 毫秒，程序在跑（" + me.trim() + "），收到 " + feeds[i].came() + " 个包，还没有画面");
@@ -518,9 +533,10 @@ final class Around implements AroundFeed.News {
             if (first) {
                 c.box.info("环视", label(i) + "开了 " + (up - r.at) / 1000 + " 秒，端口 " + feeds[i].port() + " 收到 " + feeds[i].came() + " 个包，" + (live ? "有画面" : "没有画面") + "。画面文件 " + big(file) + "，它说的话 " + big(log));
                 if (live && !quoted) { quoted = true; c.box.info("环视", label(i) + "有画面时它说：" + brief(read("cat " + CamCmd.log(cam), 5000, 2048))); }
-                // 有画面却没有这个文件：只往网上发，不会变大
+                // 有画面却没有这个文件：只往网上发，不会变大。几秒就有这么大的，当它会
                 if (live && file < 0) grows(i, r, false, 0);
-            // 看得到文件的，两次都有画面才知道它长不长
+                else if (live && file > 1 << 18) grows(i, r, true, file * 60000 / Math.max(1, up - r.at));
+            // 别的看得到文件的，两次都有画面才知道它长不长
             } else if (live && r.live) grows(i, r, more > 1 << 20, more);
             r.live = live;
             // 只在有画面时换：没有画面的马上就会停掉重来
@@ -533,7 +549,7 @@ final class Around implements AroundFeed.News {
     private void grows(int i, Run r, boolean yes, long more) {
         if (!Boolean.valueOf(yes).equals(c.prefs.raw("ringGrow"))) {
             c.prefs.set("ringGrow", yes);
-            c.box.step("环视", label(i) + (yes ? "画面文件在变大，一分钟 " + big(more) + "。以后一次只录五分钟" : "没有会变大的画面文件。以后一次录三小时，不用老是停了再开"));
+            c.box.step("环视", label(i) + (yes ? "画面文件在变大，一分钟 " + big(more) + "。以后一次只录五分钟" : "没有会变大的画面文件，一次录三小时"));
         }
         // 应用万一突然没了，没人去停它，所以不能一直录下去
         if (yes && r.frames != CamCmd.SHORT) plan.renew(i, c.pf.up());
@@ -575,8 +591,8 @@ final class Around implements AroundFeed.News {
         int cam = CamCmd.FIRST + i, frames = frames();
         String me = q.local();
         ours = running();
-        // 没想到它还在：先去停，这次不开
-        if (mine(i) != null) { plan.touch(i, from + life(CamCmd.LONG)); return; }
+        // 那边有想不到的：先看清楚谁在跑、谁先开的，这次不开
+        for (int k = 0; k < N; k++) if (mine(k) != null && !plan.runs(k)) { plan.doubt(from + life(CamCmd.LONG)); return; }
         again(i);
         q.run(CamCmd.clean(cam), 3000, keep);
         int port = feeds[i].listen(home, PORT + i);
@@ -605,8 +621,24 @@ final class Around implements AroundFeed.News {
         c.box.info("环视", label(i) + "已请它录，发到 " + me + " 的端口 " + port + "，用了 " + (r.at - from) + " 毫秒。别的在录的：" + (ours.isEmpty() ? "" : "我们的 " + ours.size() + " 路，") + (others ? "有别的应用" : "没有别的应用"));
     }
 
-    /** 一次录多少张。看清楚画面文件不会变大，才录得久一点 */
-    private int frames() { return Boolean.FALSE.equals(c.prefs.raw("ringGrow")) ? CamCmd.LONG : CamCmd.SHORT; }
+    /** 一次录多少张。画面文件会变大的车才录短的 */
+    private int frames() { return Boolean.TRUE.equals(c.prefs.raw("ringGrow")) ? CamCmd.SHORT : CamCmd.LONG; }
+
+    /** 那边在跑的是哪几路、谁先开的 */
+    private void look() throws IOException {
+        in();
+        ours = running();
+        List<String> l = new ArrayList<String>(ours);
+        Collections.sort(l, new Comparator<String>() { @Override public int compare(String a, String b) { return Long.compare(CamCmd.pid(a), CamCmd.pid(b)); } });
+        List<Integer> a = new ArrayList<Integer>();
+        StringBuilder b = new StringBuilder();
+        for (String s : l) {
+            int i = CamCmd.mine(s) - CamCmd.FIRST;
+            if (!a.contains(i)) { a.add(i); b.append(b.length() == 0 ? "" : "、").append(CamCmd.FIRST + i); }
+        }
+        plan.found(a);
+        c.box.info("环视", a.isEmpty() ? "上次留下的都不在跑了，只删文件" : "还在跑的：第 " + b + " 路，先开的在前。一路一路停");
+    }
 
     /** 停掉这一路，删掉临时文件 */
     private void finish(int i) throws IOException {

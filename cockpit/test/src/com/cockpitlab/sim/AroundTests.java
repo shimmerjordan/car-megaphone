@@ -107,7 +107,8 @@ final class AroundTests {
                 l.clear();
                 q.run(CamCmd.LIST, 3000, 4096, l::add, ON);
                 eq(3, l.size());
-                yes(f.file(CamCmd.log(6)).contains("VCAP_ENCODE"), "没留下它说的话");
+                // 实车上好好录着的，一句话也不说
+                eq("", f.file(CamCmd.log(6)).trim());
                 // 假的按最坏的来：退出登录它就跟着停
                 q.close();
                 await("跟着停", 2000, () -> f.logins() == 1 && f.recording() == 0);

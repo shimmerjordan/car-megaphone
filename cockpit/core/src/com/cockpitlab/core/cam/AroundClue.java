@@ -19,6 +19,8 @@ final class AroundClue {
     private static final Pattern UDP = Pattern.compile("udp4?\\s+\\d+\\s+\\d+\\s+(\\S+)\\.(\\d+)\\s+(\\S+)\\.(\\d+|\\*)\\s*"), ROW = Pattern.compile("\\S+\\s+\\d+\\s+\\S+\\s+\\S+\\s+(\\d+)\\s.*");
     private static final Pattern BOOK = Pattern.compile("(?i)\\s(camcorder\\w*)\\.\\d+\\s*$");
     private static final Pattern BAD = Pattern.compile("(?i)error|fail|cannot|can't|could not|unable|invalid|unsupported|unknown|not found|no such|denied|busy|time.?out");
+    /** 录像程序崩了，给用户看的 */
+    static final String CRASH = "车上的录像程序崩了，二十秒左右自己重开";
     /** 一秒有这么多包没交给任何程序，就是被拦下了。一路画面一秒一百多个 */
     private static final long MANY = 30;
 
@@ -67,6 +69,9 @@ final class AroundClue {
         String t = bad.isEmpty() ? last : bad;
         return t.length() > 60 ? t.substring(0, 60) + "…" : t;
     }
+
+    /** 它是崩了，不是自己好好退出的：QNX 会替它留一句 */
+    static boolean crashed(String said) { return said.contains("terminated SIG"); }
 
     /** 系统日志里有没有录像程序自己的那一份，文件名是“名字.编号”。没有的不能去读：碰到不认识的名字，有的系统会把整本日志倒出来 */
     static Set<String> logs(List<String> ls) {
@@ -128,7 +133,7 @@ final class AroundClue {
      */
     static String verdict(boolean others, boolean lives, String said, long came, long packets, long stopped, long ms, boolean grew) {
         if (others) return "别的应用正在录环视，先关掉它。已经关了的，打开再退出一次";
-        if (!lives) return said.isEmpty() ? "录像程序自己退出了，没说为什么" : "录像程序自己退出了：" + said;
+        if (!lives) return crashed(said) ? CRASH : said.isEmpty() ? "录像程序刚开就退了，自己会再试" : "录像程序自己退出了：" + said;
         if (packets > 0) return "数据来了，但是拼不出画面";
         if (came > 0) return "数据来了，但不是认得的画面格式";
         if (stopped * 1000 / Math.max(1, ms) >= MANY) return "画面多半到了车机的网口，被系统的防火墙挡住了";

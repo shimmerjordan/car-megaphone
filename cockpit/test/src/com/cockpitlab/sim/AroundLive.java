@@ -144,7 +144,14 @@ final class AroundLive {
             try { feed.shutdownNow(); s.quit(); q.close(); }
             finally { for (DatagramSocket x : held) x.close(); ROOM.release(); }
             calm(l);
+            if (rough) return;
+            eq(0, q.cam.hurt.get());
+            yes(!q.cam.spoilt, "有停住的还在那边就开新的，以后哪一路都开不成了：" + l);
+            yes(q.cam.stalls.get() == 0, "刚崩过，那边一路都没有在跑就又去开，整台车机卡住了 " + q.cam.stalls.get() + " 次：" + l);
         }
+
+        /** 就是要试那边已经坏掉的样子 */
+        boolean rough;
 
         /** 正常退出。这以后停得急一点 */
         private int left = Integer.MAX_VALUE;
@@ -477,20 +484,68 @@ final class AroundLive {
                 }
             });
 
-            g.test("一开就崩、一开就退（实车上一半的时候这样）：半秒就看出来，歇两秒半再来，不用等满八秒；手机不用重连", () -> {
+            g.test("一开就崩、一开就退（实车上十次有三次这样）：半秒就看出来；崩了的说清楚，歇够才再开；手机不用重连", () -> {
                 try (Car c = new Car().open()) {
-                    c.q.cam.next(5, "cqc");
+                    c.q.cam.next(5, "cqqc");
                     Phone a = c.phone(5);
-                    c.wait("有画面", 20000, () -> a.first() >= 0);
+                    c.wait("说崩了", 4000, () -> a.said().contains("车上的录像程序崩了，二十秒左右自己重开"));
+                    yes(c.log().contains("terminated SIGSEGV"), "没把它留下的话记下来：" + c.log());
+                    c.until("又开了一次", () -> c.q.recorded.get() == 2);
+                    c.wait("说退了", 4000, () -> a.said().contains("录像程序刚开就退了，自己会再试"));
+                    long t = System.nanoTime();
+                    c.wait("又开了两次", 9000, () -> c.q.recorded.get() == 4);
+                    yes(since(t) < 7000 * SLOW, "一声不响退了的，隔得太久：" + since(t));
+                    c.until("有画面", () -> a.first() >= 0);
                     List<Long> l = new ArrayList<>();
                     for (int i = 1; i < c.q.moves.size(); i++) l.add(c.q.moves.get(i).at() - c.q.moves.get(i - 1).at());
-                    System.out.println("  环视 前三次一开就没了：每隔 " + l + " 毫秒再开，" + a.first() + " 毫秒后有画面");
-                    eq(3, l.size());
-                    yes(l.get(0) < 3400 * SLOW && l.get(2) < 4000 * SLOW, "隔得太久：" + l);
-                    yes(c.log().contains("录像程序自己退出了"), "没记下来：" + c.log());
+                    System.out.println("  环视 崩、退、退、崩：隔 " + l + " 毫秒再开");
+                    eq(4, l.size());
+                    yes(l.get(0) > 17500 && l.get(3) > 17500, "崩了没歇够：" + l);
                     a.more(5);
                     a.whole();
                     eq(null, c.cam(5).get("bad"));
+                }
+            });
+
+            g.test("四路一起看，头一路就崩了：都先歇着，别的先开，崩了的最后；都写着为什么", () -> {
+                try (Car c = new Car().open()) {
+                    c.q.cam.next(4, "c");
+                    Phone[] l = new Phone[4];
+                    for (int i = 0; i < 4; i++) l[i] = c.phone(4 + i);
+                    for (Phone x : l) c.wait("说为什么", 5000, () -> x.said().contains("车上的录像程序崩了"));
+                    eq(1, c.q.recorded.get());
+                    c.until("都有画面", () -> Arrays.stream(l).allMatch(x -> x.first() >= 0));
+                    eq("[4, 7, 6, 5, 4]", Arrays.toString(c.q.moves.stream().map(FakeQnx.Move::cam).toArray()));
+                    for (Phone x : l) { x.more(5); x.whole(); }
+                }
+            });
+
+            g.test("最早开的那一路自己没了，别的过一秒也停住（实车上见过）：停干净、歇够了再开，不用重启车机", () -> {
+                try (Car c = new Car().open()) {
+                    Phone[] l = {c.phone(7), c.phone(6), c.phone(4)};
+                    for (Phone x : l) x.more(5);
+                    c.q.recorder(7).kill();
+                    c.wait("先停手", 9000, () -> c.log().contains("几路画面一起断了") && l[2].said().contains("像是卡住了"));
+                    c.until("说要一起重开", () -> l[1].said().contains("几路要一起重新打开"));
+                    c.until("都自己回来", () -> c.live(4) && c.live(6) && c.live(7));
+                    List<FakeQnx.Move> m = c.q.moves;
+                    eq("[false, false, true, true, true]", Arrays.toString(m.subList(3, m.size()).stream().map(FakeQnx.Move::start).toArray()));
+                    yes(m.get(5).at() - m.get(4).at() > 17500, "没歇够：" + m);
+                    for (Phone x : l) { x.more(5); x.whole(); yes(!x.w.over, "手机断了"); }
+                    eq(null, c.cam(4).get("bad"));
+                }
+            });
+
+            g.test("哪一路都一声不响就退，试了半分钟还是这样：告诉用户要重启车机", () -> {
+                try (Car c = new Car().open()) {
+                    c.rough = c.q.cam.spoilt = true;
+                    c.s.app().prefs.set("ringCame", true);
+                    Phone a = c.phone(4), b = c.phone(6);
+                    c.until("说要重启", () -> a.said().contains("重启车机才会好") && b.said().contains("重启车机才会好"));
+                    yes(c.log().contains("系统日志里的 camcorder"), "没去看它在系统日志里说了什么：" + c.log());
+                    c.q.cam.spoilt = false;
+                    c.until("好了", () -> c.live(4) && c.live(6));
+                    eq(null, c.cam(4).get("bad"));
                 }
             });
 
@@ -748,15 +803,16 @@ final class AroundLive {
         });
 
         T.SUITES.put("环视内存", g -> {
-            g.test("画面文件在变大：一次只录五分钟，长得再快也不过上限", () -> {
+            g.test("画面文件在变大：几秒就看得出来，马上换成一次只录五分钟；长得再快也不过上限", () -> {
                 try (Car c = new Car().open()) {
                     c.q.cam.grow = 3000000;
                     Phone a = c.phone(4);
                     a.more(5);
-                    yes(c.q.file("/tmp/ck_cam4.cfg").contains("NumFrames=9000\n"), "头一次就要有个头");
+                    yes(c.q.file("/tmp/ck_cam4.cfg").contains("NumFrames=324000\n"), "头一次也要有个头");
                     c.until("看清楚了", () -> Boolean.TRUE.equals(c.s.app().prefs.raw("ringGrow")));
+                    c.wait("换成短的", 9000, () -> c.q.recorded.get() == 2 && c.live(4));
+                    yes(c.q.file("/tmp/ck_cam4.cfg").contains("NumFrames=9000\n"), "没有换成五分钟");
                     a.more(10);
-                    eq(1, c.q.recorded.get());
                     yes(Json.num(c.run(4), "tries", 9) == 0, "换新的算成没成了");
                     int n = c.q.recorded.get();
                     c.q.cam.grow = 2000000000;
@@ -776,15 +832,33 @@ final class AroundLive {
                     a.more(5);
                     c.pass(4000);
                     c.wait("看清楚了", 3000, () -> Boolean.FALSE.equals(c.s.app().prefs.raw("ringGrow")));
-                    eq(1, c.q.recorded.get());
                     eq(null, c.run(4).get("fileKB"));
-                    Phone b = c.phone(6);
-                    b.more(5);
-                    yes(c.q.file("/tmp/ck_cam6.cfg").contains("NumFrames=324000\n"), "没有换成三小时");
+                    // 换新的要断一下，所以头一次就录三小时
+                    c.pass(60000);
+                    eq(1, c.q.recorded.get());
+                    yes(c.q.file("/tmp/ck_cam4.cfg").contains("NumFrames=324000\n"), "不是三小时");
                 }
             });
 
-            g.test("画面文件不变大：以后一次录三小时；大小报得出来", () -> {
+            g.test("快录满了：几路一起换新的，后开的先停，最早开的最后停；不算没成，手机不用重连", () -> {
+                try (Car c = new Car().open()) {
+                    c.s.app().prefs.set("ringGrow", false);
+                    Phone[] l = {c.phone(4), c.phone(5), c.phone(6)};
+                    for (Phone x : l) x.more(5);
+                    c.until(600000, "停了", () -> c.q.moves.size() > 3);
+                    c.wait("又都开了", 30000, () -> c.q.recorded.get() == 6 && c.live(4) && c.live(5) && c.live(6));
+                    List<FakeQnx.Move> m = c.q.moves;
+                    List<Integer> first = new ArrayList<>(), gone = new ArrayList<>();
+                    for (FakeQnx.Move x : m.subList(0, 3)) first.add(0, x.cam());
+                    for (FakeQnx.Move x : m.subList(3, 6)) { yes(!x.start(), "没停完就开：" + m); gone.add(x.cam()); }
+                    eq(first, gone);
+                    yes(m.get(3).at() - m.get(0).at() > 10700000, "换早了：" + m);
+                    for (Phone x : l) { x.more(5); x.whole(); yes(!x.w.over, "手机断了"); }
+                    for (int i = 4; i < 7; i++) eq(0, (int) Json.num(c.run(i), "tries", 9));
+                }
+            });
+
+            g.test("有画面文件、不变大：一次录三小时；大小报得出来", () -> {
                 try (Car c = new Car().open()) {
                     c.q.cam.file = true;
                     Phone a = c.phone(4);
@@ -792,9 +866,7 @@ final class AroundLive {
                     c.until("看清楚了", () -> Boolean.FALSE.equals(c.s.app().prefs.raw("ringGrow")));
                     eq(1, c.q.recorded.get());
                     yes(c.run(4).get("fileKB") != null && c.run(4).get("logKB") != null && Json.num(c.run(4), "port", 0) > 46000, "状况里没有：" + c.run(4));
-                    Phone b = c.phone(6);
-                    b.more(5);
-                    yes(c.q.file("/tmp/ck_cam6.cfg").contains("NumFrames=324000\n"), "没有换成三小时");
+                    yes(c.q.file("/tmp/ck_cam4.cfg").contains("NumFrames=324000\n"), "不是三小时");
                 }
             });
         });
@@ -882,6 +954,26 @@ final class AroundLive {
                     yes(c.q.file("/tmp/fe_1.cfg") != null, "删了别人的文件");
                     await("记号去掉", 3000, () -> c.s.app().prefs.raw("ringLeft") == null);
                     for (String x : c.q.ran) yes(!x.startsWith("kill") || !x.endsWith(" " + other.pid), "去停别人的：" + x);
+                }
+            });
+
+            g.test("关掉环视、没人看了：后开的先停，最早开的最后停", () -> {
+                try (Car c = new Car().open()) {
+                    c.s.app().prefs.set("ringGrow", false);
+                    Phone a = c.phone(6);
+                    a.more(5);
+                    Phone[] l = {c.phone(4), c.phone(5), c.phone(7)};
+                    for (Phone x : l) x.more(5);
+                    // 最早开的那一路先没人看，别的还要：都不停
+                    a.close();
+                    c.until(60000, "过了一刻钟", () -> c.s.app().pf.up() - c.q.moves.get(0).at() > 900000);
+                    eq(4, c.q.moves.size());
+                    for (Phone x : l) { x.more(5); x.close(); }
+                    c.set("ring", false);
+                    c.until("都停了", () -> c.q.recording() == 0);
+                    List<Integer> m = new ArrayList<>();
+                    for (FakeQnx.Move x : c.q.moves) m.add(x.cam());
+                    eq("[6, 7, 5, 4, 4, 5, 7, 6]", m.toString());
                 }
             });
 
@@ -1024,7 +1116,7 @@ final class AroundLive {
 
             g.test("热着的一路连着开不成：不放弃，只是越试越稀；这时候打转向，马上再试", () -> {
                 try (Car c = new Car().road()) {
-                    c.q.cam.next(7, "qcqcqc");
+                    c.q.cam.next(7, "qqqqq");
                     eq(null, c.set("turn", true).get("error"));
                     c.until("右边热着，左边连着四次没成", () -> c.live(5) && Json.num(c.run(7), "tries", 0) >= 4);
                     c.pass(5000);
@@ -1034,7 +1126,7 @@ final class AroundLive {
                     c.turn(2);
                     c.wait("马上又开了一次", 4000, () -> c.q.recorded.get() > n);
                     long again = since(t), ms = shown(c, "center", "q7", t);
-                    System.out.println("  环视 左边没热上时打转向：" + again + " 毫秒再开，又崩两次，" + ms + " 毫秒有画面");
+                    System.out.println("  环视 左边没热上时打转向：" + again + " 毫秒再开，又退一次，" + ms + " 毫秒有画面");
                     yes(again < 1500 * SLOW, "过了 " + again + " 毫秒才去");
                 }
             });

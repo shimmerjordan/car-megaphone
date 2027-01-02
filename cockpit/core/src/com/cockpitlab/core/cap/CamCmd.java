@@ -18,7 +18,8 @@ public final class CamCmd {
     public static final int FIRST = 4, LAST = 7;
     /**
      * 一次录多少张，30 张是一秒：五分钟；三小时。开一次、停一次都可能拖慢整台车机，所以能录久就录久。
-     * 同款车上跑通过的是一直录，可应用万一突然没了，就没人去停它，所以有个头。画面文件会变大的只能录短的，它写在那边的内存里
+     * 同款车上跑通过的是一直录，可应用万一突然没了，就没人去停它，所以有个头。画面文件会变大的才录短的，它写在那边的内存里。
+     * 换新的要几路一起停，画面会断一阵，所以不知道会不会变大的也先录长的
      */
     public static final int SHORT = 9000, LONG = 324000;
     /** 列出我们留在那边的文件 */
@@ -92,6 +93,12 @@ public final class CamCmd {
     public static int mine(String line) {
         Matcher m = MINE.matcher(line);
         return m.matches() ? Integer.parseInt(m.group(2)) : 0;
+    }
+
+    /** 这一行是几号进程，不是我们开的返回 0。进程号一路往上加，先开的小 */
+    public static long pid(String line) {
+        Matcher m = MINE.matcher(line);
+        return m.matches() ? Long.parseLong(m.group(1)) : 0;
     }
 
     /** pidin ar 里的这一行是不是别人开的录像程序。只告诉用户，不去停 */

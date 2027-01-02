@@ -106,6 +106,7 @@ public final class FakeQnx implements Closeable {
     record Move(long at, boolean start, int cam) { }
     final List<Move> moves = new CopyOnWriteArrayList<>();
     volatile java.util.function.LongSupplier clock = () -> System.nanoTime() / 1000000;
+    { cam.clock = () -> clock.getAsLong(); }
 
     /** 只听本机。安卓模拟器里的 10.0.2.2 就是电脑的本机地址，也连得上 */
     public FakeQnx(int port, boolean spam) throws IOException {
