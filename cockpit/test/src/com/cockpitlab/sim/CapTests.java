@@ -584,9 +584,10 @@ final class CapTests {
                     page(r, null, text.substring(0, Math.min(4, text.length())));
                     String id = Steps.check().get(i).id;
                     if (id.startsWith("hood.")) {
-                        int had = r.cap().lines('C');
-                        car.put("dH", id.equals("hood.open") ? 1.0 : 0.0);
-                        T.await("机盖那一条", 3000, () -> r.cap().lines('C') > had + 20);
+                        double want = id.equals("hood.open") ? 1 : 0;
+                        car.put("dH", want);
+                        // 等这边真的收到那一条。数来了多少条不准：电脑忙的时候，先到的是积压着的旧报文
+                        T.await("机盖那一条", 9000, () -> r.c.live.get("dH") instanceof Number v && v.doubleValue() == want);
                     }
                     r.s.machine.advance(400);
                     UiTests.tap(r.s, "跳过");
