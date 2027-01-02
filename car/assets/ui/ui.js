@@ -768,7 +768,7 @@ var P = {
   ball: function () {
     var b = U.ball, deck = deckOn();
     return line('方向盘按键', U.model.wheel ? '长按语音键喊话' : '当前车型暂不支持', btn('page:key', '查看'))
-      + line('显示悬浮球', deck ? '仪表盘打开时一直显示' : '按住喊话。声浪响起时，点红色悬浮球立即关闭声浪', deck ? '' : sw('set.ball', b.on))
+      + line('显示悬浮球', deck ? '仪表盘打开时一直显示，在座舱里停在左下角' : '按住喊话。声浪响起时，点红色悬浮球立即关闭声浪', deck ? '' : sw('set.ball', b.on))
       + ((b.on || deck) && !b.allowed ? line('缺少悬浮窗权限', '', btn('overlay', '去允许', 'hi')) : '')
       + '<div class="tune"><div class="try">' + ballView(b) + '</div><div>' + seg('set.ball_form', b.form, [['one', '单个球'], ['duo', '带两句'], ['card', '卡片']])
       + seg('set.ball_sz', b.size, [['s', '小'], ['m', '中'], ['l', '大']]) + lvl('ball_op', '闲置时的深浅', b.op) + '</div></div>'

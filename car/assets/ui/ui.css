@@ -71,7 +71,16 @@ h1,h2,.b{font-family:H,sans-serif;font-weight:700}
 .duo #rail>button[data-tab]{height:1.12rem}
 .deck #rail>button[data-tab]{display:none}
 .deck #decks{display:block}
-#decks button{width:100%}
+#rail #decks button{width:100%;height:1.12rem}
+/* 座舱里悬浮球停在这一块：球是盖在上面的另一个窗口，这里只画它的位置，拖走了看得出放回哪里。下面的「停止」缩成一条，没有球也停得了 */
+.bay{display:none}
+.deck .bay{display:flex;flex:1;min-height:0;align-items:center;justify-content:center}
+.bay:after{content:"";width:1.3rem;height:1.3rem;border:.03rem dashed var(--s3);border-radius:50%}
+.deck #stop{flex:none;height:.9rem;padding:0;font-size:.26rem;line-height:1.35}
+.deck #stop.live{display:flex;align-items:center;justify-content:center}
+.deck #stop svg{width:.36rem;height:.36rem;margin:0 .14rem 0 0}
+.deck #stop .b{font-size:.4rem}
+.deck #stop .cut{display:none}
 .whole #rail{display:none}
 /* 座舱的各页叠在一起，只露出正看着的。看不见的也照样有大小，换回来不用重排 */
 .dk{position:absolute;left:2.4rem;top:0;right:0;bottom:0;visibility:hidden}

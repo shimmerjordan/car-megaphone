@@ -57,11 +57,22 @@ function deckGo(id) {
   paint();
 }
 
-/** 告诉车机在看哪一边：悬浮球放哪里、背景的视频停不停、数据要不要 */
+/** 悬浮球停在哪一块：左边那一列空着的地方；整屏时没有那一列，是那一页自己留的。[左, 上, 宽, 高]，按这个窗口的像素 */
+function deckBay() {
+  var w = DK.full && deckWin(), f = w ? DK.frame.getBoundingClientRect() : {left: 0, top: 0}, b = (w || window).document.querySelector('.bay'), r = b && b.getBoundingClientRect();
+  return r && r.width ? [f.left + r.left, f.top + r.top, r.width, r.height].map(function (v) { return Math.round(v * devicePixelRatio); }) : null;
+}
+/** 正看着的那一页在不在整屏：整屏时它给球留一块地方 */
+function deckWhole() { var w = deckWin(); if (w) w.document.documentElement.classList.toggle('whole', DK.full); }
+
+/** 告诉车机在看哪一边：悬浮球停在哪里、背景的视频停不停、数据要不要 */
 function deckSay() {
   var deck = tab === 'deck', rail = $('#rail').getBoundingClientRect().width;
-  api('deck', {op: 'side', on: deck, edge: deck && !DK.full ? Math.round(rail * devicePixelRatio) : 0});
+  api('deck', {op: 'side', on: deck, edge: deck && !DK.full ? Math.round(rail * devicePixelRatio) : 0, bay: deck ? deckBay() : null});
 }
+/* 系统的栏收起、出来以后窗口变了大小，球的位置要重新量。等里面那一页也排好 */
+var bayT = 0;
+addEventListener('resize', function () { clearTimeout(bayT); if (tab === 'deck') bayT = setTimeout(deckSay, 200); });
 
 function deckFull(yes) {
   yes = !!yes && tab === 'deck';
@@ -69,7 +80,9 @@ function deckFull(yes) {
   DK.full = yes;
   api('deck', {op: 'full', on: yes});
   deckRail();
-  deckSay();
+  deckWhole();
+  clearTimeout(bayT);
+  bayT = setTimeout(deckSay, 30);                                     // 编辑画面的那一层这时才放上去
 }
 
 /* 装进 ui.js 的 V 里 */
@@ -77,6 +90,7 @@ var DeckPage = {
   open: function () {
     $('#view').innerHTML = '';
     DK.down = 0;
+    deckRail();                                                       // 先排好左边那一列，再量球停在哪里
     deckSay();
     deckLoad();
   },
@@ -88,6 +102,7 @@ var DeckPage = {
   timer: deckDown,
   leave: function () {
     DK.full = false;
+    deckWhole();
     deckRest();
     DK.kept.forEach(function (f) { f.left = Date.now(); });
     deckSay();

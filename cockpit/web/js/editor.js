@@ -32,7 +32,7 @@ const Editor = (function () {
     sel = -1; undo = []; redo = []; dirty = false; marks = true;
     if (Mega) Mega.full(true);
     el = document.createElement('div'); el.id = 'ed';
-    el.innerHTML = '<header>' + btn('完成', 'done', '', 'hi') + '<h1>编辑' + NAME + '</h1><p class=cut></p>' + btn('', 'undo', '', 'ic', true, 'undo') + btn('', 'redo', '', 'ic', true, 'redo') + btn('换模板', 'swap') + btn('存成模板', 'keep') + btn('放弃', 'drop')
+    el.innerHTML = '<header><i class=bay></i>' + btn('完成', 'done', '', 'hi') + '<h1>编辑' + NAME + '</h1><p class=cut></p>' + btn('', 'undo', '', 'ic', true, 'undo') + btn('', 'redo', '', 'ic', true, 'redo') + btn('换模板', 'swap') + btn('存成模板', 'keep') + btn('放弃', 'drop')
       + '</header><main><div class=edl><div class=eds></div><div class=eda></div></div><div class=edr></div></main>';
     document.body.appendChild(el);
     v = View(PAGE, {demo: 'drive'}); $e('.eds').appendChild(v.el);

@@ -47,6 +47,8 @@ async function deck(page, set, live) {
   await car('?bg=0&deck=1');
   await js(`(${fake.car})(${JSON.stringify(s)});Object.assign(__mock.deck.S.set,${JSON.stringify(set || {})});deckGo('${page}');1`);
   await till(`DK.at==='${page}'&&DK.frame&&DK.frame.className==='on'`);
+  /* 悬浮球是盖在页面上的另一个窗口，这里拍不到，照它的样子画一个 */
+  await js(`document.querySelector('.bay').innerHTML='<style>.bay:after{display:none}#rail .bay svg{width:52%;height:52%;margin:0}</style><div class="orb" style="width:1.85rem;height:1.85rem">'+svg('mic')+'</div>';1`);
 }
 
 /* ---------- 套上外框 ---------- */

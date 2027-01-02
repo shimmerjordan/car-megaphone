@@ -433,6 +433,35 @@ module.exports = ({js, go, tap, at, touch, till, sleep, shot, check, drawn, text
     },
 
     /* 每一页、每个弹层：按钮够大、字够大、没有切掉的字。深色一遍，浅色一遍 */
+    /* 悬浮球停在哪里：平常是左边那一列最下面，整屏时是那一页自己留的一块。它是盖在上面的另一个窗口，底下不能有能点的、能看的 */
+    async dball() {
+      const look = () => js(`(function(){var r=__mock.deck.bay,k=devicePixelRatio,u=parseFloat(document.documentElement.style.fontSize)/100,o=[],i,x,y,e,f;
+        if(!r)return '没有给它留地方';
+        if(r[2]/k/u<120||r[3]/k/u<88)o.push('太小 '+Math.round(r[2]/k/u)+'×'+Math.round(r[3]/k/u));
+        for(i=0;i<49;i++){x=(r[0]+r[2]*(i%7+.5)/7)/k;y=(r[1]+r[3]*(Math.floor(i/7)+.5)/7)/k;
+          e=document.elementFromPoint(x,y);
+          if(e&&e.tagName==='IFRAME'){f=e.getBoundingClientRect();e=e.contentDocument.elementFromPoint(x-f.left,y-f.top)}
+          if(!e)o.push('出了屏 '+Math.round(x)+','+Math.round(y));else if(e.closest('button,a,input,canvas,svg,b,p,span,h1,h2,img,.mod,.view'))o.push('挡住 '+(e.id||e.className||e.nodeName)+' '+(e.textContent||'').trim().slice(0,12))}
+        return Array.from(new Set(o)).join('；')})()`);
+      const fine = async what => { await sleep(350); const bad = await look(); check(!bad, '悬浮球停的地方什么也不挡：' + what, bad + ' ' + JSON.stringify(await js('__mock.deck.bay'))); };
+      for (const [p, t] of [['cluster', '仪表'], ['hud', 'HUD'], ['eyes', '影像'], ['set', '设置']]) { await open(p); await fine(t); }
+      const home = await js(`JSON.stringify([__mock.deck.bay[0]+__mock.deck.bay[2]<=__mock.deck.edge+1,document.querySelector('#stop').getBoundingClientRect().height/parseFloat(document.documentElement.style.fontSize)])`).then(JSON.parse);
+      check(home[0] && home[1] > .87, '它在左边那一列里，底下的「停止」还够大', JSON.stringify(home));
+      /* 整屏：编辑画面、面板 */
+      await open('hud', 'S.parked=true'); await press(on('edit')); await wait(`$('.tl')`); await fine('编辑画面');
+      check(await js('__mock.deck.edge') === 0, '整屏时左边没有那一列'); await shot('deck-ball-edit');
+      await inn('Editor.close();1'); await fine('退出编辑'); check(!await inn(`document.documentElement.classList.contains('whole')`), '退出来，留的地方收回去');
+      await js(`deckGo('panel');1`);
+      if (!await till(`DK.at==='panel'&&DK.frame&&DK.frame.className==='on'`)) throw new Error('面板没有打开');
+      await sleep(600); await fine('面板'); await shot('deck-ball-panel');
+      await js('Mega.full(true);1'); await fine('面板铺满整屏'); await shot('deck-ball-full');
+      await js('goBack();1'); await fine('面板退出整屏');
+      await js('Mega.full(true);1'); await sleep(100); await js(`go('talk');1`); await sleep(100);
+      check(await js('__mock.deck.bay===null&&__mock.deck.edge===0&&!DK.full'), '到了喊话那一边，没有它的地方'); await js(`go('deck');1`); await fine('从喊话回来');
+      /* 响着的时候，左下角照样能停 */
+      await js(`Mega.say(S.quick[0].ref);1`); check(await till(`document.querySelector('#stop.live')`), '车外响着，左下角是「停止」'); await shot('deck-ball-live');
+      await tap('#stop.live'); check(await till(`!document.querySelector('#stop.live')`), '点一下就停');
+    },
     async dfit() { await fits(''); },
     async dlight() { await fits('&theme=light'); }
   };

@@ -8,6 +8,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -59,12 +60,18 @@ public class BoardActivity extends Activity {
     private static volatile boolean deck;
     /** 座舱左边那一列标签有多宽 */
     private static volatile int edge;
+    /** 座舱里给悬浮球留的一块；页面的左上角在屏幕的哪里 */
+    private static volatile Rect bay;
+    private static volatile int[] corner = {0, 0};
     /** 界面是否在最前面 */
     static boolean isForeground() { return foreground; }
     /** 喊话的界面在最前面：上面什么按钮都有，不用悬浮球 */
     static boolean talking() { return foreground && !deck; }
     /** 座舱在最前面时，它左边那一列有多宽；不在前面是 -1 */
     static int edge() { return foreground && deck ? edge : -1; }
+    /** 座舱在最前面时，悬浮球停在屏幕的哪一块；不在前面、没有留，是 null */
+    static Rect bay() { return foreground && deck ? bay : null; }
+    static int[] corner() { return corner; }
 
     /** 打开就到座舱那一边 */
     static Intent cockpit(Context c) { return new Intent(c, BoardActivity.class).putExtra("side", "cockpit").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); }
@@ -178,9 +185,15 @@ public class BoardActivity extends Activity {
 
     // ---------------------------------------------------------------- 座舱那一边
 
-    /** 页面换了边。left = 左边那一列有多宽，悬浮球不压着它。在座舱里背景的视频先停着，把力气留给仪表和摄像头 */
-    void side(final boolean yes, final int left) {
+    /** 页面换了边。left = 左边那一列有多宽，room = 页面里给悬浮球留的一块。在座舱里背景的视频先停着，把力气留给仪表和摄像头 */
+    void side(final boolean yes, final int left, final Rect room) {
         runOnUiThread(new Runnable() { @Override public void run() {
+            if (web == null) return;
+            int[] at = new int[2];
+            web.getLocationOnScreen(at);
+            if (room != null) room.offset(at[0], at[1]);
+            corner = at;
+            bay = room;
             deck = yes;
             edge = left;
             if (!yes) { eyes.clear(); full(false); }

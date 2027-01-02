@@ -581,7 +581,7 @@
     },
     deck: function (b) {
       if (b.op === 'turn') { if (b.on && !b.sure && !deck.read) return err('要先看完说明'); if (b.sure) deck.read = true; deck.want = b.on; }
-      if (b.op === 'side') { deck.side = b.on; deck.edge = b.edge; }
+      if (b.op === 'side') { deck.side = b.on; deck.edge = b.edge; deck.bay = b.bay; }
       if (b.op === 'full') deck.full = b.on;
       if (b.op === 'open') deck.opened = b.id;
       if (b.op === 'old') deck.old = false;

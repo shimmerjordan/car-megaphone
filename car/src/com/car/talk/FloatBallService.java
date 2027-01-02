@@ -14,12 +14,14 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
@@ -33,6 +35,8 @@ import com.car.talk.link.Log;
 import com.car.talk.link.Own;
 
 import org.json.JSONArray;
+
+import java.util.Objects;
 
 /**
  * 悬浮球，同时是场景音的后台服务。
@@ -51,6 +55,7 @@ import org.json.JSONArray;
  * 三种都画在同一个窗口里，拖哪里都能挪。
  *
  * 打开了仪表盘，球就一直在：除了喊话的界面自己在前面的时候，哪里都看得到它。
+ * 座舱在前面时，它停在页面给它留的那一块里，不挡别的；拖走了就听用户的，放回左边那一列又归位。
  */
 public class FloatBallService extends Service {
 
@@ -72,14 +77,19 @@ public class FloatBallService extends Service {
     private Touch touch;
     private WindowManager.LayoutParams lp;
     private View panel;
-    /** 喊话键的直径；窗口的宽和高（外圈要留地方）；喊话键的圆心在窗口里的位置 */
-    private int disc = 200, winW = 248, winH = 248;
-    private float cx, cy;
+    /** 设置里选的大小；喊话键画出来的直径，停在座舱里时要小一点；窗口的宽和高（外圈要留地方）；喊话键的圆心在窗口里的位置；外圈最多多宽 */
+    private int size = 200, disc = 200, winW = 248, winH = 248;
+    private float cx, cy, ring;
     /** 三种样子：one 单个球 / duo 带两句 / card 卡片 */
     private String form = "one";
     private float idleAlpha = 1;
-    /** 座舱在前面时，球站在另一个地方，另外记着；那时屏幕左边有一列标签，这是它的宽，不压着它。-1 = 座舱不在前面 */
+    /** 座舱在前面时，左边那一列标签有多宽，不压着它；-1 = 座舱不在前面 */
     private int edge = -1;
+    /** 座舱里给球留的一块；球正停在里面的话 dock 就是它，这时只有喊话键，整块都能按 */
+    private Rect bay, dock;
+    /** 悬浮窗的坐标从屏幕的哪里算起（让开系统的栏），什么时候放上去的。见 origin() */
+    private int ox, oy;
+    private long placed;
     /** 旁边的句子和它们的位置 */
     private final RectF[] spots = new RectF[4];
     private final String[] refs = new String[4], names = new String[4];
@@ -178,10 +188,10 @@ public class FloatBallService extends Service {
         DisplayMetrics m = new DisplayMetrics();
         wm.getDefaultDisplay().getRealMetrics(m);
         String t = sp.getString("ball_sz", "m");
-        disc = Math.round(Math.min(m.widthPixels, m.heightPixels) * ("s".equals(t) ? 0.148f : "l".equals(t) ? 0.231f : 0.185f));
+        size = disc = Math.round(Math.min(m.widthPixels, m.heightPixels) * ("s".equals(t) ? 0.148f : "l".equals(t) ? 0.231f : 0.185f));
         idleAlpha = Math.max(3, Math.min(10, sp.getInt("ball_op", 10))) / 10f;
         form = sp.getString("ball_form", "one");
-        words = "duo".equals(form) ? 2 : "card".equals(form) ? 4 : 0;
+        words = dock != null ? 0 : "duo".equals(form) ? 2 : "card".equals(form) ? 4 : 0;
         try {
             JSONArray q = TalkHost.get(this).quick();
             words = Math.min(words, q.length());
@@ -191,7 +201,18 @@ public class FloatBallService extends Service {
             }
         } catch (Exception e) { words = 0; }
 
-        float ring = disc * 0.12f, R = disc / 2f;
+        if (dock != null) {
+            winW = dock.width();
+            winH = dock.height();
+            int most = Math.min(winW, winH);
+            disc = Math.min(size, Math.round(most * 0.88f));
+            ring = Math.min(disc * 0.12f, (most - disc) / 2f);
+            cx = winW / 2f;
+            cy = winH / 2f;
+            return;
+        }
+        float R = disc / 2f;
+        ring = disc * 0.12f;
         cx = cy = R + ring;
         winW = winH = Math.round(disc + ring * 2);
         if (words == 0) return;
@@ -222,11 +243,11 @@ public class FloatBallService extends Service {
     }
 
     private void addBall() {
-        measure();
         Orb o = new Orb(this);
         o.setOnTouchListener(touch = new Touch());
-        lp = overlay(winW, winH);
-        spot();
+        lp = overlay(0, 0);
+        stand();
+        placed = SystemClock.uptimeMillis();
         try {
             wm.addView(o, lp);
         } catch (Exception e) {
@@ -251,14 +272,26 @@ public class FloatBallService extends Service {
         orb = null;
     }
 
-    /** 上次拖到哪里就还在哪里 */
-    private void spot() {
-        SharedPreferences pos = getSharedPreferences("cartalk_ball_pos", MODE_PRIVATE);
+    private SharedPreferences pos() { return getSharedPreferences("cartalk_ball_pos", MODE_PRIVATE); }
+
+    /** 该有多大、站在哪里：上次拖到哪里就还在哪里。座舱里没拖过的，停在给它留的那一块 */
+    private void stand() {
+        SharedPreferences pos = pos();
         boolean known = pos.getInt("screen_w", 0) == screenW() && pos.getInt("screen_h", 0) == screenH(), deck = (edge = BoardActivity.edge()) >= 0;
-        String k = deck ? "deck_" : "";
-        /* 头一次放左边，离主驾的手最近；座舱左边是标签，先放右下 */
-        lp.x = known ? pos.getInt(k + "x", deck ? screenW() : 0) : deck ? screenW() : 0;
-        int y = deck ? screenH() - winH : (screenH() - winH) / 2;
+        String k = deck ? "own_" : "";
+        bay = BoardActivity.bay();
+        dock = known && pos.contains(k + "x") ? null : bay;
+        measure();
+        lp.width = winW;
+        lp.height = winH;
+        if (dock != null) {
+            lp.x = dock.left - ox;
+            lp.y = dock.top - oy;
+            return;
+        }
+        /* 头一次放左边，离主驾的手最近；座舱左边是标签，没有给它留地方就先放右下 */
+        int x = deck ? screenW() : 0, y = deck ? screenH() : (screenH() - winH) / 2;
+        lp.x = known ? pos.getInt(k + "x", x) : x;
         lp.y = known ? pos.getInt(k + "y", y) : y;
         clampToEdge();
     }
@@ -268,27 +301,46 @@ public class FloatBallService extends Service {
         boolean card = "card".equals(form) && words > 0;
         int side = card ? 12 : Math.round(12 - (winW - disc) / 2f), end = card || words > 0 ? 12 : side;
         lp.x = lp.x + winW / 2 > screenW() / 2 ? screenW() - winW - side : Math.max(0, edge) + side;
-        lp.y = Math.max(end, Math.min(lp.y, screenH() - winH - end));
+        lp.y = Math.max(end, Math.min(lp.y, screenH() - oy - winH - end));
     }
 
     private void place() {
+        placed = SystemClock.uptimeMillis();
         try { wm.updateViewLayout(orb, lp); } catch (Exception ignore) { }
     }
 
-    /** 大小、样子、句子改了就地换，喊话键的高度不动 */
+    /** 悬浮窗的坐标从哪里算起，系统不说，放上去以后看它真正停在屏幕的哪里才知道。系统的栏收起、出来时会变：变了就重新放 */
+    private void origin() {
+        if (touch.down || SystemClock.uptimeMillis() - placed < 150) return;
+        int[] at = new int[2];
+        orb.getLocationOnScreen(at);
+        int x = at[0] - lp.x, y = at[1] - lp.y;
+        if (x == ox && y == oy) return;
+        ox = x;
+        oy = y;
+        stand();
+        place();
+    }
+
+    /** 照新的大小换窗口，喊话键的高度不动，还贴着原来那一边 */
+    private void resize() {
+        float y = lp.y + cy;
+        boolean right = lp.x + winW / 2 > screenW() / 2;
+        measure();
+        lp.width = winW;
+        lp.height = winH;
+        lp.x = right ? screenW() : 0;
+        lp.y = Math.round(y - cy);
+        clampToEdge();
+    }
+
+    /** 大小、样子、句子改了就地换 */
     static void restyle() {
         final FloatBallService s = instance;
         if (s != null) s.ui.post(new Runnable() {
             @Override public void run() {
                 if (s.orb == null) return;
-                float x = s.lp.x + s.cx, y = s.lp.y + s.cy;
-                boolean right = s.lp.x + s.winW / 2 > s.screenW() / 2;
-                s.measure();
-                s.lp.width = s.winW;
-                s.lp.height = s.winH;
-                s.lp.x = right ? s.screenW() : 0;
-                s.lp.y = Math.round(y - s.cy);
-                s.clampToEdge();
+                if (s.dock != null) s.stand(); else s.resize();
                 s.place();
                 s.orb.setAlpha(s.idleAlpha);
                 s.orb.invalidate();
@@ -303,7 +355,12 @@ public class FloatBallService extends Service {
             @Override public void run() {
                 if (s.orb == null) return;
                 boolean show = !BoardActivity.talking();
-                if (show && s.edge != BoardActivity.edge()) { s.spot(); s.place(); }
+                if (show && (s.edge != BoardActivity.edge() || !Objects.equals(s.bay, BoardActivity.bay()))) {
+                    /* 页面让开了系统的栏，悬浮窗也一样：先当它们从同一个地方算起，一上来就放得对；不是的话 origin() 量得出来 */
+                    if (BoardActivity.bay() != null) { s.ox = BoardActivity.corner()[0]; s.oy = BoardActivity.corner()[1]; }
+                    s.stand();
+                    s.place();
+                }
                 if (!show && s.touch != null) s.touch.gone();
                 s.orb.setVisibility(show ? View.VISIBLE : View.GONE);
                 if (show) s.redraw(); else s.closePanel();
@@ -338,6 +395,7 @@ public class FloatBallService extends Service {
         private String shown = "";
         @Override public void run() {
             if (orb == null || orb.getVisibility() != View.VISIBLE) return;
+            origin();
             int s = state();
             MusicEngine m = MusicEngine.peek();
             String now = s + "|" + (m != null && m.claims());
@@ -376,7 +434,7 @@ public class FloatBallService extends Service {
         }
 
         @Override protected void onDraw(Canvas c) {
-            float R = disc / 2f, room = disc * 0.12f;
+            float R = disc / 2f;
             int s = state(), on = s == SOUND ? playing() : -1;
             boolean card = "card".equals(form) && words > 0;
             if (card) {
@@ -394,7 +452,7 @@ public class FloatBallService extends Service {
             level = lv > level ? lv : level * 0.8f;
             if (level > 0.03f) {
                 fill.setColor(s == REC ? 0x80FFFFFF : 0x80FF6A13);
-                c.drawCircle(cx, cy, R + room * level, fill);
+                c.drawCircle(cx, cy, R + ring * level, fill);
             }
             float k = pressed == MIC ? 0.94f : 1;
             c.save();
@@ -481,6 +539,8 @@ public class FloatBallService extends Service {
         private float downX, downY;
         private int startX, startY;
         private boolean moved, held, stopRoar;
+        /** 手指还在上面 */
+        boolean down;
         private long lastTap;
 
         private final Runnable hold = new Runnable() {
@@ -498,7 +558,7 @@ public class FloatBallService extends Service {
             ui.removeCallbacks(tap);
             orb.pressed = NONE;
             if (held) endHold();
-            held = false;
+            held = down = false;
             moved = true;           // 万一松手还是来了，别再当成点了一下
         }
 
@@ -510,6 +570,7 @@ public class FloatBallService extends Service {
                     startX = lp.x;
                     startY = lp.y;
                     moved = held = false;
+                    down = true;
                     orb.pressed = hit(e.getX(), e.getY());
                     stopRoar = orb.pressed == MIC && state() == ROAR;
                     orb.invalidate();
@@ -541,6 +602,7 @@ public class FloatBallService extends Service {
 
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
+                    down = false;
                     ui.removeCallbacks(hold);
                     int on = orb == null ? NONE : orb.pressed;
                     if (orb != null) { orb.pressed = NONE; orb.invalidate(); }
@@ -583,11 +645,17 @@ public class FloatBallService extends Service {
         }
 
         private void dropped() {
-            clampToEdge();
+            float x = lp.x + cx, y = lp.y + cy;
+            if (bay != null && (x < edge || Math.hypot(x + ox - bay.exactCenterX(), y + oy - bay.exactCenterY()) < size)) {          // 放回左边那一列、放在原处附近：归位
+                pos().edit().remove("own_x").remove("own_y").apply();
+                stand();
+            } else {
+                if (dock != null) { dock = null; resize(); } else clampToEdge();
+                String k = edge >= 0 ? "own_" : "";
+                pos().edit().putInt(k + "x", lp.x).putInt(k + "y", lp.y).putInt("screen_w", screenW()).putInt("screen_h", screenH()).apply();
+            }
             place();
-            String k = edge >= 0 ? "deck_" : "";
-            getSharedPreferences("cartalk_ball_pos", MODE_PRIVATE).edit().putInt(k + "x", lp.x).putInt(k + "y", lp.y)
-                    .putInt("screen_w", screenW()).putInt("screen_h", screenH()).apply();
+            orb.invalidate();
         }
     }
 
@@ -657,12 +725,12 @@ public class FloatBallService extends Service {
         closePanel();
         if (orb == null || orb.getVisibility() != View.VISIBLE) return;
         final RecShout rec = RecShout.get(this);
-        final int bw = Math.round(disc * 1.05f), bh = Math.round(disc * 0.68f), pad = Math.round(disc * 0.12f);
+        final int bw = Math.round(size * 1.05f), bh = Math.round(size * 0.68f), pad = Math.round(size * 0.12f);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(pad, pad, pad, pad);
-        box.setBackground(round(0xFF1B1E22, disc * 0.16f));
-        TextView t = label(String.format(java.util.Locale.US, "已录 %.1f 秒", rec.durMs() / 1000f), 0xFFB4BAC2, disc * 0.15f);
+        box.setBackground(round(0xFF1B1E22, size * 0.16f));
+        TextView t = label(String.format(java.util.Locale.US, "已录 %.1f 秒", rec.durMs() / 1000f), 0xFFB4BAC2, size * 0.15f);
         t.setPadding(pad / 2, 0, 0, pad);
         t.setGravity(Gravity.LEFT);
         box.addView(t);
@@ -670,8 +738,8 @@ public class FloatBallService extends Service {
         String[] names = {"试听", "播到车外", "取消"};
         for (int i = 0; i < 3; i++) {
             final int which = i;
-            TextView b = label(names[i], i == 1 ? INK : WHITE, disc * 0.18f);
-            b.setBackground(round(i == 1 ? ORANGE : 0xFF2B3036, disc * 0.1f));
+            TextView b = label(names[i], i == 1 ? INK : WHITE, size * 0.18f);
+            b.setBackground(round(i == 1 ? ORANGE : 0xFF2B3036, size * 0.1f));
             if (i == 0) hear = b;
             b.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -707,7 +775,7 @@ public class FloatBallService extends Service {
     private boolean beside(View v, int gap) {
         WindowManager.LayoutParams p = overlay(v.getMeasuredWidth(), v.getMeasuredHeight());
         p.x = lp.x + winW / 2 > screenW() / 2 ? lp.x - p.width - gap : lp.x + winW + gap;
-        p.y = Math.max(12, Math.min(lp.y + Math.round(cy) - p.height / 2, screenH() - p.height - 12));
+        p.y = Math.max(12, Math.min(lp.y + Math.round(cy) - p.height / 2, screenH() - oy - p.height - 12));
         try { wm.addView(v, p); return true; }
         catch (Exception e) { Log.w(TAG, "加不上: " + e); return false; }
     }
@@ -734,22 +802,22 @@ public class FloatBallService extends Service {
     private void blow(String text) {
         pop.run();
         if (orb == null) return;
-        int pad = Math.round(disc * 0.14f), dot = Math.round(disc * 0.3f);
+        int pad = Math.round(size * 0.14f), dot = Math.round(size * 0.3f);
         LinearLayout box = new LinearLayout(this);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setPadding(pad, pad, Math.round(pad * 0.6f), pad);
-        box.setBackground(round(YELLOW, disc * 0.16f));
-        TextView mark = label("!", YELLOW, dot * 0.72f), t = label(text.replaceFirst("。", "\n"), INK, disc * 0.17f);
+        box.setBackground(round(YELLOW, size * 0.16f));
+        TextView mark = label("!", YELLOW, dot * 0.72f), t = label(text.replaceFirst("。", "\n"), INK, size * 0.17f);
         mark.setBackground(round(INK, dot / 2f));
         mark.setIncludeFontPadding(false);
         box.addView(mark, new LinearLayout.LayoutParams(dot, dot));
         t.setGravity(Gravity.LEFT);
-        t.setMaxWidth(Math.min(Math.round(disc * 3.8f), screenW() - winW - dot - Math.round(disc * 0.42f) - pad * 4));
+        t.setMaxWidth(Math.min(Math.round(size * 3.8f), screenW() - winW - dot - Math.round(size * 0.42f) - pad * 4));
         t.setPadding(pad, 0, 0, 0);
         box.addView(t);
-        TextView x = label("×", INK, disc * 0.34f);
+        TextView x = label("×", INK, size * 0.34f);
         x.setIncludeFontPadding(false);
-        box.addView(x, new LinearLayout.LayoutParams(Math.round(disc * 0.42f), LinearLayout.LayoutParams.MATCH_PARENT));
+        box.addView(x, new LinearLayout.LayoutParams(Math.round(size * 0.42f), LinearLayout.LayoutParams.MATCH_PARENT));
         /* 小叉不大，开车时点不准，点在泡上哪里都算 */
         box.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { pop.run(); } });
         box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
