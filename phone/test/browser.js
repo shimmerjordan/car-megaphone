@@ -631,11 +631,11 @@ const STEPS = {
     check(/现在不会变声播放方式是「边说边播」/.test(await text('#sheet')), '手机的播放方式不对，说明白'); await shot('morph-way');
     await tap('#sheet ' + doing('defer:1')); check(await till(`__phone.d.defer&&!/不会变声/.test($('#sheet').textContent)`), '点一下改成说完再播');
     await js('goBack()'); check(await till(`/擎苍/.test($('.scroll [data-do=morph]').textContent)`), '设置里写着正在用谁');
-    await tap('[data-tab=talk]'); const [x, y] = await key(), say = async () => { await touch('touchStart', x, y); await sleep(1100); await touch('touchEnd'); };
-    await say(); check(await till(`$('#stage').dataset.s==='turn'`) && (await h1()).includes('正在变声') && await js('!__mock.d.now'), '松手以后先变声，还没响'); await shot('morph-turn');
-    check(await till(`$('#stage').dataset.s==='air'`) && (await h1()).includes('正在响'), '换好了播到车外');
+    await tap('[data-tab=talk]'); const [x, y] = await key(), say = async () => { await touch('touchStart', x, y); await sleep(1100); await touch('touchEnd'); }, stay = step => js(`__mock.d.stay='${step}'`);      // 停在哪一步，看完再往下
+    await stay('turn'); await say(); check(await till(`$('#stage').dataset.s==='turn'`) && (await h1()).includes('正在变声') && await js('!__mock.d.now'), '松手以后先变声，还没响'); await shot('morph-turn');
+    await stay('take'); check(await till(`$('#stage').dataset.s==='air'`) && (await h1()).includes('正在响'), '换好了播到车外');
     await js('__mock.d.now=null;__phone.d.busy=false;refresh()'); await till(`$('#stage').dataset.s==='idle'`);
-    await say(); await till(`$('#stage').dataset.s==='turn'`); await tap('#stage .top ' + doing('hush')); await sleep(1300);
+    await stay('turn'); await say(); await till(`$('#stage').dataset.s==='turn'`); await tap('#stage .top ' + doing('hush')); await stay(''); await sleep(1300);
     check(await st() === 'idle' && await js('!__mock.d.now'), '变声的时候在手机上点停止：不播了');
     /* 没连着 */
     await open('?phase=none&bg=0'); await tap('[data-tab=setup]'); await tap('.scroll ' + doing('morph'));

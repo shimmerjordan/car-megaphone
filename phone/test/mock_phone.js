@@ -65,7 +65,7 @@
     var ms = 2600;
     function out() {
       car.d.now = {kind: 'take', id: 'take', label: '你说的话', dur: ms, loop: false, at: now() + 200, round: 1};
-      setTimeout(function () { d.busy = false; car.d.now = null; me(); }, ms + 300);
+      car.after(ms + 300, 'take', function () { d.busy = false; car.d.now = null; me(); });
       me();
     }
     d.busy = true;

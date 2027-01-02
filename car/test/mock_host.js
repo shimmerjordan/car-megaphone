@@ -172,8 +172,10 @@
   function sound(kind, id, label, dur, loop) {
     var j = {kind: kind, id: id, label: label, dur: dur, loop: !!loop, at: now() + 350, round: 1};
     d.now = j;
-    setTimeout(function () { if (d.now === j && !loop) d.now = null; }, dur + 450);
+    after(dur + 450, 'take', function () { if (d.now === j && !loop) d.now = null; });
   }
+  /** 过 ms 毫秒做 go。测试把 d.stay 写成 step 时先停在这一步，等它看完再往下：电脑忙的时候拍张图就要一两秒，按时间走会错过 */
+  function after(ms, step, go) { setTimeout(function look() { if (d.stay === step) setTimeout(look, 50); else go(); }, ms); }
   function find(ref) {
     var i = ref.indexOf(':'), id = ref.slice(i + 1), from = ref.slice(0, i);
     if (from === 'take') { var t = takes.filter(function (x) { return x.id === id; })[0]; return t && {name: '你说的话', text: '', dur: t.dur}; }
@@ -201,7 +203,7 @@
       turn: function (done) {
         if (!m.has || !m.voice) return false;
         var me = turning = now();
-        setTimeout(function () { if (me !== turning) return; turning = 0; m.heard = '前面的车，麻烦让一让，谢谢。'; if (d.morphBad) d.notice = {seq: d.notice.seq + 1, text: '变声没成功，播的是原声。' + d.morphBad, warn: false}; done(); }, 1000);
+        after(1000, 'turn', function () { if (me !== turning) return; turning = 0; m.heard = '前面的车，麻烦让一让，谢谢。'; if (d.morphBad) d.notice = {seq: d.notice.seq + 1, text: '变声没成功，播的是原声。' + d.morphBad, warn: false}; done(); });
         return true;
       },
       drop: function () { turning = 0; },
@@ -657,7 +659,7 @@
   };
   d.noext = T300 || T500;
   var SLOW = ['rec/stop', 'sound/builtins', 'tts', 'files', 'import', 'channel/probe', 'diag', 'report', 'bg/list', 'bg/pick', 'mind?look', 'cars?online', 'cars?fetch', 'cars?files', 'auto?find', 'auto?here', 'morph?save', 'morph?hear'], QR = '';
-  window.__mock = {d: d, deck: deck, up: up, W: W, api: api, morph: morph, fakeMorph: fakeMorph, scene: scene, auto: auto, of: function (k) { return scene.list.filter(function (x) { return x.key === k; })[0]; }, book: book, mind: mind, fakeMind: fakeMind, fakeShop: fakeShop, gotVoice: gotVoice, voices: voices, have: have, back: function () { return back; }, shelf: SHELF, backOf: backOf, ownBack: ownBack, join: join, take: function (from, ago, dur) { takes.unshift({id: 't' + now() + (ago || ''), at: now() - (ago || 0) * 60000, dur: dur || 2400, from: from, name: '', wave: envelope(64, 4)}); takes.length = Math.min(10, takes.length); }, say: say, qr: function (s) { QR = s; }};
+  window.__mock = {d: d, after: after, deck: deck, up: up, W: W, api: api, morph: morph, fakeMorph: fakeMorph, scene: scene, auto: auto, of: function (k) { return scene.list.filter(function (x) { return x.key === k; })[0]; }, book: book, mind: mind, fakeMind: fakeMind, fakeShop: fakeShop, gotVoice: gotVoice, voices: voices, have: have, back: function () { return back; }, shelf: SHELF, backOf: backOf, ownBack: ownBack, join: join, take: function (from, ago, dur) { takes.unshift({id: 't' + now() + (ago || ''), at: now() - (ago || 0) * 60000, dur: dur || 2400, from: from, name: '', wave: envelope(64, 4)}); takes.length = Math.min(10, takes.length); }, say: say, qr: function (s) { QR = s; }};
   window.CarTalkHost = {
     pull: pull,
     eyes: function (s) { deck.eyes = JSON.parse(s); },
